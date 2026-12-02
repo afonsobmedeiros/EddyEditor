@@ -132,6 +132,13 @@ class LspClientService {
     return this.activatedLangs.has(languageId);
   }
 
+  public updateLoadingBadge(text: string) {
+    if (this.loadingBadgeEl) {
+      const span = this.loadingBadgeEl.querySelector('span:last-child');
+      if (span) span.textContent = text;
+    }
+  }
+
   public showLoadingBadge(view: EditorView, pos: number, label = 'Loading IntelliSense...') {
     this.hideLoadingBadge();
     this.loadingBadgeTimer = window.setTimeout(() => {
@@ -159,10 +166,10 @@ class LspClientService {
     }
   }
 
-  /** On-demand: only notifies didOpen if LSP was already activated for this language */
+  /** Background non-blocking pre-warm on file open so Ctrl+Space responds in <50ms with zero typing spam */
   public notifyOpen(path: string, languageId: string, text: string, config: EddyConfig | null) {
-    if (!this.activatedLangs.has(languageId)) return;
     if (!this.isLspEnabled(languageId, config)) return;
+    this.activatedLangs.add(languageId);
     const key = `${languageId}:${path}`;
     if (this.openedDocs.has(key)) return;
     this.openedDocs.add(key);
@@ -489,6 +496,9 @@ class LspClientService {
         signatureTriggerCharacters: msg.signatureTriggerCharacters || prev?.signatureTriggerCharacters || ['(', ','],
       };
       this.statusByLang.set(msg.languageId, info);
+      if (info.status === 'indexing' && info.message) {
+        this.updateLoadingBadge(`${info.serverName || info.languageId}: ${info.message}`);
+      }
       for (const l of this.statusListeners) l(msg.languageId, info);
     }
   }

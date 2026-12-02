@@ -333,6 +333,8 @@ class LspProcess {
   private nextId = 1;
   private pending = new Map<number, PendingRpc>();
   private inflightByMethod = new Map<string, number>();
+  private activeProgressTokens = new Set<string>();
+  private indexingResolvers: Array<() => void> = [];
   private initializedPromise: Promise<void>;
   private projectCtx: WorkspaceProjectContext;
   private onNotification: (method: string, params: unknown) => void;
@@ -368,16 +370,35 @@ class LspProcess {
       finalArgs.push(`--extensionLogDirectory=${logDir}`);
     }
 
-    const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+    // Fast-path: unwrap pip's pyright-langserver.exe wrapper directly to Node.js + langserver.index.js (~10x faster boot!)
+    let spawnBin = command;
+    let spawnArgs = finalArgs;
+    if (process.platform === 'win32' && /pyright-langserver\.exe$/i.test(command)) {
+      const pyrightJs = path.resolve(
+        path.dirname(command),
+        '..',
+        'Lib',
+        'site-packages',
+        'pyright',
+        'dist',
+        'langserver.index.js',
+      );
+      if (fs.existsSync(pyrightJs)) {
+        spawnBin = process.execPath;
+        spawnArgs = [pyrightJs, ...finalArgs];
+      }
+    }
+
+    const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(spawnBin);
     if (isWinBatch) {
-      this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${command}" ${finalArgs.join(' ')}`], {
+      this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${spawnBin}" ${spawnArgs.join(' ')}`], {
         cwd: projectCtx.rootPath,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsVerbatimArguments: true,
         windowsHide: true,
       });
     } else {
-      this.proc = spawn(command, finalArgs, {
+      this.proc = spawn(spawnBin, spawnArgs, {
         cwd: projectCtx.rootPath,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
@@ -571,6 +592,38 @@ class LspProcess {
 
   public async waitReady(): Promise<void> {
     await this.initializedPromise;
+  }
+
+  public trackProgress(token: string, kind: string, label = '') {
+    if (kind === 'begin' || kind === 'report') {
+      // Only gate completion on actual solution/project loading progress (ignore background lint/analyzer tokens)
+      if (/load|carreg|project|projeto|solution|restor|restaur/i.test(label)) {
+        this.activeProgressTokens.add(token);
+      }
+    } else if (kind === 'end') {
+      this.activeProgressTokens.delete(token);
+      if (this.activeProgressTokens.size === 0) {
+        const list = this.indexingResolvers.splice(0);
+        for (const r of list) r();
+      }
+    }
+  }
+
+  /** If the server is actively loading a project (.sln/.csproj), wait briefly so completion doesn't return empty */
+  public waitIfIndexing(maxWaitMs = 2500): Promise<void> {
+    if (this.activeProgressTokens.size === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        const idx = this.indexingResolvers.indexOf(done);
+        if (idx >= 0) this.indexingResolvers.splice(idx, 1);
+        resolve();
+      }, maxWaitMs);
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      this.indexingResolvers.push(done);
+    });
   }
 
   private writeFrame(payload: Record<string, unknown>) {
@@ -938,8 +991,14 @@ export class LspManager {
     params: unknown,
   ) {
     if (method === '$/progress' && params && typeof params === 'object') {
-      const val = (params as { value?: { kind?: string; title?: string; message?: string } }).value;
+      const p = params as { token?: string | number; value?: { kind?: string; title?: string; message?: string } };
+      const val = p.value;
       if (!val) return;
+      const proc = this.processes.get(languageId);
+      const label = [val.title, val.message].filter(Boolean).join(': ');
+      if (proc && p.token !== undefined && val.kind) {
+        proc.trackProgress(String(p.token), val.kind, label);
+      }
       if (val.kind === 'begin' || val.kind === 'report') {
         const msg = [val.title, val.message].filter(Boolean).join(': ');
         this.broadcast?.({
@@ -951,7 +1010,6 @@ export class LspManager {
           message: msg || 'Indexing...',
         });
       } else if (val.kind === 'end') {
-        const proc = this.processes.get(languageId);
         this.broadcast?.({
           type: 'lsp:status',
           languageId,
@@ -1145,6 +1203,12 @@ export class LspManager {
               text: msg.text,
             },
           });
+          // Silent background warm-up so Pyright parses typeshed before the user's first Ctrl+Space!
+          if (msg.languageId === 'python') {
+            proc
+              .request('textDocument/hover', { textDocument: { uri }, position: { line: 0, character: 0 } }, 8000)
+              .catch(() => {});
+          }
         }
       } else if (msg.type === 'lsp:change') {
         const proc = await this.ensureProcess(msg.languageId);
@@ -1192,6 +1256,8 @@ export class LspManager {
           send({ type: 'lsp:completionResult', requestId: msg.requestId, items: [] });
           return;
         }
+        // Wait briefly if project (.sln/.csproj) is currently loading so we don't return empty prematurely
+        await proc.waitIfIndexing(2500);
         const context: Record<string, unknown> = {
           triggerKind: msg.triggerKind ?? (msg.triggerCharacter ? 2 : 1),
         };

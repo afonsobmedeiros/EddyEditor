@@ -555,7 +555,9 @@ export function createAutocompleteExtension(
       }
     }
 
-    if (options.length === 0) return null;
+    if (options.length === 0) {
+      return null;
+    }
 
     return {
       from,
