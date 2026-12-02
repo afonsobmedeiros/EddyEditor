@@ -5,6 +5,7 @@ import type { BrowserMode } from '../shared/types.js';
 import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { FsService } from './fsService.js';
+import { LspManager } from './lspManager.js';
 import { startEddyServer } from './server.js';
 import { TerminalManager } from './terminalManager.js';
 
@@ -124,6 +125,7 @@ async function main() {
 
   const fsService = new FsService(workspaceRoot, config);
   const terminalManager = new TerminalManager(workspaceRoot, config);
+  const lspManager = new LspManager(workspaceRoot, config);
 
   const instance = await startEddyServer({
     workspaceRoot,
@@ -132,10 +134,12 @@ async function main() {
     port: args.port,
     fsHooks: fsService.toServerHooks(),
     terminalHooks: terminalManager.toServerHooks(),
+    lspHooks: lspManager.toServerHooks(),
   });
 
   fsService.attachBroadcast(instance.broadcast);
   terminalManager.attachBroadcast(instance.broadcast);
+  lspManager.attachBroadcast(instance.broadcast);
 
   console.log(`[eddy] Workspace : ${workspaceRoot}`);
   console.log(`[eddy] Local URL : ${instance.url}`);

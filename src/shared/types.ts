@@ -138,6 +138,39 @@ export interface TerminalSessionInfo {
   exitCode?: number;
 }
 
+export interface DetectedLspServer {
+  languageId: string;
+  name: string;
+  command: string;
+  args: string[];
+  detected: boolean;
+  resolvedPath?: string;
+}
+
+export interface LspCompletionItem {
+  label: string;
+  detail?: string;
+  documentation?: string;
+  insertText?: string;
+  kind?: number;
+}
+
+export interface LspLocation {
+  path: string;
+  line: number; // 1-based
+  column: number; // 1-based
+}
+
+export interface LspDiagnostic {
+  line: number; // 1-based
+  col: number; // 1-based
+  endLine: number; // 1-based
+  endCol: number; // 1-based
+  severity: 'error' | 'warning' | 'info' | 'hint';
+  message: string;
+  source?: string;
+}
+
 export interface WorkspaceBootstrap {
   rootPath: string;
   workspaceName: string;
@@ -145,6 +178,7 @@ export interface WorkspaceBootstrap {
   platform: string;
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
+  lspServers: DetectedLspServer[];
   config: EddyConfig;
   configPaths: {
     global: string;
@@ -159,7 +193,14 @@ export type WsClientMessage =
   | { type: 'terminal:resize'; id: string; cols: number; rows: number }
   | { type: 'terminal:kill'; id: string }
   | { type: 'terminal:rename'; id: string; title: string }
-  | { type: 'terminal:attach'; id: string };
+  | { type: 'terminal:attach'; id: string }
+  | { type: 'lsp:open'; languageId: string; path: string; text: string; version: number }
+  | { type: 'lsp:change'; languageId: string; path: string; text: string; version: number }
+  | { type: 'lsp:save'; languageId: string; path: string; text?: string }
+  | { type: 'lsp:close'; languageId: string; path: string }
+  | { type: 'lsp:completion'; requestId: string; languageId: string; path: string; line: number; character: number }
+  | { type: 'lsp:hover'; requestId: string; languageId: string; path: string; line: number; character: number }
+  | { type: 'lsp:definition'; requestId: string; languageId: string; path: string; line: number; character: number };
 
 export type WsServerMessage =
   | { type: 'terminal:created'; requestId?: string; session: TerminalSessionInfo }
@@ -168,4 +209,9 @@ export type WsServerMessage =
   | { type: 'terminal:exit'; id: string; exitCode: number }
   | { type: 'terminal:list'; sessions: TerminalSessionInfo[] }
   | { type: 'terminal:error'; requestId?: string; id?: string; message: string }
-  | { type: 'fs:change'; event: 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'; path: string };
+  | { type: 'fs:change'; event: 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'; path: string }
+  | { type: 'lsp:completionResult'; requestId: string; items: LspCompletionItem[] }
+  | { type: 'lsp:hoverResult'; requestId: string; contents: string | null }
+  | { type: 'lsp:definitionResult'; requestId: string; locations: LspLocation[] }
+  | { type: 'lsp:diagnostics'; path: string; diagnostics: LspDiagnostic[] }
+  | { type: 'lsp:status'; languageId: string; status: 'starting' | 'ready' | 'stopped' | 'error'; message?: string };

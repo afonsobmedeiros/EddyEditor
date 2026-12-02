@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type {
+  DetectedLspServer,
   EddyConfig,
   ShellProfile,
   TerminalSessionInfo,
@@ -51,6 +52,13 @@ export interface TerminalHandlerHooks {
   closeAll: () => void;
 }
 
+export interface LspHandlerHooks {
+  getDetectedServers: () => DetectedLspServer[];
+  handleMessage: (ws: WebSocket, msg: WsClientMessage, send: (payload: WsServerMessage) => void) => void;
+  onConfigChanged?: (config: EddyConfig) => void;
+  closeAll: () => void;
+}
+
 export interface EddyServerOptions {
   workspaceRoot: string;
   initialFile?: string;
@@ -58,6 +66,7 @@ export interface EddyServerOptions {
   port?: number;
   fsHooks?: FsHandlerHooks;
   terminalHooks?: TerminalHandlerHooks;
+  lspHooks?: LspHandlerHooks;
 }
 
 export interface EddyServerInstance {
@@ -142,6 +151,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             platform: process.platform,
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
             terminals: options.terminalHooks ? options.terminalHooks.listSessions() : [],
+            lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
             config: currentConfig,
             configPaths: getConfigPaths(options.workspaceRoot),
           };
@@ -151,6 +161,13 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (pathname === '/api/browsers' && req.method === 'GET') {
           sendJson(res, 200, { browsers: detectInstalledBrowsers() });
+          return;
+        }
+
+        if (pathname === '/api/lsp/servers' && req.method === 'GET') {
+          sendJson(res, 200, {
+            servers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
+          });
           return;
         }
 
@@ -172,6 +189,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           currentConfig = saveConfig(scope, options.workspaceRoot, data);
           options.fsHooks?.onConfigChanged?.(currentConfig);
           options.terminalHooks?.onConfigChanged?.(currentConfig);
+          options.lspHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, {
             config: currentConfig,
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
@@ -183,6 +201,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           currentConfig = loadConfig(options.workspaceRoot);
           options.fsHooks?.onConfigChanged?.(currentConfig);
           options.terminalHooks?.onConfigChanged?.(currentConfig);
+          options.lspHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, { config: currentConfig });
           return;
         }
@@ -270,7 +289,11 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString('utf8')) as WsClientMessage;
-        options.terminalHooks?.handleMessage(ws, msg, send);
+        if (msg.type.startsWith('lsp:')) {
+          options.lspHooks?.handleMessage(ws, msg, send);
+        } else {
+          options.terminalHooks?.handleMessage(ws, msg, send);
+        }
       } catch (err) {
         send({ type: 'terminal:error', message: (err as Error).message });
       }
@@ -303,6 +326,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     broadcast,
     close: async () => {
       options.terminalHooks?.closeAll();
+      options.lspHooks?.closeAll();
       await options.fsHooks?.close?.();
       for (const client of clients) {
         client.close();
