@@ -3,14 +3,14 @@ import {
   completionKeymap,
   snippet,
   snippetCompletion,
+  startCompletion,
   type Completion,
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import type { Extension } from '@codemirror/state';
+import { Prec, type Extension } from '@codemirror/state';
 import { keymap, type EditorView } from '@codemirror/view';
 import type { EddyConfig, LspCompletionItem, SnippetItem } from '../../shared/types.js';
-import { store } from '../state.js';
 import { lspClient, lspEditToChangeSpec } from './lspClient.js';
 
 interface KindMeta {
@@ -412,7 +412,11 @@ function getKivyContextualIds(docText: string): EddyCompletion[] {
   return ids;
 }
 
-export function createAutocompleteExtension(languageId: string, config: EddyConfig): Extension {
+export function createAutocompleteExtension(
+  filePath: string,
+  languageId: string,
+  config: EddyConfig,
+): Extension {
   const ac = config.autocomplete;
   const langOverride = ac.languages?.[languageId];
   const isEnabled = langOverride?.enabled ?? ac.enabled;
@@ -422,13 +426,18 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
   }
 
   const useKeywords = langOverride?.keywords ?? true;
-  const minWordLen = Math.max(1, ac.minWordLength || 2);
+  const minWordLen = Math.max(1, ac.minWordLength || 1);
   const maxResults = Math.max(10, ac.maxResults || 40);
+  const activateOnTyping = Boolean(ac.activateOnTyping);
   const useLsp = lspClient.isLspEnabled(languageId, config);
 
-  // Unified smart completion source (LSP semantic items + snippets + keywords, ZERO noisy buffer "word" suggestions!)
+  // Manual Ctrl+Space by default (or typing if explicitly enabled in Settings).
+  // Zero LSP processing until explicitly triggered!
   const smartSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
-    const activeTab = store.getActiveTab();
+    if (!activateOnTyping && !context.explicit) {
+      return null;
+    }
+
     const triggerChars = useLsp ? lspClient.getTriggerCharacters(languageId) : [];
 
     // Detect if cursor is right after a non-whitespace LSP trigger character (e.g. '.', ':', '<', '"', '/')
@@ -441,53 +450,62 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
 
     if (!context.explicit && !isTriggerChar) {
       if (!ident || ident.text.length < minWordLen) {
-        // Also allow Kivy '#:' directives
         if (!(languageId === 'kivy' && word && word.text.startsWith('#:'))) {
           return null;
         }
       }
     }
 
-    const from = isTriggerChar ? context.pos : ident ? ident.from : word ? word.from : context.pos;
-    const prefix = isTriggerChar ? '' : (ident?.text || word?.text || '').toLowerCase();
+    const from = isTriggerChar ? context.pos : ident ? ident.from : context.pos;
+    const prefix = isTriggerChar ? '' : (ident?.text || '').toLowerCase();
 
     const options: EddyCompletion[] = [];
     const seenLabels = new Set<string>();
 
-    // 1. Layer 2: Semantic LSP completions (priority #1, just like VS Code!)
+    // 1. Layer 2: Semantic LSP completions (on-demand!)
     let lspReturnedItems = false;
-    if (useLsp && activeTab) {
+    if (useLsp && filePath) {
       const lineObj = context.state.doc.lineAt(context.pos);
       const docText = context.state.doc.toString();
-      const { items } = await lspClient.requestCompletion(
-        activeTab.path,
-        languageId,
-        docText,
-        lineObj.number - 1,
-        context.pos - lineObj.from,
-        isTriggerChar ? charBefore : undefined,
-      );
+      const view = context.view;
+      if (view) {
+        const status = lspClient.getStatus(languageId);
+        const label =
+          status?.status === 'ready'
+            ? `Searching ${status.serverName || languageId}...`
+            : `Starting ${status?.serverName || languageId} LSP...`;
+        lspClient.showLoadingBadge(view, context.pos, label);
+      }
 
-      if (items.length > 0) {
-        lspReturnedItems = true;
-        // Sort by VS Code rules: preselect first, then sortText, then label
-        const sorted = [...items].sort((a, b) => {
-          if (Boolean(a.preselect) !== Boolean(b.preselect)) return a.preselect ? -1 : 1;
-          const sa = a.sortText ?? a.label;
-          const sb = b.sortText ?? b.label;
-          return sa.localeCompare(sb);
-        });
+      try {
+        const { items } = await lspClient.requestCompletion(
+          filePath,
+          languageId,
+          docText,
+          lineObj.number - 1,
+          context.pos - lineObj.from,
+          {
+            prefix,
+            maxResults,
+            triggerCharacter: isTriggerChar ? charBefore : undefined,
+          },
+        );
 
-        sorted.slice(0, maxResults).forEach((item, idx) => {
-          const key = `${item.label}:${item.kind ?? 0}`;
-          if (seenLabels.has(key)) return;
-          seenLabels.add(key);
-          options.push(lspItemToCompletion(item, idx, languageId, Boolean(ac.autoImportOnAccept)));
-        });
+        if (items.length > 0) {
+          lspReturnedItems = true;
+          items.slice(0, maxResults).forEach((item, idx) => {
+            const key = `${item.label}:${item.kind ?? 0}`;
+            if (seenLabels.has(key)) return;
+            seenLabels.add(key);
+            options.push(lspItemToCompletion(item, idx, languageId, Boolean(ac.autoImportOnAccept)));
+          });
+        }
+      } finally {
+        lspClient.hideLoadingBadge();
       }
     }
 
-    // 2. Layer 1: User custom snippets & built-in snippets (skip when completing member access after '.')
+    // 2. Layer 1: User custom snippets & built-in snippets (skip on member access after '.')
     if (!isTriggerChar) {
       const userSnippets = [
         ...(ac.customSnippets?.[languageId] || []),
@@ -510,7 +528,7 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
         }
       }
 
-      // 3. Language keywords (only when LSP did not already supply semantic completions, or for non-LSP languages)
+      // 3. Language keywords (fallback when LSP did not supply semantic completions)
       if (useKeywords && !lspReturnedItems) {
         for (const kw of BUILTIN_KEYWORDS[languageId] || []) {
           if (seenLabels.has(`kw:${kw}`)) continue;
@@ -527,7 +545,7 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
         }
       }
 
-      // 4. Contextual Kivy widget IDs (when referencing self.ids.<id>)
+      // 4. Contextual Kivy widget IDs
       if (languageId === 'kivy') {
         for (const idOpt of getKivyContextualIds(context.state.doc.toString())) {
           if (!prefix || idOpt.label.toLowerCase().includes(prefix)) {
@@ -542,17 +560,18 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
     return {
       from,
       options: options.slice(0, maxResults),
-      validFor: isTriggerChar ? /^[\w$]*$/ : /^[\w$#:-]*$/,
+      validFor: /^[\w$]*$/,
     };
   };
 
   return [
     autocompletion({
       override: [smartSource],
-      activateOnTyping: ac.activateOnTyping,
+      activateOnTyping,
+      defaultKeymap: false, // Registered explicitly at Prec.highest below so Ctrl+Space & Enter always win
       maxRenderedOptions: maxResults,
       closeOnBlur: true,
-      icons: false, // We render crisp custom VS Code-style colored kind badges via addToOptions
+      icons: false,
       addToOptions: [
         {
           render(completion) {
@@ -570,7 +589,12 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
         },
       ],
     }),
-    keymap.of(completionKeymap),
+    Prec.highest(
+      keymap.of([
+        { key: 'Ctrl-Space', run: startCompletion },
+        ...completionKeymap,
+      ]),
+    ),
   ];
 }
 

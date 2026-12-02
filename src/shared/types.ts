@@ -260,7 +260,7 @@ export type WsClientMessage =
   | { type: 'lsp:save'; languageId: string; path: string; text?: string }
   | { type: 'lsp:close'; languageId: string; path: string }
   | { type: 'lsp:restart'; languageId: string }
-  | { type: 'lsp:completion'; requestId: string; languageId: string; path: string; line: number; character: number; triggerCharacter?: string; triggerKind?: number }
+  | { type: 'lsp:completion'; requestId: string; languageId: string; path: string; line: number; character: number; prefix?: string; maxResults?: number; triggerCharacter?: string; triggerKind?: number }
   | { type: 'lsp:completionResolve'; requestId: string; languageId: string; itemId: string }
   | { type: 'lsp:hover'; requestId: string; languageId: string; path: string; line: number; character: number }
   | { type: 'lsp:definition'; requestId: string; languageId: string; path: string; line: number; character: number }

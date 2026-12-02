@@ -1119,7 +1119,16 @@ textarea:focus {
   color: var(--danger);
 }
 
-/* VS Code-style Autocomplete Popup */
+/* VS Code-style Autocomplete Popup (fixed on document.body so never clipped) */
+.cm-tooltip {
+  z-index: 2600 !important;
+  background: var(--bg-elevated) !important;
+  color: var(--fg) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 7px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48) !important;
+}
+
 .cm-tooltip.cm-tooltip-autocomplete {
   min-width: 280px;
   max-width: 540px;
@@ -1130,6 +1139,7 @@ textarea:focus {
   max-height: 280px !important;
   font-family: var(--font-mono);
   font-size: 12.5px;
+  padding: 4px !important;
 }
 
 .cm-tooltip-autocomplete > ul > li {
@@ -1137,7 +1147,45 @@ textarea:focus {
   align-items: center;
   gap: 8px;
   padding: 4px 10px !important;
+  border-radius: 4px;
   line-height: 1.4;
+}
+
+.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--bg-active) !important;
+  color: var(--fg) !important;
+}
+
+.lsp-loading-badge {
+  position: fixed;
+  z-index: 2700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  font-size: 11.5px;
+  font-family: var(--font-ui);
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+
+.lsp-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: eddy-spin 0.7s linear infinite;
+}
+
+@keyframes eddy-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .cm-eddy-kind-icon {

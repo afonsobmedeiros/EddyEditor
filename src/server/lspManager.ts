@@ -332,6 +332,7 @@ class LspProcess {
   private buffer = Buffer.alloc(0);
   private nextId = 1;
   private pending = new Map<number, PendingRpc>();
+  private inflightByMethod = new Map<string, number>();
   private initializedPromise: Promise<void>;
   private projectCtx: WorkspaceProjectContext;
   private onNotification: (method: string, params: unknown) => void;
@@ -588,14 +589,48 @@ class LspProcess {
     this.writeFrame({ id, result });
   }
 
-  public request(method: string, params: unknown, timeoutMs = 8000): Promise<unknown> {
+  public cancelInflight(method: string) {
+    const prevId = this.inflightByMethod.get(method);
+    if (prevId !== undefined && this.pending.has(prevId)) {
+      this.notify('$/cancelRequest', { id: prevId });
+      const p = this.pending.get(prevId)!;
+      this.pending.delete(prevId);
+      clearTimeout(p.timer);
+      p.resolve(null);
+    }
+    this.inflightByMethod.delete(method);
+  }
+
+  public request(
+    method: string,
+    params: unknown,
+    timeoutMs = 12000,
+    cancelPreviousSameMethod = false,
+  ): Promise<unknown> {
+    if (cancelPreviousSameMethod) {
+      this.cancelInflight(method);
+    }
     const id = this.nextId++;
+    if (cancelPreviousSameMethod) {
+      this.inflightByMethod.set(method, id);
+    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        if (this.inflightByMethod.get(method) === id) this.inflightByMethod.delete(method);
         reject(new Error(`LSP request "${method}" timed out`));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, {
+        resolve: (res) => {
+          if (this.inflightByMethod.get(method) === id) this.inflightByMethod.delete(method);
+          resolve(res);
+        },
+        reject: (err) => {
+          if (this.inflightByMethod.get(method) === id) this.inflightByMethod.delete(method);
+          reject(err);
+        },
+        timer,
+      });
       this.writeFrame({ id, method, params });
     });
   }
@@ -1162,20 +1197,63 @@ export class LspManager {
         };
         if (msg.triggerCharacter) context.triggerCharacter = msg.triggerCharacter;
 
-        const raw = (await proc.request('textDocument/completion', {
-          textDocument: { uri: this.toFileUri(msg.path) },
-          position: { line: msg.line, character: msg.character },
-          context,
-        })) as
+        const raw = (await proc.request(
+          'textDocument/completion',
+          {
+            textDocument: { uri: this.toFileUri(msg.path) },
+            position: { line: msg.line, character: msg.character },
+            context,
+          },
+          12000,
+          true, // Cancel stale in-flight completion request on the LSP server!
+        )) as
           | { items?: Array<Record<string, unknown>>; isIncomplete?: boolean }
           | Array<Record<string, unknown>>
           | null;
 
-        const rawItems = Array.isArray(raw) ? raw : raw?.items || [];
+        let rawItems = Array.isArray(raw) ? raw : raw?.items || [];
         const isIncomplete = !Array.isArray(raw) ? Boolean(raw?.isIncomplete) : false;
-        const items = rawItems
-          .slice(0, 120)
-          .map((it) => this.normalizeCompletionItem(it, proc.supportsCompletionResolve));
+
+        // Backend-side prefix filtering & VS Code ranking so huge Roslyn/Pyright lists don't flood WebSocket/DOM
+        const prefixLower = (msg.prefix || '').trim().toLowerCase();
+        const maxItems = Math.max(10, Math.min(120, msg.maxResults || 50));
+
+        if (prefixLower) {
+          const scored: Array<{ raw: Record<string, unknown>; score: number; sortKey: string }> = [];
+          for (const it of rawItems) {
+            const label = String(it.filterText || it.label || '');
+            const lower = label.toLowerCase();
+            let score = -1;
+            if (lower === prefixLower) score = 300;
+            else if (lower.startsWith(prefixLower)) score = 200;
+            else if (lower.includes(prefixLower)) score = 100;
+            else {
+              // Fast fuzzy subsequence check
+              let qi = 0;
+              for (let i = 0; i < lower.length && qi < prefixLower.length; i++) {
+                if (lower[i] === prefixLower[qi]) qi++;
+              }
+              if (qi === prefixLower.length) score = 50;
+            }
+            if (score >= 0) {
+              if (it.preselect) score += 500;
+              scored.push({ raw: it, score, sortKey: String(it.sortText || label) });
+            }
+          }
+          scored.sort((a, b) => b.score - a.score || a.sortKey.localeCompare(b.sortKey));
+          rawItems = scored.slice(0, maxItems).map((s) => s.raw);
+        } else {
+          rawItems = [...rawItems]
+            .sort((a, b) => {
+              if (Boolean(a.preselect) !== Boolean(b.preselect)) return a.preselect ? -1 : 1;
+              return String(a.sortText || a.label || '').localeCompare(String(b.sortText || b.label || ''));
+            })
+            .slice(0, maxItems);
+        }
+
+        const items = rawItems.map((it) =>
+          this.normalizeCompletionItem(it, proc.supportsCompletionResolve),
+        );
         send({ type: 'lsp:completionResult', requestId: msg.requestId, items, isIncomplete });
       } else if (msg.type === 'lsp:completionResolve') {
         const proc = this.processes.get(msg.languageId);
@@ -1199,10 +1277,15 @@ export class LspManager {
           send({ type: 'lsp:hoverResult', requestId: msg.requestId, contents: null });
           return;
         }
-        const raw = (await proc.request('textDocument/hover', {
-          textDocument: { uri: this.toFileUri(msg.path) },
-          position: { line: msg.line, character: msg.character },
-        })) as { contents?: unknown } | null;
+        const raw = (await proc.request(
+          'textDocument/hover',
+          {
+            textDocument: { uri: this.toFileUri(msg.path) },
+            position: { line: msg.line, character: msg.character },
+          },
+          6000,
+          true,
+        )) as { contents?: unknown } | null;
 
         send({
           type: 'lsp:hoverResult',

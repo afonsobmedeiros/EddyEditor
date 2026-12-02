@@ -1,3 +1,4 @@
+import { startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   bracketMatching,
@@ -17,6 +18,7 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  tooltips,
 } from '@codemirror/view';
 import type { EddyConfig } from '../../shared/types.js';
 import { detectLanguage } from '../editor/languages.js';
@@ -29,7 +31,7 @@ export interface EditorPaneCallbacks {
   onCursorChange: (path: string, line: number, col: number) => void;
   onSaveRequest: (path: string) => void;
   onFocus?: () => void;
-  getAutocompleteExtension?: (languageId: string, config: EddyConfig) => Extension;
+  getAutocompleteExtension?: (filePath: string, languageId: string, config: EddyConfig) => Extension;
   getLspExtension?: (path: string, languageId: string, config: EddyConfig) => Extension;
 }
 
@@ -164,7 +166,7 @@ export class EditorPane {
         ),
         this.autocompleteComp.reconfigure(
           this.callbacks.getAutocompleteExtension
-            ? this.callbacks.getAutocompleteExtension(lang.id, config)
+            ? this.callbacks.getAutocompleteExtension(this.activePath, lang.id, config)
             : [],
         ),
         this.lspComp.reconfigure(
@@ -179,6 +181,7 @@ export class EditorPane {
 
   private buildExtensions(filePath: string, languageId: string, config: EddyConfig, readOnly: boolean): Extension[] {
     return [
+      tooltips({ position: 'fixed', parent: document.body }),
       history(),
       drawSelection(),
       dropCursor(),
@@ -225,7 +228,7 @@ export class EditorPane {
       this.bracketComp.of(config.editor.bracketMatching ? bracketMatching() : []),
       this.autocompleteComp.of(
         this.callbacks.getAutocompleteExtension
-          ? this.callbacks.getAutocompleteExtension(languageId, config)
+          ? this.callbacks.getAutocompleteExtension(filePath, languageId, config)
           : [],
       ),
       this.lspComp.of(
@@ -234,6 +237,16 @@ export class EditorPane {
           : [],
       ),
       EditorView.domEventHandlers({
+        keydown: (ev, view) => {
+          // Guaranteed Ctrl+Space handler across Windows/ABNT2/US/Chromium layouts
+          if (ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey && (ev.code === 'Space' || ev.key === ' ')) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            startCompletion(view);
+            return true;
+          }
+          return false;
+        },
         scroll: () => {
           this.scheduleStickyUpdate();
           return false;
@@ -349,7 +362,7 @@ export class EditorPane {
         ),
         this.autocompleteComp.reconfigure(
           this.callbacks.getAutocompleteExtension
-            ? this.callbacks.getAutocompleteExtension(lang.id, config)
+            ? this.callbacks.getAutocompleteExtension(this.activePath, lang.id, config)
             : [],
         ),
         this.lspComp.reconfigure(
@@ -403,5 +416,12 @@ export class EditorPane {
 
   public focus() {
     this.view?.focus();
+  }
+
+  public triggerAutocomplete() {
+    if (this.view) {
+      this.view.focus();
+      startCompletion(this.view);
+    }
   }
 }

@@ -34,8 +34,8 @@ export const DEFAULT_CONFIG: EddyConfig = {
   },
   autocomplete: {
     enabled: true,
-    activateOnTyping: true,
-    minWordLength: 2,
+    activateOnTyping: false,
+    minWordLength: 1,
     maxResults: 40,
     autoImportOnAccept: false,
     defaultLspMode: 'auto',

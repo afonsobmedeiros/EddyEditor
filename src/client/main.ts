@@ -309,7 +309,7 @@ async function bootstrapApp() {
       onFocus: () => {
         if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
       },
-      getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
+      getAutocompleteExtension: (filePath, langId, cfg) => createAutocompleteExtension(filePath, langId, cfg),
       getLspExtension: (filePath, langId, cfg) =>
         lspClient.createEditorExtension(
           filePath,
@@ -335,7 +335,7 @@ async function bootstrapApp() {
       onFocus: () => {
         if (store.get().focusedPane !== 'secondary') store.set({ focusedPane: 'secondary' });
       },
-      getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
+      getAutocompleteExtension: (filePath, langId, cfg) => createAutocompleteExtension(filePath, langId, cfg),
       getLspExtension: (filePath, langId, cfg) =>
         lspClient.createEditorExtension(
           filePath,
@@ -601,8 +601,8 @@ async function bootstrapApp() {
       statusLspEl.title = live.message || 'Language server error';
     } else {
       const detected = state.lspServers.find((s) => s.languageId === langId && s.detected);
-      statusLspEl.textContent = detected ? `LSP: ${detected.name}` : 'LSP: Auto';
-      statusLspEl.title = 'Click to switch or configure LSP Servers';
+      statusLspEl.textContent = detected ? `LSP: ${detected.name} (Ctrl+Space)` : 'LSP: Standby';
+      statusLspEl.title = 'On-demand LSP (zero CPU until Ctrl+Space / Ctrl+. / F12). Click to configure.';
     }
   };
 
@@ -736,6 +736,7 @@ async function bootstrapApp() {
   const getCommands = (): PaletteCommand[] => [
     { id: 'quick-open', label: 'File: Quick Open', shortcut: 'Ctrl+P', run: () => void quickOpenModal.open('files') },
     { id: 'outline', label: 'Code: Go to Symbol (Outline)', shortcut: 'Ctrl+Shift+O', run: () => void quickOpenModal.open('outline') },
+    { id: 'autocomplete', label: 'Code: Trigger Autocomplete (IntelliSense)', shortcut: 'Ctrl+Space', run: () => getFocusedEditorPane().triggerAutocomplete() },
     { id: 'goto-line', label: 'Code: Go to Line...', shortcut: 'Ctrl+G', run: () => void quickOpenModal.open('gotoLine') },
     { id: 'search', label: 'Search: Find in Workspace', shortcut: 'Ctrl+Shift+F', run: () => void quickOpenModal.open('search') },
     { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.getActiveTab()?.path; if (a) void saveFile(a); } },

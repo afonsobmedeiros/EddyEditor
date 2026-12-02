@@ -59,16 +59,23 @@ class LspClientService {
   private pendingCodeActionResolve = new Map<string, PendingReq<LspCodeAction | null>>();
 
   private docVersions = new Map<string, number>();
+  private openedDocs = new Set<string>();
+  private activatedLangs = new Set<string>();
   private lastSentText = new Map<string, string>();
   private changeTimers = new Map<string, number>();
   private diagnosticsByPath = new Map<string, LspDiagnostic[]>();
   private diagnosticListeners = new Map<string, Set<(diags: LspDiagnostic[]) => void>>();
+
+  private completionCache = new Map<string, { items: LspCompletionItem[]; savedAt: number; docText: string }>();
+  private activeCompletionReqId: string | null = null;
 
   private statusByLang = new Map<string, LspStatusInfo>();
   private statusListeners = new Set<(langId: string, info: LspStatusInfo) => void>();
 
   private activeQuickFixMenu: HTMLElement | null = null;
   private activeSigTooltip: HTMLElement | null = null;
+  private loadingBadgeEl: HTMLElement | null = null;
+  private loadingBadgeTimer: number | null = null;
 
   private nextId(prefix: string): string {
     return `${prefix}-${++this.reqCounter}-${Date.now()}`;
@@ -115,29 +122,86 @@ class LspClientService {
   }
 
   public restartServer(languageId: string) {
+    this.activatedLangs.delete(languageId);
+    this.openedDocs.clear();
+    this.completionCache.clear();
     api.sendWs({ type: 'lsp:restart', languageId });
   }
 
+  public isActivated(languageId: string): boolean {
+    return this.activatedLangs.has(languageId);
+  }
+
+  public showLoadingBadge(view: EditorView, pos: number, label = 'Loading IntelliSense...') {
+    this.hideLoadingBadge();
+    this.loadingBadgeTimer = window.setTimeout(() => {
+      const coords = view.coordsAtPos(pos);
+      if (!coords) return;
+      const el = document.createElement('div');
+      el.className = 'lsp-loading-badge';
+      el.innerHTML = `<span class="lsp-spinner"></span><span>${label}</span>`;
+      document.body.appendChild(el);
+      const rect = el.getBoundingClientRect();
+      el.style.left = `${Math.max(8, Math.min(window.innerWidth - rect.width - 12, coords.left))}px`;
+      el.style.top = `${Math.min(window.innerHeight - rect.height - 12, coords.bottom + 4)}px`;
+      this.loadingBadgeEl = el;
+    }, 90);
+  }
+
+  public hideLoadingBadge() {
+    if (this.loadingBadgeTimer !== null) {
+      window.clearTimeout(this.loadingBadgeTimer);
+      this.loadingBadgeTimer = null;
+    }
+    if (this.loadingBadgeEl) {
+      this.loadingBadgeEl.remove();
+      this.loadingBadgeEl = null;
+    }
+  }
+
+  /** On-demand: only notifies didOpen if LSP was already activated for this language */
   public notifyOpen(path: string, languageId: string, text: string, config: EddyConfig | null) {
+    if (!this.activatedLangs.has(languageId)) return;
     if (!this.isLspEnabled(languageId, config)) return;
+    const key = `${languageId}:${path}`;
+    if (this.openedDocs.has(key)) return;
+    this.openedDocs.add(key);
     const version = (this.docVersions.get(path) || 0) + 1;
     this.docVersions.set(path, version);
     this.lastSentText.set(path, text);
     api.sendWs({ type: 'lsp:open', languageId, path, text, version });
   }
 
+  /** Lazy debounced change sync — only sends when LSP is already active for this language */
   public notifyChange(path: string, languageId: string, text: string, config: EddyConfig | null) {
+    this.completionCache.clear();
+    if (!this.activatedLangs.has(languageId)) return;
     if (!this.isLspEnabled(languageId, config)) return;
     const existing = this.changeTimers.get(path);
     if (existing !== undefined) window.clearTimeout(existing);
     const timer = window.setTimeout(() => {
       this.changeTimers.delete(path);
       this.flushChangeNow(path, languageId, text);
-    }, 120);
+    }, 500);
     this.changeTimers.set(path, timer);
   }
 
-  /** Immediately flushes any unsent edits to the LSP before completion/hover/codeAction so '.' is never stale */
+  /** Activates LSP on demand and ensures document is opened & fully synced before any explicit request */
+  private ensureSyncedOnDemand(path: string, languageId: string, text: string) {
+    this.activatedLangs.add(languageId);
+    const key = `${languageId}:${path}`;
+    if (!this.openedDocs.has(key)) {
+      this.openedDocs.add(key);
+      const version = (this.docVersions.get(path) || 0) + 1;
+      this.docVersions.set(path, version);
+      this.lastSentText.set(path, text);
+      api.sendWs({ type: 'lsp:open', languageId, path, text, version });
+      return;
+    }
+    this.flushChangeNow(path, languageId, text);
+  }
+
+  /** Immediately flushes any unsent edits to the LSP before completion/hover/codeAction */
   public flushChangeNow(path: string, languageId: string, text: string) {
     const existing = this.changeTimers.get(path);
     if (existing !== undefined) {
@@ -152,6 +216,7 @@ class LspClientService {
   }
 
   public notifySave(path: string, languageId: string, text: string, config: EddyConfig | null) {
+    if (!this.activatedLangs.has(languageId)) return;
     if (!this.isLspEnabled(languageId, config)) return;
     this.flushChangeNow(path, languageId, text);
     api.sendWs({ type: 'lsp:save', languageId, path, text });
@@ -163,10 +228,14 @@ class LspClientService {
       window.clearTimeout(existing);
       this.changeTimers.delete(path);
     }
+    const key = `${languageId}:${path}`;
+    const wasOpened = this.openedDocs.delete(key);
     this.docVersions.delete(path);
     this.lastSentText.delete(path);
     this.diagnosticsByPath.delete(path);
-    api.sendWs({ type: 'lsp:close', languageId, path });
+    if (wasOpened) {
+      api.sendWs({ type: 'lsp:close', languageId, path });
+    }
   }
 
   public requestCompletion(
@@ -175,16 +244,46 @@ class LspClientService {
     docText: string,
     line0: number,
     char0: number,
-    triggerCharacter?: string,
+    opts: { prefix?: string; maxResults?: number; triggerCharacter?: string } = {},
   ): Promise<{ items: LspCompletionItem[]; isIncomplete?: boolean }> {
-    this.flushChangeNow(path, languageId, docText);
+    const cacheKey = `${languageId}|${path}|${line0}|${char0}|${opts.prefix || ''}`;
+    const cached = this.completionCache.get(cacheKey);
+    if (cached && cached.docText === docText && Date.now() - cached.savedAt < 8000) {
+      return Promise.resolve({ items: cached.items, isIncomplete: false });
+    }
+
+    // Cancel any previous pending completion promise on the client side
+    if (this.activeCompletionReqId && this.pendingCompletions.has(this.activeCompletionReqId)) {
+      const prev = this.pendingCompletions.get(this.activeCompletionReqId)!;
+      window.clearTimeout(prev.timer);
+      this.pendingCompletions.delete(this.activeCompletionReqId);
+      prev.resolve({ items: [] });
+    }
+
+    const wasReady = this.statusByLang.get(languageId)?.status === 'ready';
+    this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('cmp');
+    this.activeCompletionReqId = requestId;
+
+    // Allow longer timeout on cold start (e.g. first C# .sln/.csproj load), fast timeout once warm
+    const timeoutMs = wasReady ? 5000 : 14000;
+
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
         this.pendingCompletions.delete(requestId);
+        if (this.activeCompletionReqId === requestId) this.activeCompletionReqId = null;
         resolve({ items: [] });
-      }, 3500);
-      this.pendingCompletions.set(requestId, { resolve, timer });
+      }, timeoutMs);
+      this.pendingCompletions.set(requestId, {
+        resolve: (res) => {
+          if (this.activeCompletionReqId === requestId) this.activeCompletionReqId = null;
+          if (!res.isIncomplete && res.items.length > 0) {
+            this.completionCache.set(cacheKey, { items: res.items, savedAt: Date.now(), docText });
+          }
+          resolve(res);
+        },
+        timer,
+      });
       api.sendWs({
         type: 'lsp:completion',
         requestId,
@@ -192,8 +291,10 @@ class LspClientService {
         path,
         line: line0,
         character: char0,
-        triggerCharacter,
-        triggerKind: triggerCharacter ? 2 : 1,
+        prefix: opts.prefix,
+        maxResults: opts.maxResults,
+        triggerCharacter: opts.triggerCharacter,
+        triggerKind: opts.triggerCharacter ? 2 : 1,
       });
     });
   }
@@ -217,7 +318,9 @@ class LspClientService {
     line0: number,
     char0: number,
   ): Promise<string | null> {
-    this.flushChangeNow(path, languageId, docText);
+    // Only hover-query LSP once the language server has been activated (keeps idle reading zero-cost)
+    if (!this.activatedLangs.has(languageId)) return Promise.resolve(null);
+    this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('hov');
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
@@ -236,13 +339,13 @@ class LspClientService {
     line0: number,
     char0: number,
   ): Promise<LspLocation[]> {
-    this.flushChangeNow(path, languageId, docText);
+    this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('def');
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
         this.pendingDefinitions.delete(requestId);
         resolve([]);
-      }, 3500);
+      }, 8000);
       this.pendingDefinitions.set(requestId, { resolve, timer });
       api.sendWs({ type: 'lsp:definition', requestId, languageId, path, line: line0, character: char0 });
     });
@@ -256,13 +359,13 @@ class LspClientService {
     char0: number,
     triggerCharacter?: string,
   ): Promise<LspSignatureHelp | null> {
-    this.flushChangeNow(path, languageId, docText);
+    this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('sig');
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
         this.pendingSignatureHelp.delete(requestId);
         resolve(null);
-      }, 2500);
+      }, 4000);
       this.pendingSignatureHelp.set(requestId, { resolve, timer });
       api.sendWs({
         type: 'lsp:signatureHelp',
@@ -285,13 +388,13 @@ class LspClientService {
     endLine0: number,
     endChar0: number,
   ): Promise<LspCodeAction[]> {
-    this.flushChangeNow(path, languageId, docText);
+    this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('ca');
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
         this.pendingCodeActions.delete(requestId);
         resolve([]);
-      }, 4000);
+      }, 10000);
       this.pendingCodeActions.set(requestId, { resolve, timer });
       api.sendWs({
         type: 'lsp:codeAction',
@@ -408,6 +511,7 @@ class LspClientService {
   }
 
   public dismissFloatingPopups() {
+    this.hideLoadingBadge();
     if (this.activeQuickFixMenu) {
       this.activeQuickFixMenu.remove();
       this.activeQuickFixMenu = null;
@@ -815,7 +919,8 @@ class LspClientService {
     });
 
     const signatureAutoTrigger = EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
+      // Only auto-show signature help if LSP is already warm/activated (zero idle cost!)
+      if (!update.docChanged || !this.activatedLangs.has(languageId)) return;
       let insertedChar = '';
       update.changes.iterChanges((_fA, _tA, _fB, _tB, inserted) => {
         const s = inserted.toString();
