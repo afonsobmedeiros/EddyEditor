@@ -1,0 +1,302 @@
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  indentUnit,
+} from '@codemirror/language';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import {
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from '@codemirror/view';
+import type { EddyConfig } from '../../shared/types.js';
+import { detectLanguage } from '../editor/languages.js';
+import { createEditorTheme } from '../editor/themes.js';
+import type { OpenTab } from '../state.js';
+
+export interface EditorPaneCallbacks {
+  onContentChange: (path: string, content: string) => void;
+  onCursorChange: (path: string, line: number, col: number) => void;
+  onSaveRequest: (path: string) => void;
+  getAutocompleteExtension?: (languageId: string, config: EddyConfig) => Extension;
+}
+
+export class EditorPane {
+  private mount: HTMLElement;
+  private emptyState: HTMLElement;
+  private callbacks: EditorPaneCallbacks;
+  private view: EditorView | null = null;
+  private activePath: string | null = null;
+  private config: EddyConfig | null = null;
+  private readOnly = false;
+  private suppressChange = false;
+
+  // Compartments for zero-flicker live reconfiguration
+  private themeComp = new Compartment();
+  private langComp = new Compartment();
+  private wrapComp = new Compartment();
+  private readOnlyComp = new Compartment();
+  private lineNumComp = new Compartment();
+  private foldComp = new Compartment();
+  private activeLineComp = new Compartment();
+  private bracketComp = new Compartment();
+  private indentComp = new Compartment();
+  private autocompleteComp = new Compartment();
+
+  // Preserve scroll/cursor/undo state per open file path
+  private savedStates = new Map<string, { state: EditorState; scrollTop: number; scrollLeft: number }>();
+
+  constructor(mount: HTMLElement, emptyState: HTMLElement, callbacks: EditorPaneCallbacks) {
+    this.mount = mount;
+    this.emptyState = emptyState;
+    this.callbacks = callbacks;
+  }
+
+  public applyConfig(config: EddyConfig, readOnly: boolean) {
+    this.config = config;
+    this.readOnly = readOnly;
+    if (!this.view || !this.activePath) return;
+
+    const lang = detectLanguage(this.activePath);
+    this.view.dispatch({
+      effects: [
+        this.themeComp.reconfigure(
+          createEditorTheme(config.editor.theme, {
+            fontFamily: config.editor.fontFamily,
+            fontSize: config.editor.fontSize,
+            lineHeight: config.editor.lineHeight,
+          }),
+        ),
+        this.wrapComp.reconfigure(config.editor.wordWrap ? EditorView.lineWrapping : []),
+        this.readOnlyComp.reconfigure(EditorState.readOnly.of(readOnly)),
+        this.lineNumComp.reconfigure(config.editor.lineNumbers ? lineNumbers() : []),
+        this.foldComp.reconfigure(config.editor.codeFolding ? foldGutter() : []),
+        this.activeLineComp.reconfigure(
+          config.editor.highlightActiveLine
+            ? [highlightActiveLine(), highlightActiveLineGutter()]
+            : [],
+        ),
+        this.bracketComp.reconfigure(config.editor.bracketMatching ? bracketMatching() : []),
+        this.indentComp.reconfigure(
+          indentUnit.of(config.editor.insertSpaces ? ' '.repeat(config.editor.tabSize) : '\t'),
+        ),
+        this.autocompleteComp.reconfigure(
+          this.callbacks.getAutocompleteExtension
+            ? this.callbacks.getAutocompleteExtension(lang.id, config)
+            : [],
+        ),
+      ],
+    });
+  }
+
+  private buildExtensions(languageId: string, config: EddyConfig, readOnly: boolean): Extension[] {
+    const langExt = detectLanguage(`file.${languageId === 'plaintext' ? 'txt' : ''}`);
+    void langExt;
+
+    return [
+      history(),
+      drawSelection(),
+      dropCursor(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(),
+      rectangularSelection(),
+      highlightSelectionMatches(),
+      search({ top: true }),
+      keymap.of([
+        {
+          key: 'Mod-s',
+          run: () => {
+            if (this.activePath) this.callbacks.onSaveRequest(this.activePath);
+            return true;
+          },
+        },
+        ...searchKeymap,
+        ...foldKeymap,
+        ...historyKeymap,
+        ...defaultKeymap,
+        indentWithTab,
+      ]),
+      EditorState.tabSize.of(config.editor.tabSize),
+      this.indentComp.of(
+        indentUnit.of(config.editor.insertSpaces ? ' '.repeat(config.editor.tabSize) : '\t'),
+      ),
+      this.themeComp.of(
+        createEditorTheme(config.editor.theme, {
+          fontFamily: config.editor.fontFamily,
+          fontSize: config.editor.fontSize,
+          lineHeight: config.editor.lineHeight,
+        }),
+      ),
+      this.langComp.of([]),
+      this.wrapComp.of(config.editor.wordWrap ? EditorView.lineWrapping : []),
+      this.readOnlyComp.of(EditorState.readOnly.of(readOnly)),
+      this.lineNumComp.of(config.editor.lineNumbers ? lineNumbers() : []),
+      this.foldComp.of(config.editor.codeFolding ? foldGutter() : []),
+      this.activeLineComp.of(
+        config.editor.highlightActiveLine
+          ? [highlightActiveLine(), highlightActiveLineGutter()]
+          : [],
+      ),
+      this.bracketComp.of(config.editor.bracketMatching ? bracketMatching() : []),
+      this.autocompleteComp.of(
+        this.callbacks.getAutocompleteExtension
+          ? this.callbacks.getAutocompleteExtension(languageId, config)
+          : [],
+      ),
+      EditorView.updateListener.of((update) => {
+        if (!this.activePath) return;
+        if (update.docChanged && !this.suppressChange) {
+          this.callbacks.onContentChange(this.activePath, update.state.doc.toString());
+        }
+        if (update.selectionSet || update.docChanged) {
+          const head = update.state.selection.main.head;
+          const line = update.state.doc.lineAt(head);
+          this.callbacks.onCursorChange(this.activePath, line.number, head - line.from + 1);
+        }
+      }),
+    ];
+  }
+
+  public showTab(tab: OpenTab | null, config: EddyConfig, readOnly: boolean) {
+    this.config = config;
+    this.readOnly = readOnly;
+
+    // Save previous tab's EditorState + scroll
+    if (this.view && this.activePath) {
+      this.savedStates.set(this.activePath, {
+        state: this.view.state,
+        scrollTop: this.view.scrollDOM.scrollTop,
+        scrollLeft: this.view.scrollDOM.scrollLeft,
+      });
+    }
+
+    if (!tab) {
+      this.activePath = null;
+      if (this.view) {
+        this.view.destroy();
+        this.view = null;
+      }
+      this.mount.innerHTML = '';
+      this.emptyState.classList.remove('hidden');
+      return;
+    }
+
+    this.emptyState.classList.add('hidden');
+    this.activePath = tab.path;
+
+    if (tab.isBinary) {
+      if (this.view) {
+        this.view.destroy();
+        this.view = null;
+      }
+      this.mount.innerHTML = `<div class="empty-state"><div style="font-size:15px;font-weight:600">Binary File</div><div>${tab.path} (${tab.size.toLocaleString()} bytes) cannot be displayed as text.</div></div>`;
+      return;
+    }
+
+    const lang = detectLanguage(tab.path);
+    const cached = this.savedStates.get(tab.path);
+    let nextState: EditorState;
+
+    if (cached && cached.state.doc.toString() === tab.content) {
+      nextState = cached.state;
+    } else {
+      const exts = this.buildExtensions(lang.id, config, readOnly);
+      nextState = EditorState.create({
+        doc: tab.content,
+        extensions: exts,
+      });
+    }
+
+    if (!this.view) {
+      this.mount.innerHTML = '';
+      this.view = new EditorView({
+        state: nextState,
+        parent: this.mount,
+      });
+    } else {
+      this.view.setState(nextState);
+    }
+
+    // Apply language + current config compartments
+    this.view.dispatch({
+      effects: [
+        this.langComp.reconfigure(lang.extension()),
+        this.themeComp.reconfigure(
+          createEditorTheme(config.editor.theme, {
+            fontFamily: config.editor.fontFamily,
+            fontSize: config.editor.fontSize,
+            lineHeight: config.editor.lineHeight,
+          }),
+        ),
+        this.wrapComp.reconfigure(config.editor.wordWrap ? EditorView.lineWrapping : []),
+        this.readOnlyComp.reconfigure(EditorState.readOnly.of(readOnly)),
+        this.lineNumComp.reconfigure(config.editor.lineNumbers ? lineNumbers() : []),
+        this.foldComp.reconfigure(config.editor.codeFolding ? foldGutter() : []),
+        this.activeLineComp.reconfigure(
+          config.editor.highlightActiveLine
+            ? [highlightActiveLine(), highlightActiveLineGutter()]
+            : [],
+        ),
+        this.bracketComp.reconfigure(config.editor.bracketMatching ? bracketMatching() : []),
+        this.indentComp.reconfigure(
+          indentUnit.of(config.editor.insertSpaces ? ' '.repeat(config.editor.tabSize) : '\t'),
+        ),
+        this.autocompleteComp.reconfigure(
+          this.callbacks.getAutocompleteExtension
+            ? this.callbacks.getAutocompleteExtension(lang.id, config)
+            : [],
+        ),
+      ],
+    });
+
+    if (cached) {
+      requestAnimationFrame(() => {
+        if (!this.view) return;
+        this.view.scrollDOM.scrollTop = cached.scrollTop;
+        this.view.scrollDOM.scrollLeft = cached.scrollLeft;
+      });
+    }
+
+    this.view.focus();
+  }
+
+  public updateExternalContent(path: string, newContent: string) {
+    this.savedStates.delete(path);
+    if (this.activePath === path && this.view) {
+      this.suppressChange = true;
+      this.view.dispatch({
+        changes: { from: 0, to: this.view.state.doc.length, insert: newContent },
+      });
+      this.suppressChange = false;
+    }
+  }
+
+  public goToLine(lineNumber: number, column = 1) {
+    if (!this.view) return;
+    const clampedLine = Math.max(1, Math.min(lineNumber, this.view.state.doc.lines));
+    const line = this.view.state.doc.line(clampedLine);
+    const pos = Math.min(line.to, line.from + Math.max(0, column - 1));
+    this.view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+    });
+    this.view.focus();
+  }
+
+  public dropCachedTab(path: string) {
+    this.savedStates.delete(path);
+  }
+
+  public focus() {
+    this.view?.focus();
+  }
+}

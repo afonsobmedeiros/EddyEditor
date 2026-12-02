@@ -1,0 +1,216 @@
+import type {
+  EddyConfig,
+  FileEntry,
+  FileReadResult,
+  ShellProfile,
+  WorkspaceBootstrap,
+  WsClientMessage,
+  WsServerMessage,
+} from '../shared/types.js';
+
+export interface SearchMatch {
+  path: string;
+  line: number;
+  column: number;
+  preview: string;
+}
+
+export interface DetectedBrowserInfo {
+  id: string;
+  name: string;
+  executable: string;
+  supportsAppMode: boolean;
+}
+
+type WsListener = (msg: WsServerMessage) => void;
+type StatusListener = (connected: boolean) => void;
+
+class EddyApiClient {
+  private token = '';
+  private ws: WebSocket | null = null;
+  private wsListeners = new Set<WsListener>();
+  private statusListeners = new Set<StatusListener>();
+  private pendingQueue: WsClientMessage[] = [];
+  private reconnectTimer: number | null = null;
+  private connected = false;
+
+  public initAuthToken(): string {
+    const params = new URLSearchParams(window.location.search);
+    const urlToken = params.get('token');
+    if (urlToken) {
+      this.token = urlToken;
+      sessionStorage.setItem('eddy_token', urlToken);
+      params.delete('token');
+      const cleanSearch = params.toString();
+      const newUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '') + window.location.hash;
+      window.history.replaceState({}, '', newUrl);
+    } else {
+      this.token = sessionStorage.getItem('eddy_token') || '';
+    }
+    return this.token;
+  }
+
+  public getToken(): string {
+    return this.token;
+  }
+
+  private async request<T>(endpoint: string, init?: RequestInit): Promise<T> {
+    const headers: Record<string, string> = {
+      'X-Eddy-Token': this.token,
+      ...(init?.headers as Record<string, string> | undefined),
+    };
+    if (init?.body && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    const res = await fetch(endpoint, { ...init, headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+    }
+    return data as T;
+  }
+
+  public bootstrap(): Promise<WorkspaceBootstrap> {
+    return this.request<WorkspaceBootstrap>('/api/bootstrap');
+  }
+
+  public listTree(relDir = ''): Promise<{ path: string; entries: FileEntry[] }> {
+    const q = encodeURIComponent(relDir);
+    return this.request(`/api/fs/tree?path=${q}`);
+  }
+
+  public listAllFiles(): Promise<{ files: string[] }> {
+    return this.request('/api/fs/files');
+  }
+
+  public readFile(relPath: string): Promise<FileReadResult> {
+    return this.request(`/api/fs/file?path=${encodeURIComponent(relPath)}`);
+  }
+
+  public writeFile(relPath: string, content: string): Promise<{ path: string; size: number; mtimeMs: number }> {
+    return this.request('/api/fs/file', {
+      method: 'PUT',
+      body: JSON.stringify({ path: relPath, content }),
+    });
+  }
+
+  public createEntry(relPath: string, type: 'file' | 'dir', content = ''): Promise<FileEntry> {
+    return this.request('/api/fs/create', {
+      method: 'POST',
+      body: JSON.stringify({ path: relPath, type, content }),
+    });
+  }
+
+  public renameEntry(oldPath: string, newPath: string): Promise<{ oldPath: string; newPath: string }> {
+    return this.request('/api/fs/rename', {
+      method: 'POST',
+      body: JSON.stringify({ oldPath, newPath }),
+    });
+  }
+
+  public deleteEntry(relPath: string): Promise<{ path: string }> {
+    return this.request(`/api/fs/delete?path=${encodeURIComponent(relPath)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public searchWorkspace(query: string, opts?: { caseSensitive?: boolean; regex?: boolean }): Promise<{ query: string; matches: SearchMatch[] }> {
+    const params = new URLSearchParams({
+      q: query,
+      caseSensitive: String(Boolean(opts?.caseSensitive)),
+      regex: String(Boolean(opts?.regex)),
+    });
+    return this.request(`/api/fs/search?${params.toString()}`);
+  }
+
+  public getConfig(): Promise<{
+    merged: EddyConfig;
+    global: Record<string, unknown>;
+    workspace: Record<string, unknown>;
+    paths: { global: string; workspace: string };
+  }> {
+    return this.request('/api/config');
+  }
+
+  public saveConfig(
+    scope: 'global' | 'workspace',
+    config: Record<string, unknown>,
+  ): Promise<{ config: EddyConfig; shells: ShellProfile[] }> {
+    return this.request('/api/config', {
+      method: 'PUT',
+      body: JSON.stringify({ scope, config }),
+    });
+  }
+
+  public getBrowsers(): Promise<{ browsers: DetectedBrowserInfo[] }> {
+    return this.request('/api/browsers');
+  }
+
+  public connectWs() {
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(this.token)}`;
+    const ws = new WebSocket(wsUrl);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.connected = true;
+      this.emitStatus(true);
+      while (this.pendingQueue.length > 0) {
+        const msg = this.pendingQueue.shift()!;
+        ws.send(JSON.stringify(msg));
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as WsServerMessage;
+        for (const listener of this.wsListeners) {
+          listener(msg);
+        }
+      } catch {
+        // ignore malformed frame
+      }
+    };
+
+    ws.onclose = () => {
+      this.connected = false;
+      this.emitStatus(false);
+      if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = window.setTimeout(() => this.connectWs(), 1500);
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  }
+
+  public sendWs(msg: WsClientMessage) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+    } else {
+      this.pendingQueue.push(msg);
+    }
+  }
+
+  public onWsMessage(listener: WsListener): () => void {
+    this.wsListeners.add(listener);
+    return () => this.wsListeners.delete(listener);
+  }
+
+  public onWsStatus(listener: StatusListener): () => void {
+    this.statusListeners.add(listener);
+    listener(this.connected);
+    return () => this.statusListeners.delete(listener);
+  }
+
+  private emitStatus(status: boolean) {
+    for (const l of this.statusListeners) l(status);
+  }
+}
+
+export const api = new EddyApiClient();

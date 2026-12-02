@@ -1,0 +1,509 @@
+import './styles.css';
+import type { EddyConfig } from '../shared/types.js';
+import { api } from './api.js';
+import { EditorPane } from './components/EditorPane.js';
+import { FileTree } from './components/FileTree.js';
+import { TabBar } from './components/TabBar.js';
+import { detectLanguage } from './editor/languages.js';
+import { store, type OpenTab } from './state.js';
+
+function createLayout(): HTMLElement {
+  const root = document.getElementById('app')!;
+  root.innerHTML = `
+    <div class="eddy-shell" id="eddy-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="btn-toggle-sidebar" title="Toggle Explorer (Ctrl+B)">☰</button>
+          <div class="brand">
+            <span class="brand-mark">e.</span>
+            <span>eddy</span>
+          </div>
+          <span class="workspace-pill" id="workspace-pill">...</span>
+        </div>
+
+        <div class="topbar-center">
+          <button class="quick-open-trigger" id="btn-quick-open" title="Quick Open File (Ctrl+P)">
+            <span>Quick Open files...</span>
+            <span class="kbd">Ctrl+P</span>
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <button class="icon-btn" id="btn-search" title="Search in Workspace (Ctrl+Shift+F)">Search</button>
+          <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">Read-Only</button>
+          <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">Zen</button>
+          <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+\`)">Terminal</button>
+          <button class="icon-btn" id="btn-settings" title="Settings (Ctrl+,)">Settings</button>
+        </div>
+      </header>
+
+      <div class="workspace-body">
+        <aside class="sidebar" id="sidebar">
+          <div class="sidebar-header">
+            <span>Explorer</span>
+            <div class="sidebar-actions">
+              <button id="btn-new-file" title="New File">+F</button>
+              <button id="btn-new-dir" title="New Folder">+D</button>
+              <button id="btn-refresh-tree" title="Refresh Explorer">↻</button>
+              <button id="btn-collapse-tree" title="Collapse All">⊟</button>
+            </div>
+          </div>
+          <div class="sidebar-filter">
+            <input type="text" id="tree-filter" placeholder="Filter open folders..." />
+          </div>
+          <div class="tree-container" id="tree-container"></div>
+        </aside>
+
+        <div class="sidebar-resizer" id="sidebar-resizer"></div>
+
+        <main class="main-column">
+          <div class="tabbar" id="tabbar"></div>
+
+          <div class="breadcrumbs hidden" id="breadcrumbs">
+            <div class="breadcrumb-path" id="breadcrumb-path"></div>
+            <div class="breadcrumb-actions">
+              <span class="pill-tag readonly hidden" id="badge-readonly">READ ONLY</span>
+              <span class="pill-tag" id="badge-lang">Plain Text</span>
+            </div>
+          </div>
+
+          <div class="editor-host">
+            <div class="editor-mount" id="editor-mount"></div>
+            <div class="empty-state" id="empty-state">
+              <div class="empty-logo">eddy.</div>
+              <div>Select a file from the explorer to start reading code.</div>
+              <div class="empty-shortcuts">
+                <span class="kbd">Ctrl+P</span><span>Quick Open file</span>
+                <span class="kbd">Ctrl+Shift+F</span><span>Search in workspace</span>
+                <span class="kbd">Ctrl+S</span><span>Save current file</span>
+                <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
+                <span class="kbd">Ctrl+\`</span><span>Toggle terminal panel</span>
+                <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
+                <span class="kbd">Ctrl+,</span><span>Open settings</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="terminal-resizer hidden" id="terminal-resizer"></div>
+          <section class="terminal-panel hidden" id="terminal-panel"></section>
+        </main>
+      </div>
+
+      <footer class="statusbar">
+        <div class="status-left">
+          <span><span class="status-dot" id="ws-dot"></span><span id="ws-label">Connecting...</span></span>
+          <span id="status-file">No file open</span>
+        </div>
+        <div class="status-right">
+          <span id="status-cursor">Ln 1, Col 1</span>
+          <span id="status-indent">Spaces: 4</span>
+          <span id="status-lang">Plain Text</span>
+        </div>
+      </footer>
+    </div>
+
+    <div class="modal-backdrop hidden" id="modal-backdrop"></div>
+    <div class="toast" id="toast"></div>
+  `;
+  return root;
+}
+
+let toastTimer: number | null = null;
+export function notify(message: string) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add('visible');
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('visible'), 2600);
+}
+
+function setupSidebarResizer() {
+  const sidebar = document.getElementById('sidebar')!;
+  const resizer = document.getElementById('sidebar-resizer')!;
+  let dragging = false;
+
+  resizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    resizer.classList.add('dragging');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const width = Math.max(170, Math.min(520, e.clientX));
+    sidebar.style.width = `${width}px`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('dragging');
+  });
+}
+
+async function bootstrapApp() {
+  createLayout();
+  setupSidebarResizer();
+
+  api.initAuthToken();
+  if (!api.getToken()) {
+    notify('Missing Eddy session token. Launch Eddy via "eddy ." CLI.');
+  }
+
+  const shellEl = document.getElementById('eddy-shell')!;
+  const sidebarEl = document.getElementById('sidebar')!;
+  const sidebarResizerEl = document.getElementById('sidebar-resizer')!;
+  const workspacePill = document.getElementById('workspace-pill')!;
+  const breadcrumbsEl = document.getElementById('breadcrumbs')!;
+  const breadcrumbPathEl = document.getElementById('breadcrumb-path')!;
+  const badgeLangEl = document.getElementById('badge-lang')!;
+  const badgeReadOnlyEl = document.getElementById('badge-readonly')!;
+  const wsDotEl = document.getElementById('ws-dot')!;
+  const wsLabelEl = document.getElementById('ws-label')!;
+  const statusFileEl = document.getElementById('status-file')!;
+  const statusCursorEl = document.getElementById('status-cursor')!;
+  const statusIndentEl = document.getElementById('status-indent')!;
+  const statusLangEl = document.getElementById('status-lang')!;
+  const btnReadOnly = document.getElementById('btn-readonly')!;
+  const btnZen = document.getElementById('btn-zen')!;
+
+  const saveFile = async (relPath: string) => {
+    const tab = store.get().tabs.find((t) => t.path === relPath);
+    if (!tab || tab.isBinary) return;
+    if (store.get().readOnly) {
+      notify('Editor is in Read-Only mode');
+      return;
+    }
+    try {
+      const saved = await api.writeFile(tab.path, tab.content);
+      store.update((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) =>
+          t.path === relPath
+            ? { ...t, savedContent: t.content, dirty: false, isPreview: false, mtimeMs: saved.mtimeMs, size: saved.size }
+            : t,
+        ),
+      }));
+      notify(`Saved ${tab.name}`);
+    } catch (err) {
+      notify(`Save failed: ${(err as Error).message}`);
+    }
+  };
+
+  const editorPane = new EditorPane(
+    document.getElementById('editor-mount')!,
+    document.getElementById('empty-state')!,
+    {
+      onContentChange: (path, content) => {
+        store.update((prev) => ({
+          ...prev,
+          tabs: prev.tabs.map((t) =>
+            t.path === path
+              ? { ...t, content, dirty: content !== t.savedContent, isPreview: false }
+              : t,
+          ),
+        }));
+      },
+      onCursorChange: (path, line, col) => {
+        const active = store.getActiveTab();
+        if (active && active.path === path) {
+          statusCursorEl.textContent = `Ln ${line}, Col ${col}`;
+        }
+      },
+      onSaveRequest: (path) => void saveFile(path),
+    },
+  );
+
+  const openFile = async (relPath: string, pin = false, line?: number, col?: number) => {
+    const state = store.get();
+    const existing = state.tabs.find((t) => t.path === relPath);
+    if (existing) {
+      store.update((prev) => ({
+        ...prev,
+        activeTabPath: relPath,
+        tabs: prev.tabs.map((t) => (t.path === relPath && pin ? { ...t, isPreview: false } : t)),
+      }));
+      if (line) requestAnimationFrame(() => editorPane.goToLine(line, col || 1));
+      return;
+    }
+
+    try {
+      const file = await api.readFile(relPath);
+      const lang = detectLanguage(file.path);
+      const usePreview = !pin && Boolean(state.config?.editor.previewTabs);
+      const newTab: OpenTab = {
+        path: file.path,
+        name: file.path.split('/').pop() || file.path,
+        languageId: lang.id,
+        languageLabel: lang.label,
+        content: file.content,
+        savedContent: file.content,
+        dirty: false,
+        isPreview: usePreview,
+        isBinary: file.isBinary,
+        size: file.size,
+        mtimeMs: file.mtimeMs,
+        cursorLine: 1,
+        cursorCol: 1,
+      };
+
+      store.update((prev) => {
+        let nextTabs = [...prev.tabs];
+        if (usePreview) {
+          const previewIdx = nextTabs.findIndex((t) => t.isPreview && !t.dirty);
+          if (previewIdx >= 0) {
+            editorPane.dropCachedTab(nextTabs[previewIdx].path);
+            nextTabs[previewIdx] = newTab;
+          } else {
+            nextTabs.push(newTab);
+          }
+        } else {
+          nextTabs.push(newTab);
+        }
+        return { ...prev, tabs: nextTabs, activeTabPath: newTab.path };
+      });
+
+      if (line) requestAnimationFrame(() => editorPane.goToLine(line, col || 1));
+    } catch (err) {
+      notify(`Could not open ${relPath}: ${(err as Error).message}`);
+    }
+  };
+
+  const closeTab = (relPath: string) => {
+    const tab = store.get().tabs.find((t) => t.path === relPath);
+    if (tab?.dirty && !window.confirm(`Discard unsaved changes in "${tab.name}"?`)) {
+      return;
+    }
+    editorPane.dropCachedTab(relPath);
+    store.update((prev) => {
+      const idx = prev.tabs.findIndex((t) => t.path === relPath);
+      const nextTabs = prev.tabs.filter((t) => t.path !== relPath);
+      let nextActive = prev.activeTabPath;
+      if (prev.activeTabPath === relPath) {
+        nextActive = nextTabs[Math.min(idx, nextTabs.length - 1)]?.path ?? null;
+      }
+      return { ...prev, tabs: nextTabs, activeTabPath: nextActive };
+    });
+  };
+
+  const fileTree = new FileTree(
+    document.getElementById('tree-container')!,
+    document.getElementById('tree-filter') as HTMLInputElement,
+    {
+      onOpenFile: (p, pin) => void openFile(p, pin),
+      onFileDeleted: (p) => closeTab(p),
+      onFileRenamed: (oldP, newP) => {
+        editorPane.dropCachedTab(oldP);
+        store.update((prev) => ({
+          ...prev,
+          activeTabPath: prev.activeTabPath === oldP ? newP : prev.activeTabPath,
+          tabs: prev.tabs.map((t) =>
+            t.path === oldP
+              ? {
+                  ...t,
+                  path: newP,
+                  name: newP.split('/').pop() || newP,
+                  languageId: detectLanguage(newP).id,
+                  languageLabel: detectLanguage(newP).label,
+                }
+              : t,
+          ),
+        }));
+      },
+      onNotify: notify,
+    },
+  );
+
+  const tabBar = new TabBar(document.getElementById('tabbar')!, {
+    onSelect: (p) => store.set({ activeTabPath: p }),
+    onPin: (p) => {
+      store.update((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) => (t.path === p ? { ...t, isPreview: false } : t)),
+      }));
+    },
+    onClose: closeTab,
+    onCloseOthers: (keepPath) => {
+      for (const t of store.get().tabs) {
+        if (t.path !== keepPath) editorPane.dropCachedTab(t.path);
+      }
+      store.update((prev) => ({
+        ...prev,
+        tabs: prev.tabs.filter((t) => t.path === keepPath),
+        activeTabPath: keepPath,
+      }));
+    },
+    onCloseAll: () => {
+      for (const t of store.get().tabs) editorPane.dropCachedTab(t.path);
+      store.set({ tabs: [], activeTabPath: null });
+    },
+    onReorder: (fromPath, toPath) => {
+      store.update((prev) => {
+        const list = [...prev.tabs];
+        const fromIdx = list.findIndex((t) => t.path === fromPath);
+        const toIdx = list.findIndex((t) => t.path === toPath);
+        if (fromIdx < 0 || toIdx < 0) return prev;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return { ...prev, tabs: list };
+      });
+    },
+  });
+
+  // Reactive UI rendering
+  let lastActivePath: string | null = null;
+  let lastConfig: EddyConfig | null = null;
+  let lastReadOnly = false;
+
+  const renderState = () => {
+    const state = store.get();
+    const config = state.config;
+
+    if (config) {
+      document.documentElement.setAttribute('data-theme', config.editor.theme);
+      statusIndentEl.textContent = config.editor.insertSpaces
+        ? `Spaces: ${config.editor.tabSize}`
+        : `Tab: ${config.editor.tabSize}`;
+    }
+
+    sidebarEl.classList.toggle('hidden', !state.sidebarVisible);
+    sidebarResizerEl.classList.toggle('hidden', !state.sidebarVisible);
+    shellEl.classList.toggle('zen', state.zenMode);
+    btnReadOnly.classList.toggle('active', state.readOnly);
+    btnZen.classList.toggle('active', state.zenMode);
+
+    tabBar.render(state.tabs, state.activeTabPath);
+    fileTree.setSelected(state.activeTabPath);
+
+    const active = store.getActiveTab();
+    if (active) {
+      breadcrumbsEl.classList.remove('hidden');
+      const parts = active.path.split('/');
+      breadcrumbPathEl.innerHTML = parts
+        .map((part, i) =>
+          i < parts.length - 1
+            ? `<span>${part}</span><span class="breadcrumb-sep">/</span>`
+            : `<strong style="color:var(--fg)">${part}</strong>`,
+        )
+        .join('');
+      badgeLangEl.textContent = active.languageLabel;
+      badgeReadOnlyEl.classList.toggle('hidden', !state.readOnly);
+      statusFileEl.textContent = active.path;
+      statusLangEl.textContent = active.languageLabel;
+      document.title = `${active.dirty ? '● ' : ''}${active.name} — eddy`;
+    } else {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = state.bootstrap?.rootPath || 'No file open';
+      statusLangEl.textContent = 'Plain Text';
+      statusCursorEl.textContent = 'Ln 1, Col 1';
+      document.title = `${state.bootstrap?.workspaceName || 'Eddy'} — eddy`;
+    }
+
+    if (config) {
+      if (state.activeTabPath !== lastActivePath) {
+        lastActivePath = state.activeTabPath;
+        lastConfig = config;
+        lastReadOnly = state.readOnly;
+        editorPane.showTab(active, config, state.readOnly);
+      } else if (config !== lastConfig || state.readOnly !== lastReadOnly) {
+        lastConfig = config;
+        lastReadOnly = state.readOnly;
+        editorPane.applyConfig(config, state.readOnly);
+      }
+    }
+  };
+
+  store.subscribe(renderState);
+
+  // Toolbar bindings
+  document.getElementById('btn-toggle-sidebar')!.addEventListener('click', () => {
+    store.set({ sidebarVisible: !store.get().sidebarVisible });
+  });
+  btnReadOnly.addEventListener('click', () => {
+    store.set({ readOnly: !store.get().readOnly });
+  });
+  btnZen.addEventListener('click', () => {
+    store.set({ zenMode: !store.get().zenMode });
+  });
+  document.getElementById('btn-new-file')!.addEventListener('click', () => void fileTree.promptCreate('file'));
+  document.getElementById('btn-new-dir')!.addEventListener('click', () => void fileTree.promptCreate('dir'));
+  document.getElementById('btn-refresh-tree')!.addEventListener('click', () => void fileTree.refresh(''));
+  document.getElementById('btn-collapse-tree')!.addEventListener('click', () => fileTree.collapseAll());
+
+  // Global keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      store.set({ sidebarVisible: !store.get().sidebarVisible });
+    } else if (e.altKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      store.set({ zenMode: !store.get().zenMode });
+    } else if (e.altKey && e.key.toLowerCase() === 'w') {
+      const active = store.get().activeTabPath;
+      if (active) {
+        e.preventDefault();
+        closeTab(active);
+      }
+    }
+  });
+
+  // WebSocket live connection + FS change updates
+  api.onWsStatus((connected) => {
+    wsDotEl.classList.toggle('connected', connected);
+    wsLabelEl.textContent = connected ? 'Connected' : 'Reconnecting...';
+    store.set({ wsConnected: connected });
+  });
+
+  api.onWsMessage((msg) => {
+    if (msg.type === 'fs:change') {
+      if (msg.event === 'add' || msg.event === 'addDir' || msg.event === 'unlink' || msg.event === 'unlinkDir') {
+        void fileTree.refresh('');
+      } else if (msg.event === 'change') {
+        const openTab = store.get().tabs.find((t) => t.path === msg.path);
+        if (openTab && !openTab.dirty) {
+          void api.readFile(msg.path).then((fresh) => {
+            if (fresh.content !== openTab.content) {
+              store.update((prev) => ({
+                ...prev,
+                tabs: prev.tabs.map((t) =>
+                  t.path === msg.path
+                    ? { ...t, content: fresh.content, savedContent: fresh.content, mtimeMs: fresh.mtimeMs }
+                    : t,
+                ),
+              }));
+              editorPane.updateExternalContent(msg.path, fresh.content);
+            }
+          });
+        }
+      }
+    }
+  });
+
+  // Load workspace bootstrap
+  try {
+    const boot = await api.bootstrap();
+    workspacePill.textContent = boot.workspaceName;
+    workspacePill.title = boot.rootPath;
+
+    store.set({
+      bootstrap: boot,
+      config: boot.config,
+      shells: boot.shells,
+      terminals: boot.terminals,
+      readOnly: boot.config.editor.readOnlyByDefault,
+    });
+
+    api.connectWs();
+    await fileTree.refresh('');
+
+    if (boot.initialFile) {
+      await openFile(boot.initialFile, true);
+    }
+  } catch (err) {
+    notify(`Failed to initialize Eddy: ${(err as Error).message}`);
+  }
+}
+
+void bootstrapApp();
