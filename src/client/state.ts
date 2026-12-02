@@ -1,4 +1,5 @@
 import type {
+  DetectedLspServer,
   EddyConfig,
   ShellProfile,
   TerminalSessionInfo,
@@ -26,6 +27,7 @@ export interface AppState {
   config: EddyConfig | null;
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
+  lspServers: DetectedLspServer[];
   tabs: OpenTab[];
   activeTabPath: string | null;
   splitOpen: boolean;
@@ -46,6 +48,7 @@ class Store {
     config: null,
     shells: [],
     terminals: [],
+    lspServers: [],
     tabs: [],
     activeTabPath: null,
     splitOpen: false,

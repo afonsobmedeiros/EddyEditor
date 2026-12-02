@@ -1,9 +1,15 @@
-import type { DetectedLspServer, EddyConfig, ThemeId } from '../../shared/types.js';
+import type {
+  DetectedLspServer,
+  EddyConfig,
+  LspActivationMode,
+  LspServerDefinition,
+  ThemeId,
+} from '../../shared/types.js';
 import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { store } from '../state.js';
 
-type SettingsTab = 'editor' | 'autocomplete' | 'browser' | 'terminal' | 'json';
+export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'browser' | 'terminal' | 'json';
 
 export class SettingsModal {
   private backdrop: HTMLElement;
@@ -13,6 +19,7 @@ export class SettingsModal {
   private draft: EddyConfig | null = null;
   private browsers: DetectedBrowserInfo[] = [];
   private lspServers: DetectedLspServer[] = [];
+  private lspTableRows: LspServerDefinition[] = [];
   private configPaths = { global: '', workspace: '' };
   private rawJsonText = '';
 
@@ -21,7 +28,9 @@ export class SettingsModal {
     this.onNotify = onNotify;
   }
 
-  public async open() {
+  public async open(initialTab?: SettingsTab) {
+    if (initialTab) this.activeTab = initialTab;
+
     const [cfgResp, browserResp, lspResp] = await Promise.all([
       api.getConfig(),
       api.getBrowsers().catch(() => ({ browsers: [] })),
@@ -29,9 +38,22 @@ export class SettingsModal {
     ]);
 
     this.draft = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
+    if (!this.draft.lsp) this.draft.lsp = { servers: [] };
     this.configPaths = cfgResp.paths;
     this.browsers = browserResp.browsers;
     this.lspServers = lspResp.servers;
+
+    // Populate editable LSP table from detected catalog (built-ins + user overrides/custom rows)
+    this.lspTableRows = this.lspServers.map((s) => ({
+      id: s.id,
+      languageId: s.languageId,
+      name: s.name,
+      command: s.command,
+      args: [...s.args],
+      builtIn: s.builtIn,
+      installHint: s.installHint,
+    }));
+
     this.rawJsonText = JSON.stringify(
       this.scope === 'global' ? cfgResp.global : cfgResp.workspace,
       null,
@@ -50,13 +72,26 @@ export class SettingsModal {
     this.backdrop.innerHTML = '';
   }
 
+  private getEffectiveServersList(): Array<LspServerDefinition & { detected: boolean; resolvedPath?: string }> {
+    const detectedById = new Map(this.lspServers.map((s) => [s.id, s]));
+    return this.lspTableRows.map((row) => {
+      const det = detectedById.get(row.id);
+      const sameCmd = det && det.command === row.command;
+      return {
+        ...row,
+        detected: Boolean(sameCmd ? det.detected : false),
+        resolvedPath: sameCmd ? det.resolvedPath : undefined,
+      };
+    });
+  }
+
   private render() {
     if (!this.draft) return;
     const d = this.draft;
     const shells = store.get().shells;
 
     this.backdrop.innerHTML = `
-      <div class="modal-card" id="settings-card">
+      <div class="modal-card" id="settings-card" style="width:min(880px, 94vw)">
         <div class="modal-header">
           <span>Eddy Settings</span>
           <div style="display:flex;align-items:center;gap:8px">
@@ -71,6 +106,7 @@ export class SettingsModal {
         <div class="settings-tabs">
           <button class="settings-tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Editor & Reading</button>
           <button class="settings-tab-btn ${this.activeTab === 'autocomplete' ? 'active' : ''}" data-tab="autocomplete">Autocomplete</button>
+          <button class="settings-tab-btn ${this.activeTab === 'lsp' ? 'active' : ''}" data-tab="lsp">LSP Servers</button>
           <button class="settings-tab-btn ${this.activeTab === 'browser' ? 'active' : ''}" data-tab="browser">Browser (eddy .)</button>
           <button class="settings-tab-btn ${this.activeTab === 'terminal' ? 'active' : ''}" data-tab="terminal">Terminal</button>
           <button class="settings-tab-btn ${this.activeTab === 'json' ? 'active' : ''}" data-tab="json">Raw JSON</button>
@@ -133,36 +169,57 @@ export class SettingsModal {
         </div>
       `;
     } else if (this.activeTab === 'autocomplete') {
-      const langCheckboxes = CONFIGURABLE_LANGUAGES.map((lang) => {
-        const enabled = d.autocomplete.languages?.[lang]?.enabled ?? true;
-        return `<label class="checkbox-row"><input type="checkbox" class="ac-lang-toggle" data-lang="${lang}" ${enabled ? 'checked' : ''} /> ${lang}</label>`;
-      }).join('');
+      const effectiveServers = this.getEffectiveServersList();
 
-      // Deduplicate one primary LSP entry per language for clean UI
-      const seenLspLang = new Set<string>();
-      const lspRows = this.lspServers
-        .filter((s) => {
-          if (seenLspLang.has(s.languageId)) return false;
-          seenLspLang.add(s.languageId);
-          return true;
-        })
-        .map((s) => {
-          const userLsp = d.autocomplete.languages?.[s.languageId]?.lsp;
-          const lspEnabled = Boolean(userLsp?.enabled);
-          const cmd = userLsp?.command || s.command;
-          const args = (userLsp?.args ?? s.args).join(' ');
-          const badge = s.detected
-            ? `<span class="pill-tag" style="color:var(--success);border-color:rgba(152,195,121,0.4)">Installed</span>`
-            : `<span class="pill-tag">Not in PATH</span>`;
+      // Include any custom language IDs added by the user in LSP Servers tab
+      const allLangIds = Array.from(
+        new Set([...CONFIGURABLE_LANGUAGES, ...effectiveServers.map((s) => s.languageId)]),
+      );
+
+      const perLangRows = allLangIds
+        .map((lang) => {
+          const langCfg = d.autocomplete.languages?.[lang];
+          const acEnabled = langCfg?.enabled ?? true;
+          const lspMode: LspActivationMode =
+            langCfg?.lsp?.mode ??
+            (typeof langCfg?.lsp?.enabled === 'boolean'
+              ? langCfg.lsp.enabled
+                ? 'on'
+                : 'off'
+              : d.autocomplete.defaultLspMode || 'auto');
+
+          const serversForLang = effectiveServers.filter((s) => s.languageId === lang);
+          const installedServers = serversForLang.filter((s) => s.detected);
+          const selectedId = langCfg?.lsp?.serverId || '';
+
+          let serverSelectHtml: string;
+          if (installedServers.length > 0) {
+            const opts = [
+              `<option value="" ${!selectedId ? 'selected' : ''}>Auto (${escapeHtml(installedServers[0].name)})</option>`,
+              ...installedServers.map(
+                (s) =>
+                  `<option value="${escapeAttr(s.id)}" ${selectedId === s.id ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.command)})</option>`,
+              ),
+            ].join('');
+            serverSelectHtml = `<select class="ac-lsp-server" data-lang="${escapeAttr(lang)}" style="height:26px;font-size:12px;width:100%">${opts}</select>`;
+          } else if (serversForLang.length > 0) {
+            serverSelectHtml = `<span style="font-size:11.5px;color:var(--fg-dim)">No installed server found (configure in LSP Servers tab)</span>`;
+          } else {
+            serverSelectHtml = `<span style="font-size:11.5px;color:var(--fg-dim)">Built-in keywords & snippets</span>`;
+          }
+
           return `
-            <div style="display:grid;grid-template-columns:120px 92px 1fr 120px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">
+            <div style="display:grid;grid-template-columns:115px 90px 1fr;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
               <label class="checkbox-row" style="font-family:var(--font-mono);font-size:12px">
-                <input type="checkbox" class="lsp-lang-toggle" data-lang="${s.languageId}" ${lspEnabled ? 'checked' : ''} />
-                ${s.languageId}
+                <input type="checkbox" class="ac-lang-toggle" data-lang="${escapeAttr(lang)}" ${acEnabled ? 'checked' : ''} />
+                ${escapeHtml(lang)}
               </label>
-              <div>${badge}</div>
-              <input type="text" class="lsp-cmd" data-lang="${s.languageId}" value="${escapeAttr(cmd)}" style="height:24px;font-size:11.5px;font-family:var(--font-mono)" />
-              <input type="text" class="lsp-args" data-lang="${s.languageId}" value="${escapeAttr(args)}" placeholder="args" style="height:24px;font-size:11.5px;font-family:var(--font-mono)" />
+              <select class="ac-lsp-mode" data-lang="${escapeAttr(lang)}" style="height:26px;font-size:11.5px">
+                <option value="auto" ${lspMode === 'auto' ? 'selected' : ''}>LSP: Auto</option>
+                <option value="on" ${lspMode === 'on' ? 'selected' : ''}>LSP: On</option>
+                <option value="off" ${lspMode === 'off' ? 'selected' : ''}>LSP: Off</option>
+              </select>
+              <div>${serverSelectHtml}</div>
             </div>
           `;
         })
@@ -170,35 +227,121 @@ export class SettingsModal {
 
       body.innerHTML = `
         <div class="form-grid">
-          <label class="checkbox-row"><input type="checkbox" id="ac-enabled" ${d.autocomplete.enabled ? 'checked' : ''} /> Enable Autocomplete</label>
+          <label class="checkbox-row"><input type="checkbox" id="ac-enabled" ${d.autocomplete.enabled ? 'checked' : ''} /> Enable Autocomplete (Keywords, Snippets & LSP)</label>
           <label class="checkbox-row"><input type="checkbox" id="ac-typing" ${d.autocomplete.activateOnTyping ? 'checked' : ''} /> Trigger Automatically While Typing</label>
-          <label class="checkbox-row"><input type="checkbox" id="ac-opentabs" ${d.autocomplete.includeOpenTabs ? 'checked' : ''} /> Include Words from All Open Tabs</label>
+          <label class="checkbox-row full">
+            <input type="checkbox" id="ac-autoimport" ${d.autocomplete.autoImportOnAccept ? 'checked' : ''} />
+            Auto-Import automatically when accepting LSP completion (when unchecked, use <code>Ctrl+.</code> to choose imports interactively)
+          </label>
           <div class="form-field">
-            <label>Min Word Length</label>
-            <input type="number" id="ac-minlen" min="1" max="6" value="${d.autocomplete.minWordLength}" />
+            <label>Default LSP Activation Mode</label>
+            <select id="ac-default-lsp-mode">
+              <option value="auto" ${(d.autocomplete.defaultLspMode || 'auto') === 'auto' ? 'selected' : ''}>Auto (activate installed LSPs with zero config)</option>
+              <option value="off" ${d.autocomplete.defaultLspMode === 'off' ? 'selected' : ''}>Off (enable manually per language)</option>
+            </select>
           </div>
           <div class="form-field">
-            <label>Max Suggestions</label>
-            <input type="number" id="ac-maxres" min="5" max="100" value="${d.autocomplete.maxResults}" />
-          </div>
-          <div class="form-field full">
-            <label>Enabled Languages (Layer 1 — Snippets, Keywords & Words)</label>
-            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px">
-              ${langCheckboxes}
+            <label>Min Word Length / Max Suggestions</label>
+            <div style="display:flex;gap:8px">
+              <input type="number" id="ac-minlen" min="1" max="6" value="${d.autocomplete.minWordLength}" style="width:90px" title="Min word length" />
+              <input type="number" id="ac-maxres" min="5" max="100" value="${d.autocomplete.maxResults}" style="width:110px" title="Max suggestions" />
             </div>
           </div>
           <div class="form-field full">
-            <label>Language Servers — LSP (Layer 2 — Hover Docs, F12 / Ctrl+Click Go to Definition, Semantic Completion & Diagnostics)</label>
-            <div style="padding:8px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px">
-              ${lspRows}
+            <label>Language IntelliSense & Active LSP Server Selector (manage installed paths in the <strong>LSP Servers</strong> tab)</label>
+            <div style="padding:8px 10px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px;max-height:290px;overflow-y:auto">
+              ${perLangRows}
             </div>
           </div>
           <div class="form-field full">
             <label>Custom Snippets JSON (by language id, e.g. "kivy", "csharp", "python", "powershell", or "*")</label>
-            <textarea id="ac-snippets">${escapeHtml(JSON.stringify(d.autocomplete.customSnippets || {}, null, 2))}</textarea>
+            <textarea id="ac-snippets" style="min-height:110px">${escapeHtml(JSON.stringify(d.autocomplete.customSnippets || {}, null, 2))}</textarea>
           </div>
         </div>
       `;
+    } else if (this.activeTab === 'lsp') {
+      const detectedById = new Map(this.lspServers.map((s) => [s.id, s]));
+      const rowsHtml = this.lspTableRows
+        .map((row, idx) => {
+          const det = detectedById.get(row.id);
+          const isInstalled = Boolean(det && det.command === row.command && det.detected);
+          const statusBadge = isInstalled
+            ? `<span class="pill-tag" style="color:var(--success);border-color:rgba(152,195,121,0.4)" title="${escapeAttr(det?.resolvedPath || '')}">Installed</span>`
+            : `<span class="pill-tag" title="${escapeAttr(row.installHint || 'Save & refresh to check path')}">Not found</span>`;
+
+          return `
+            <tr data-row-idx="${idx}">
+              <td style="width:105px"><input type="text" class="lsp-row-lang" value="${escapeAttr(row.languageId)}" placeholder="csharp" /></td>
+              <td style="width:155px"><input type="text" class="lsp-row-name" value="${escapeAttr(row.name)}" placeholder="Display Name" /></td>
+              <td><input type="text" class="lsp-row-cmd" value="${escapeAttr(row.command)}" placeholder="command or C:\\path\\to\\lsp.exe" /></td>
+              <td style="width:155px"><input type="text" class="lsp-row-args" value="${escapeAttr((row.args || []).join(' '))}" placeholder="--stdio" /></td>
+              <td style="width:82px;text-align:center">${statusBadge}</td>
+              <td style="width:34px;text-align:center">
+                ${
+                  row.builtIn
+                    ? ''
+                    : `<button class="icon-btn lsp-row-remove" data-idx="${idx}" title="Remove server" style="color:var(--danger)">✕</button>`
+                }
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      body.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:10px">
+          <div style="font-size:12px;color:var(--fg-muted)">
+            Configure installed LSP executables per language. Detected servers automatically appear in the <strong>Autocomplete</strong> combobox.
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="btn" id="btn-lsp-add-row">+ Add Row</button>
+          </div>
+        </div>
+        <div style="background:var(--bg-editor);border:1px solid var(--border);border-radius:6px;padding:6px;overflow-x:auto">
+          <table class="lsp-table">
+            <thead>
+              <tr>
+                <th>Language</th>
+                <th>Server Name</th>
+                <th>Executable / Path</th>
+                <th>Args</th>
+                <th style="text-align:center">Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="lsp-table-body">
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <div style="margin-top:8px;font-size:11.5px;color:var(--fg-muted)">
+          Tip: You can add multiple servers for the same language (e.g. <code>csharp</code> with <code>roslyn-language-server</code> and <code>csharp-ls</code>, or <code>python</code> with <code>pyright-langserver</code> and <code>pylsp</code>) and switch between them in <strong>Autocomplete</strong>.
+        </div>
+      `;
+
+      body.querySelector('#btn-lsp-add-row')!.addEventListener('click', () => {
+        this.collectCurrentTabIntoDraft();
+        this.lspTableRows.push({
+          id: `custom-${Date.now().toString(36)}`,
+          languageId: '',
+          name: '',
+          command: '',
+          args: ['--stdio'],
+          builtIn: false,
+        });
+        this.render();
+      });
+
+      body.querySelectorAll<HTMLButtonElement>('.lsp-row-remove').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.collectCurrentTabIntoDraft();
+          const idx = Number(btn.dataset.idx);
+          if (!Number.isNaN(idx)) {
+            this.lspTableRows.splice(idx, 1);
+            this.render();
+          }
+        });
+      });
     } else if (this.activeTab === 'browser') {
       const browserOptions = this.browsers
         .map(
@@ -298,7 +441,7 @@ export class SettingsModal {
       `;
     }
 
-    // Bind events
+    // Bind chrome events
     this.backdrop.querySelector('#btn-close-settings')!.addEventListener('click', () => this.close());
     this.backdrop.querySelector('#btn-cancel-settings')!.addEventListener('click', () => this.close());
     this.backdrop.addEventListener('click', (e) => {
@@ -350,30 +493,27 @@ export class SettingsModal {
     } else if (this.activeTab === 'autocomplete') {
       d.autocomplete.enabled = Boolean(q<HTMLInputElement>('#ac-enabled')?.checked);
       d.autocomplete.activateOnTyping = Boolean(q<HTMLInputElement>('#ac-typing')?.checked);
-      d.autocomplete.includeOpenTabs = Boolean(q<HTMLInputElement>('#ac-opentabs')?.checked);
+      d.autocomplete.autoImportOnAccept = Boolean(q<HTMLInputElement>('#ac-autoimport')?.checked);
+      d.autocomplete.defaultLspMode = (q<HTMLSelectElement>('#ac-default-lsp-mode')?.value || 'auto') as LspActivationMode;
       d.autocomplete.minWordLength = Number(q<HTMLInputElement>('#ac-minlen')?.value) || 2;
-      d.autocomplete.maxResults = Number(q<HTMLInputElement>('#ac-maxres')?.value) || 30;
+      d.autocomplete.maxResults = Number(q<HTMLInputElement>('#ac-maxres')?.value) || 40;
+
       this.backdrop.querySelectorAll<HTMLInputElement>('.ac-lang-toggle').forEach((cb) => {
         const lang = cb.dataset.lang!;
+        const modeSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-mode[data-lang="${CSS.escape(lang)}"]`);
+        const serverSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-server[data-lang="${CSS.escape(lang)}"]`);
+        const prevLang = d.autocomplete.languages[lang] || {};
         d.autocomplete.languages[lang] = {
-          ...(d.autocomplete.languages[lang] || {}),
+          ...prevLang,
           enabled: cb.checked,
-        };
-      });
-      this.backdrop.querySelectorAll<HTMLInputElement>('.lsp-lang-toggle').forEach((cb) => {
-        const lang = cb.dataset.lang!;
-        const cmdInput = this.backdrop.querySelector<HTMLInputElement>(`.lsp-cmd[data-lang="${lang}"]`);
-        const argsInput = this.backdrop.querySelector<HTMLInputElement>(`.lsp-args[data-lang="${lang}"]`);
-        const argsStr = argsInput?.value.trim() || '';
-        d.autocomplete.languages[lang] = {
-          ...(d.autocomplete.languages[lang] || {}),
           lsp: {
-            enabled: cb.checked,
-            command: cmdInput?.value.trim() || '',
-            args: argsStr ? argsStr.split(/\s+/) : [],
+            ...(prevLang.lsp || {}),
+            mode: (modeSel?.value || 'auto') as LspActivationMode,
+            serverId: serverSel?.value || undefined,
           },
         };
       });
+
       const rawSnip = q<HTMLTextAreaElement>('#ac-snippets')?.value.trim() || '{}';
       try {
         d.autocomplete.customSnippets = JSON.parse(rawSnip);
@@ -381,6 +521,33 @@ export class SettingsModal {
         this.onNotify(`Invalid custom snippets JSON: ${(err as Error).message}`);
         return false;
       }
+    } else if (this.activeTab === 'lsp') {
+      const rows = this.backdrop.querySelectorAll<HTMLTableRowElement>('#lsp-table-body tr');
+      const nextRows: LspServerDefinition[] = [];
+      rows.forEach((tr) => {
+        const idx = Number(tr.dataset.rowIdx);
+        const orig = this.lspTableRows[idx];
+        const languageId = (tr.querySelector<HTMLInputElement>('.lsp-row-lang')?.value || '').trim().toLowerCase();
+        const name = (tr.querySelector<HTMLInputElement>('.lsp-row-name')?.value || '').trim();
+        const command = (tr.querySelector<HTMLInputElement>('.lsp-row-cmd')?.value || '').trim();
+        const argsRaw = (tr.querySelector<HTMLInputElement>('.lsp-row-args')?.value || '').trim();
+        const args = argsRaw ? argsRaw.split(/\s+/) : [];
+
+        if (!languageId && !command) return;
+        nextRows.push({
+          id: orig?.id || `custom-${Date.now().toString(36)}-${idx}`,
+          languageId,
+          name: name || command || languageId,
+          command,
+          args,
+          builtIn: orig?.builtIn,
+          installHint: orig?.installHint,
+        });
+      });
+      this.lspTableRows = nextRows;
+      d.lsp = {
+        servers: nextRows.filter((r) => r.languageId && r.command),
+      };
     } else if (this.activeTab === 'browser') {
       d.browser.mode = (q<HTMLSelectElement>('#br-mode')?.value || 'default') as EddyConfig['browser']['mode'];
       d.browser.customExecutable = q<HTMLInputElement>('#br-exe')?.value.trim() || '';
@@ -419,7 +586,11 @@ export class SettingsModal {
     if (!this.collectCurrentTabIntoDraft() || !this.draft) return;
     try {
       const resp = await api.saveConfig(this.scope, this.draft as unknown as Record<string, unknown>);
-      store.set({ config: resp.config, shells: resp.shells });
+      store.set({
+        config: resp.config,
+        shells: resp.shells,
+        lspServers: resp.lspServers,
+      });
       this.onNotify(`Saved ${this.scope} settings`);
       this.close();
     } catch (err) {

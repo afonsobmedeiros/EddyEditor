@@ -137,7 +137,7 @@ class EddyApiClient {
   public saveConfig(
     scope: 'global' | 'workspace',
     config: Record<string, unknown>,
-  ): Promise<{ config: EddyConfig; shells: ShellProfile[] }> {
+  ): Promise<{ config: EddyConfig; shells: ShellProfile[]; lspServers: DetectedLspServer[] }> {
     return this.request('/api/config', {
       method: 'PUT',
       body: JSON.stringify({ scope, config }),

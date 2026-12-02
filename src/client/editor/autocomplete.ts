@@ -1,52 +1,105 @@
 import {
   autocompletion,
   completionKeymap,
+  snippet,
   snippetCompletion,
   type Completion,
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
-import type { EddyConfig, SnippetItem } from '../../shared/types.js';
+import { keymap, type EditorView } from '@codemirror/view';
+import type { EddyConfig, LspCompletionItem, SnippetItem } from '../../shared/types.js';
 import { store } from '../state.js';
-import { lspClient } from './lspClient.js';
+import { lspClient, lspEditToChangeSpec } from './lspClient.js';
+
+interface KindMeta {
+  cmType: string;
+  label: string;
+  badge: string;
+  color: string;
+}
+
+const LSP_KIND_META: Record<number, KindMeta> = {
+  1: { cmType: 'text', label: 'Text', badge: 'T', color: '#7f8a9c' },
+  2: { cmType: 'method', label: 'Method', badge: 'M', color: '#c678dd' },
+  3: { cmType: 'function', label: 'Function', badge: 'ƒ', color: '#c678dd' },
+  4: { cmType: 'class', label: 'Constructor', badge: 'C', color: '#e5c07b' },
+  5: { cmType: 'property', label: 'Field', badge: 'F', color: '#61afef' },
+  6: { cmType: 'variable', label: 'Variable', badge: 'V', color: '#61afef' },
+  7: { cmType: 'class', label: 'Class', badge: 'C', color: '#e5c07b' },
+  8: { cmType: 'interface', label: 'Interface', badge: 'I', color: '#56b6c2' },
+  9: { cmType: 'namespace', label: 'Module', badge: 'M', color: '#88c0d0' },
+  10: { cmType: 'property', label: 'Property', badge: 'P', color: '#61afef' },
+  11: { cmType: 'constant', label: 'Unit', badge: 'U', color: '#d19a66' },
+  12: { cmType: 'constant', label: 'Value', badge: '#', color: '#d19a66' },
+  13: { cmType: 'enum', label: 'Enum', badge: 'E', color: '#e5c07b' },
+  14: { cmType: 'keyword', label: 'Keyword', badge: 'K', color: '#c678dd' },
+  15: { cmType: 'snippet', label: 'Snippet', badge: 'S', color: '#98c379' },
+  16: { cmType: 'constant', label: 'Color', badge: '■', color: '#e06c75' },
+  17: { cmType: 'text', label: 'File', badge: 'F', color: '#88c0d0' },
+  18: { cmType: 'variable', label: 'Reference', badge: 'R', color: '#88c0d0' },
+  19: { cmType: 'namespace', label: 'Folder', badge: 'D', color: '#e5c07b' },
+  20: { cmType: 'enum', label: 'EnumMember', badge: 'E', color: '#d19a66' },
+  21: { cmType: 'constant', label: 'Constant', badge: 'K', color: '#d19a66' },
+  22: { cmType: 'class', label: 'Struct', badge: 'S', color: '#e5c07b' },
+  23: { cmType: 'function', label: 'Event', badge: '⚡', color: '#e06c75' },
+  24: { cmType: 'keyword', label: 'Operator', badge: '±', color: '#56b6c2' },
+  25: { cmType: 'type', label: 'TypeParam', badge: 'T', color: '#56b6c2' },
+};
+
+const FALLBACK_KIND_BY_TYPE: Record<string, KindMeta> = {
+  snippet: LSP_KIND_META[15],
+  keyword: LSP_KIND_META[14],
+  class: LSP_KIND_META[7],
+  function: LSP_KIND_META[3],
+  property: LSP_KIND_META[10],
+  variable: LSP_KIND_META[6],
+  interface: LSP_KIND_META[8],
+};
+
+function getKindMeta(kind?: number, cmType?: string): KindMeta {
+  if (kind && LSP_KIND_META[kind]) return LSP_KIND_META[kind];
+  if (cmType && FALLBACK_KIND_BY_TYPE[cmType]) return FALLBACK_KIND_BY_TYPE[cmType];
+  return { cmType: cmType || 'variable', label: 'Symbol', badge: '•', color: '#88c0d0' };
+}
+
+interface EddyCompletion extends Completion {
+  _kindMeta?: KindMeta;
+}
 
 const BUILTIN_KEYWORDS: Record<string, string[]> = {
   csharp: [
     'abstract', 'as', 'async', 'await', 'base', 'bool', 'break', 'byte', 'case', 'catch',
     'char', 'class', 'const', 'continue', 'decimal', 'default', 'delegate', 'do', 'double',
-    'else', 'enum', 'event', 'explicit', 'false', 'finally', 'float', 'for', 'foreach',
-    'get', 'if', 'implicit', 'in', 'init', 'int', 'interface', 'internal', 'is', 'lock',
-    'long', 'namespace', 'new', 'null', 'object', 'override', 'params', 'partial', 'private',
-    'protected', 'public', 'readonly', 'record', 'ref', 'return', 'sealed', 'set', 'short',
-    'static', 'string', 'struct', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'using',
-    'var', 'virtual', 'void', 'while', 'yield', 'Task', 'IEnumerable', 'List', 'Dictionary',
-    'Console', 'StringBuilder', 'DateTime', 'Guid',
+    'else', 'enum', 'event', 'false', 'finally', 'float', 'for', 'foreach', 'get', 'if',
+    'in', 'init', 'int', 'interface', 'internal', 'is', 'lock', 'long', 'namespace', 'new',
+    'null', 'object', 'override', 'partial', 'private', 'protected', 'public', 'readonly',
+    'record', 'ref', 'return', 'sealed', 'set', 'short', 'static', 'string', 'struct',
+    'switch', 'this', 'throw', 'true', 'try', 'typeof', 'using', 'var', 'virtual', 'void',
+    'while', 'yield',
   ],
   python: [
     'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del',
     'elif', 'else', 'except', 'False', 'finally', 'for', 'from', 'global', 'if', 'import',
     'in', 'is', 'lambda', 'None', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return',
-    'True', 'try', 'while', 'with', 'yield', 'match', 'case', 'self', 'cls', 'print',
-    'len', 'range', 'enumerate', 'isinstance', 'dict', 'list', 'tuple', 'set', 'str', 'int',
-    'float', 'bool', 'Path', 'dataclass', 'Optional', 'Any',
+    'True', 'try', 'while', 'with', 'yield', 'match', 'case', 'self', 'cls',
   ],
   javascript: [
     'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default',
     'delete', 'do', 'else', 'export', 'extends', 'false', 'finally', 'for', 'from', 'function',
     'if', 'import', 'in', 'instanceof', 'let', 'new', 'null', 'of', 'return', 'static',
     'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'undefined', 'var', 'void',
-    'while', 'yield', 'Promise', 'Array', 'Object', 'Map', 'Set', 'console', 'document', 'window',
+    'while', 'yield',
   ],
   typescript: [
     'abstract', 'any', 'as', 'async', 'await', 'boolean', 'break', 'case', 'catch', 'class',
     'const', 'continue', 'declare', 'default', 'else', 'enum', 'export', 'extends', 'false',
     'finally', 'for', 'from', 'function', 'if', 'implements', 'import', 'in', 'infer',
     'interface', 'is', 'keyof', 'let', 'namespace', 'never', 'new', 'null', 'number', 'of',
-    'override', 'private', 'protected', 'public', 'readonly', 'Record', 'Partial', 'Pick',
-    'Omit', 'Promise', 'return', 'satisfies', 'static', 'string', 'super', 'switch', 'this',
-    'throw', 'true', 'try', 'type', 'typeof', 'undefined', 'unknown', 'void', 'while',
+    'override', 'private', 'protected', 'public', 'readonly', 'return', 'satisfies', 'static',
+    'string', 'super', 'switch', 'this', 'throw', 'true', 'try', 'type', 'typeof', 'undefined',
+    'unknown', 'void', 'while',
   ],
   java: [
     'abstract', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'continue',
@@ -54,7 +107,7 @@ const BUILTIN_KEYWORDS: Record<string, string[]> = {
     'for', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'new',
     'null', 'package', 'private', 'protected', 'public', 'record', 'return', 'sealed', 'short',
     'static', 'super', 'switch', 'synchronized', 'this', 'throw', 'throws', 'true', 'try',
-    'var', 'void', 'while', 'String', 'List', 'Map', 'Set', 'Optional', 'System', 'Override',
+    'var', 'void', 'while',
   ],
   css: [
     'align-items', 'background', 'background-color', 'border', 'border-radius', 'box-shadow',
@@ -62,13 +115,12 @@ const BUILTIN_KEYWORDS: Record<string, string[]> = {
     'font-size', 'font-weight', 'gap', 'grid', 'grid-template-columns', 'height', 'inset',
     'justify-content', 'line-height', 'margin', 'max-width', 'min-height', 'opacity', 'overflow',
     'padding', 'position', 'relative', 'absolute', 'fixed', 'sticky', 'transition', 'transform',
-    'width', 'z-index', 'var', '@media', '@keyframes', ':hover', ':focus', ':root',
+    'width', 'z-index', 'var', '@media', '@keyframes',
   ],
   html: [
     'div', 'span', 'section', 'article', 'header', 'footer', 'main', 'nav', 'aside', 'button',
     'input', 'label', 'form', 'select', 'option', 'textarea', 'table', 'thead', 'tbody', 'tr',
     'td', 'th', 'ul', 'ol', 'li', 'a', 'img', 'script', 'style', 'link', 'meta', 'title',
-    'class', 'id', 'href', 'src', 'type', 'placeholder', 'aria-label',
   ],
   xml: [
     'version', 'encoding', 'xmlns', 'Project', 'PropertyGroup', 'ItemGroup', 'PackageReference',
@@ -172,41 +224,192 @@ const BUILTIN_SNIPPETS: Record<string, SnippetItem[]> = {
   html: [
     {
       label: 'html5',
-      detail: 'HTML5 document boilerplate',
+      detail: 'HTML5 boilerplate',
       apply: '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <title>${1:Document}</title>\n</head>\n<body>\n  ${2}\n</body>\n</html>',
       type: 'snippet',
     },
   ],
 };
 
-function collectWords(text: string, minLen: number, out: Set<string>, limit = 400) {
-  const regex = /[A-Za-z_$#][A-Za-z0-9_$-]{1,64}/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    if (out.size >= limit) break;
-    const word = match[0];
-    if (word.length >= minLen) {
-      out.add(word);
-    }
-  }
+function convertLspSnippetToCm(text: string): string {
+  // Convert LSP snippet syntax ($0, $1, ${1:placeholder}) to CodeMirror snippet syntax (${placeholder}, ${})
+  return text
+    .replace(/\$\{(\d+):([^}]+)\}/g, '${$2}')
+    .replace(/\$\{\d+\}/g, '${}')
+    .replace(/\$0\b/g, '${}')
+    .replace(/\$\d+\b/g, '${}');
 }
 
-function toCompletion(item: SnippetItem): Completion {
+function toSnippetOption(item: SnippetItem): EddyCompletion {
+  const kindMeta = getKindMeta(undefined, item.type || 'snippet');
+  const detail = item.detail ? `Snippet · ${item.detail}` : 'Snippet';
   if (item.apply.includes('${')) {
-    return snippetCompletion(item.apply, {
+    const comp = snippetCompletion(item.apply, {
       label: item.label,
-      detail: item.detail || 'snippet',
-      type: item.type || 'snippet',
-      boost: 10,
-    });
+      detail,
+      type: 'snippet',
+      boost: 6,
+    }) as EddyCompletion;
+    comp._kindMeta = kindMeta;
+    return comp;
   }
   return {
     label: item.label,
-    detail: item.detail,
+    detail,
     apply: item.apply,
     type: item.type || 'snippet',
-    boost: 8,
+    boost: 5,
+    _kindMeta: kindMeta,
   };
+}
+
+function buildInfoNode(kindMeta: KindMeta, item: LspCompletionItem, autoImportEnabled: boolean): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'cm-lsp-info-card';
+
+  const header = document.createElement('div');
+  header.className = 'cm-lsp-info-header';
+  const badge = document.createElement('span');
+  badge.className = 'cm-kind-badge';
+  badge.style.color = kindMeta.color;
+  badge.style.borderColor = kindMeta.color;
+  badge.textContent = kindMeta.label;
+  header.appendChild(badge);
+
+  if (item.labelDescription) {
+    const src = document.createElement('span');
+    src.className = 'cm-lsp-info-source';
+    src.textContent = item.labelDescription;
+    header.appendChild(src);
+  }
+  box.appendChild(header);
+
+  if (item.detail) {
+    const sig = document.createElement('pre');
+    sig.className = 'cm-lsp-info-sig';
+    sig.textContent = item.detail;
+    box.appendChild(sig);
+  }
+
+  if (item.documentation) {
+    const doc = document.createElement('div');
+    doc.className = 'cm-lsp-info-doc';
+    doc.textContent = item.documentation;
+    box.appendChild(doc);
+  }
+
+  if (item.additionalTextEdits?.length && !autoImportEnabled) {
+    const hint = document.createElement('div');
+    hint.className = 'cm-lsp-info-hint';
+    hint.textContent = 'Import available via Ctrl+. (or enable Auto-Import in Settings)';
+    box.appendChild(hint);
+  }
+
+  return box;
+}
+
+function lspItemToCompletion(
+  item: LspCompletionItem,
+  index: number,
+  languageId: string,
+  autoImportOnAccept: boolean,
+): EddyCompletion {
+  const kindMeta = getKindMeta(item.kind);
+  const shortDetail = item.detail && item.detail.length <= 36 ? item.detail : item.labelDescription;
+  const detailText = shortDetail ? `${kindMeta.label} · ${shortDetail}` : kindMeta.label;
+  const isSnippet = item.insertTextFormat === 2;
+
+  // Higher boost for preselected and earlier sortText items (VS Code ranking)
+  const boost = (item.preselect ? 80 : 40) - Math.min(index, 35) * 0.5;
+
+  const applyFn = (view: EditorView, completion: Completion, from: number, to: number) => {
+    const rawInsert = item.textEdit?.newText ?? item.insertText ?? item.label;
+    const extraEdits = autoImportOnAccept ? item.additionalTextEdits : undefined;
+
+    if (isSnippet) {
+      // Apply additionalTextEdits first if autoImportOnAccept is enabled, then expand snippet
+      const cmSnip = convertLspSnippetToCm(rawInsert);
+      let insertFrom = from;
+      let insertTo = to;
+      if (item.textEdit) {
+        const spec = lspEditToChangeSpec(view.state.doc, item.textEdit) as { from: number; to: number };
+        insertFrom = spec.from;
+        insertTo = spec.to;
+      }
+      snippet(cmSnip)(view, completion, insertFrom, insertTo);
+      if (extraEdits?.length) {
+        const changes = extraEdits.map((e) => lspEditToChangeSpec(view.state.doc, e));
+        view.dispatch({ changes });
+      }
+      return;
+    }
+
+    const mainChange = item.textEdit
+      ? lspEditToChangeSpec(view.state.doc, item.textEdit)
+      : { from, to, insert: rawInsert };
+
+    const allChanges = [
+      mainChange,
+      ...(extraEdits ? extraEdits.map((e) => lspEditToChangeSpec(view.state.doc, e)) : []),
+    ];
+
+    const mainSpec = mainChange as { from: number; to: number; insert: string };
+    // Estimate cursor after main insert (adjusted if an import was inserted above)
+    let offsetShift = 0;
+    if (extraEdits?.length) {
+      for (const e of extraEdits) {
+        const spec = lspEditToChangeSpec(view.state.doc, e) as { from: number; to: number; insert: string };
+        if (spec.to <= mainSpec.from) {
+          offsetShift += spec.insert.length - (spec.to - spec.from);
+        }
+      }
+    }
+
+    view.dispatch({
+      changes: allChanges,
+      selection: { anchor: mainSpec.from + offsetShift + mainSpec.insert.length },
+    });
+  };
+
+  return {
+    label: item.label,
+    displayLabel: item.labelDetail ? `${item.label}${item.labelDetail}` : item.label,
+    detail: detailText,
+    type: kindMeta.cmType,
+    boost,
+    _kindMeta: kindMeta,
+    apply: applyFn,
+    info: async () => {
+      let fullItem = item;
+      if (item.canResolve && item.id && (!item.documentation || !item.detail)) {
+        const resolved = await lspClient.resolveCompletion(languageId, item.id);
+        if (resolved) {
+          fullItem = { ...item, ...resolved };
+        }
+      }
+      return buildInfoNode(kindMeta, fullItem, autoImportOnAccept);
+    },
+  };
+}
+
+function getKivyContextualIds(docText: string): EddyCompletion[] {
+  const ids: EddyCompletion[] = [];
+  const seen = new Set<string>();
+  const re = /^\s*id:\s*([A-Za-z_][A-Za-z0-9_]*)/gm;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(docText)) !== null) {
+    const name = m[1];
+    if (seen.has(name)) continue;
+    seen.add(name);
+    ids.push({
+      label: name,
+      detail: 'Widget ID',
+      type: 'variable',
+      boost: 12,
+      _kindMeta: LSP_KIND_META[6],
+    });
+  }
+  return ids;
 }
 
 export function createAutocompleteExtension(languageId: string, config: EddyConfig): Extension {
@@ -219,154 +422,155 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
   }
 
   const useKeywords = langOverride?.keywords ?? true;
-  const useBufferWords = langOverride?.bufferWords ?? true;
-  const useOpenTabsWords = langOverride?.openTabsWords ?? ac.includeOpenTabs;
   const minWordLen = Math.max(1, ac.minWordLength || 2);
-  const maxResults = Math.max(5, ac.maxResults || 30);
+  const maxResults = Math.max(10, ac.maxResults || 40);
+  const useLsp = lspClient.isLspEnabled(languageId, config);
 
-  const source = (context: CompletionContext): CompletionResult | null => {
+  // Unified smart completion source (LSP semantic items + snippets + keywords, ZERO noisy buffer "word" suggestions!)
+  const smartSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
+    const activeTab = store.getActiveTab();
+    const triggerChars = useLsp ? lspClient.getTriggerCharacters(languageId) : [];
+
+    // Detect if cursor is right after an LSP trigger character (e.g. '.', ':', '<', '"', '/')
+    const charBefore = context.pos > 0 ? context.state.doc.sliceString(context.pos - 1, context.pos) : '';
+    const isTriggerChar = useLsp && charBefore.length === 1 && triggerChars.includes(charBefore);
+
     const word = context.matchBefore(/[\w$#:.-]+/);
-    if (!word) return null;
-    if (!context.explicit && word.text.length < minWordLen) return null;
+    const ident = context.matchBefore(/[\w$]+/);
 
-    const prefix = word.text.toLowerCase();
-    const options: Completion[] = [];
-    const seen = new Set<string>();
-
-    // 1. User custom snippets (highest priority)
-    const userSnippets = [
-      ...(ac.customSnippets?.[languageId] || []),
-      ...(ac.customSnippets?.['*'] || []),
-      ...(langOverride?.snippets || []),
-    ];
-    for (const snip of userSnippets) {
-      if (!snip.label || seen.has(`s:${snip.label}`)) continue;
-      if (snip.label.toLowerCase().includes(prefix)) {
-        seen.add(`s:${snip.label}`);
-        options.push(toCompletion(snip));
-      }
-    }
-
-    // 2. Built-in language snippets
-    for (const snip of BUILTIN_SNIPPETS[languageId] || []) {
-      if (seen.has(`s:${snip.label}`)) continue;
-      if (snip.label.toLowerCase().includes(prefix)) {
-        seen.add(`s:${snip.label}`);
-        options.push(toCompletion(snip));
-      }
-    }
-
-    // 3. Language keywords
-    if (useKeywords) {
-      for (const kw of BUILTIN_KEYWORDS[languageId] || []) {
-        if (seen.has(kw)) continue;
-        if (kw.toLowerCase().includes(prefix)) {
-          seen.add(kw);
-          options.push({ label: kw, type: 'keyword', detail: languageId, boost: 2 });
+    if (!context.explicit && !isTriggerChar) {
+      if (!ident || ident.text.length < minWordLen) {
+        // Also allow Kivy '#:' directives
+        if (!(languageId === 'kivy' && word && word.text.startsWith('#:'))) {
+          return null;
         }
       }
     }
 
-    // 4. Current buffer & open tabs words
-    const harvested = new Set<string>();
-    if (useBufferWords) {
-      collectWords(context.state.doc.toString(), minWordLen, harvested, 500);
-    }
-    if (useOpenTabsWords) {
-      const currentPath = store.get().activeTabPath;
-      for (const tab of store.get().tabs) {
-        if (tab.path === currentPath || tab.isBinary) continue;
-        collectWords(tab.content, minWordLen, harvested, 800);
+    const from = isTriggerChar ? context.pos : ident ? ident.from : word ? word.from : context.pos;
+    const prefix = isTriggerChar ? '' : (ident?.text || word?.text || '').toLowerCase();
+
+    const options: EddyCompletion[] = [];
+    const seenLabels = new Set<string>();
+
+    // 1. Layer 2: Semantic LSP completions (priority #1, just like VS Code!)
+    let lspReturnedItems = false;
+    if (useLsp && activeTab) {
+      const lineObj = context.state.doc.lineAt(context.pos);
+      const docText = context.state.doc.toString();
+      const { items } = await lspClient.requestCompletion(
+        activeTab.path,
+        languageId,
+        docText,
+        lineObj.number - 1,
+        context.pos - lineObj.from,
+        isTriggerChar ? charBefore : undefined,
+      );
+
+      if (items.length > 0) {
+        lspReturnedItems = true;
+        // Sort by VS Code rules: preselect first, then sortText, then label
+        const sorted = [...items].sort((a, b) => {
+          if (Boolean(a.preselect) !== Boolean(b.preselect)) return a.preselect ? -1 : 1;
+          const sa = a.sortText ?? a.label;
+          const sb = b.sortText ?? b.label;
+          return sa.localeCompare(sb);
+        });
+
+        sorted.slice(0, maxResults).forEach((item, idx) => {
+          const key = `${item.label}:${item.kind ?? 0}`;
+          if (seenLabels.has(key)) return;
+          seenLabels.add(key);
+          options.push(lspItemToCompletion(item, idx, languageId, Boolean(ac.autoImportOnAccept)));
+        });
       }
     }
 
-    for (const w of harvested) {
-      if (w === word.text || seen.has(w)) continue;
-      if (w.toLowerCase().includes(prefix)) {
-        seen.add(w);
-        options.push({ label: w, type: 'text', detail: 'word' });
+    // 2. Layer 1: User custom snippets & built-in snippets (skip when completing member access after '.')
+    if (!isTriggerChar) {
+      const userSnippets = [
+        ...(ac.customSnippets?.[languageId] || []),
+        ...(ac.customSnippets?.['*'] || []),
+        ...(langOverride?.snippets || []),
+      ];
+      for (const snip of userSnippets) {
+        if (!snip.label || seenLabels.has(`snip:${snip.label}`)) continue;
+        if (!prefix || snip.label.toLowerCase().includes(prefix)) {
+          seenLabels.add(`snip:${snip.label}`);
+          options.push(toSnippetOption(snip));
+        }
+      }
+
+      for (const snip of BUILTIN_SNIPPETS[languageId] || []) {
+        if (seenLabels.has(`snip:${snip.label}`)) continue;
+        if (!prefix || snip.label.toLowerCase().includes(prefix)) {
+          seenLabels.add(`snip:${snip.label}`);
+          options.push(toSnippetOption(snip));
+        }
+      }
+
+      // 3. Language keywords (only when LSP did not already supply semantic completions, or for non-LSP languages)
+      if (useKeywords && !lspReturnedItems) {
+        for (const kw of BUILTIN_KEYWORDS[languageId] || []) {
+          if (seenLabels.has(`kw:${kw}`)) continue;
+          if (!prefix || kw.toLowerCase().includes(prefix)) {
+            seenLabels.add(`kw:${kw}`);
+            options.push({
+              label: kw,
+              detail: 'Keyword',
+              type: 'keyword',
+              boost: 2,
+              _kindMeta: LSP_KIND_META[14],
+            });
+          }
+        }
+      }
+
+      // 4. Contextual Kivy widget IDs (when referencing self.ids.<id>)
+      if (languageId === 'kivy') {
+        for (const idOpt of getKivyContextualIds(context.state.doc.toString())) {
+          if (!prefix || idOpt.label.toLowerCase().includes(prefix)) {
+            options.push(idOpt);
+          }
+        }
       }
     }
 
     if (options.length === 0) return null;
 
     return {
-      from: word.from,
+      from,
       options: options.slice(0, maxResults),
+      validFor: isTriggerChar ? /^[\w$]*$/ : /^[\w$#:-]*$/,
     };
-  };
-
-  const useLsp = lspClient.isLspEnabled(languageId, config);
-
-  const lspSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
-    if (!useLsp) return null;
-    const activeTab = store.getActiveTab();
-    if (!activeTab) return null;
-
-    const word = context.matchBefore(/[\w$]+/);
-    if (!context.explicit && (!word || word.text.length < minWordLen)) {
-      // Also allow member access completion after '.'
-      const dot = context.matchBefore(/\.\w*/);
-      if (!dot) return null;
-    }
-
-    const lineObj = context.state.doc.lineAt(context.pos);
-    const items = await lspClient.requestCompletion(
-      activeTab.path,
-      languageId,
-      lineObj.number - 1,
-      context.pos - lineObj.from,
-    );
-    if (items.length === 0) return null;
-
-    const from = word ? word.from : context.pos;
-    const options: Completion[] = items.slice(0, maxResults).map((it) => ({
-      label: it.label,
-      detail: it.detail || 'LSP',
-      info: it.documentation,
-      apply: it.insertText || it.label,
-      type: lspKindToCmType(it.kind),
-      boost: 15,
-    }));
-
-    return { from, options };
   };
 
   return [
     autocompletion({
-      override: useLsp ? [lspSource, source] : [source],
+      override: [smartSource],
       activateOnTyping: ac.activateOnTyping,
       maxRenderedOptions: maxResults,
       closeOnBlur: true,
+      icons: false, // We render crisp custom VS Code-style colored kind badges via addToOptions
+      addToOptions: [
+        {
+          render(completion) {
+            const c = completion as EddyCompletion;
+            const meta = c._kindMeta || getKindMeta(undefined, c.type);
+            const icon = document.createElement('span');
+            icon.className = 'cm-eddy-kind-icon';
+            icon.textContent = meta.badge;
+            icon.style.color = meta.color;
+            icon.style.borderColor = meta.color;
+            icon.title = meta.label;
+            return icon;
+          },
+          position: 20,
+        },
+      ],
     }),
     keymap.of(completionKeymap),
   ];
-}
-
-function lspKindToCmType(kind?: number): string {
-  switch (kind) {
-    case 2:
-    case 3:
-    case 4:
-      return 'function';
-    case 5:
-    case 10:
-      return 'property';
-    case 6:
-      return 'variable';
-    case 7:
-      return 'class';
-    case 8:
-      return 'interface';
-    case 9:
-      return 'namespace';
-    case 14:
-      return 'keyword';
-    case 15:
-      return 'snippet';
-    default:
-      return 'text';
-  }
 }
 
 export const CONFIGURABLE_LANGUAGES = [

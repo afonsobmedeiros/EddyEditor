@@ -130,6 +130,7 @@ function createLayout(): HTMLElement {
           <span id="status-file">No file open</span>
         </div>
         <div class="status-right">
+          <button class="status-lsp-btn" id="status-lsp" title="Click to configure LSP Servers">LSP: Idle</button>
           <span id="status-cursor">Ln 1, Col 1</span>
           <span id="status-indent">Spaces: 4</span>
           <span id="status-lang">Plain Text</span>
@@ -229,6 +230,7 @@ async function bootstrapApp() {
   const statusCursorEl = document.getElementById('status-cursor')!;
   const statusIndentEl = document.getElementById('status-indent')!;
   const statusLangEl = document.getElementById('status-lang')!;
+  const statusLspEl = document.getElementById('status-lsp')!;
   const btnReadOnly = document.getElementById('btn-readonly')!;
   const btnZen = document.getElementById('btn-zen')!;
   const btnTerminal = document.getElementById('btn-terminal')!;
@@ -565,6 +567,47 @@ async function bootstrapApp() {
   let lastTerminalVisible = false;
   let lastShellsRef = store.get().shells;
 
+  const updateLspStatusBar = () => {
+    const state = store.get();
+    const active = store.getActiveTab();
+    statusLspEl.className = 'status-lsp-btn';
+    if (!active || active.isBinary) {
+      statusLspEl.textContent = 'LSP: —';
+      statusLspEl.title = 'Click to configure LSP Servers';
+      return;
+    }
+
+    const langId = active.languageId;
+    const enabled = lspClient.isLspEnabled(langId, state.config, state.lspServers);
+    const live = lspClient.getStatus(langId);
+
+    if (!enabled) {
+      statusLspEl.textContent = 'LSP: Off';
+      statusLspEl.title = `LSP disabled or not installed for ${active.languageLabel}. Click to configure.`;
+      return;
+    }
+
+    if (live?.status === 'starting' || live?.status === 'indexing') {
+      statusLspEl.classList.add('indexing');
+      statusLspEl.textContent = `LSP: ${live.serverName || langId} (${live.message || 'Indexing...'})`;
+      statusLspEl.title = live.message || 'Language server indexing workspace...';
+    } else if (live?.status === 'ready') {
+      statusLspEl.classList.add('ready');
+      statusLspEl.textContent = `LSP: ${live.serverName || langId} ✓`;
+      statusLspEl.title = `${live.serverName || langId} ready. Press Ctrl+. for Quick Import, F12 for Go to Definition.`;
+    } else if (live?.status === 'error') {
+      statusLspEl.classList.add('error');
+      statusLspEl.textContent = `LSP: ${live.serverName || langId} (Error)`;
+      statusLspEl.title = live.message || 'Language server error';
+    } else {
+      const detected = state.lspServers.find((s) => s.languageId === langId && s.detected);
+      statusLspEl.textContent = detected ? `LSP: ${detected.name}` : 'LSP: Auto';
+      statusLspEl.title = 'Click to switch or configure LSP Servers';
+    }
+  };
+
+  lspClient.onStatusChange(() => updateLspStatusBar());
+
   const renderState = () => {
     const state = store.get();
     const config = state.config;
@@ -672,6 +715,8 @@ async function bootstrapApp() {
         terminalPanel.applyConfig(config);
       }
     }
+
+    updateLspStatusBar();
   };
 
   store.subscribe(renderState);
@@ -702,6 +747,8 @@ async function bootstrapApp() {
     { id: 'zen', label: 'View: Toggle Zen Reading Mode', shortcut: 'Alt+Z', run: () => store.set({ zenMode: !store.get().zenMode }) },
     { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
     { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal.open() },
+    { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal.open('lsp') },
+    { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
   ];
 
   const quickOpenModal = new QuickOpenModal(modalBackdrop, {
@@ -740,6 +787,9 @@ async function bootstrapApp() {
   });
   document.getElementById('btn-settings')!.addEventListener('click', () => {
     void settingsModal.open();
+  });
+  statusLspEl.addEventListener('click', () => {
+    void settingsModal.open('lsp');
   });
   btnReadOnly.addEventListener('click', () => {
     store.set({ readOnly: !store.get().readOnly });
@@ -874,6 +924,7 @@ async function bootstrapApp() {
       config: boot.config,
       shells: boot.shells,
       terminals: boot.terminals,
+      lspServers: boot.lspServers || [],
       readOnly: boot.config.editor.readOnlyByDefault,
       sidebarVisible: savedSession?.sidebarVisible ?? true,
       terminalVisible: savedSession?.terminalVisible ?? false,
