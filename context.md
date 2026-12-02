@@ -133,7 +133,7 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+S` | Save current file |
 | `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
-| `` Ctrl+` `` | Toggle Terminal panel |
+| `Ctrl+'` | Toggle Terminal panel |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active editor tab |
 | `Ctrl+,` | Open Settings modal |
@@ -157,6 +157,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-11`** (`feat(lsp): add lazy JSON-RPC 2.0 LSP backend bridge and auto-detection`) — Zero-startup-cost LSP manager with installed server auto-detection, stdio JSON-RPC framing, completion/hover/definition/diagnostics over WS.
 - [x] **`snapshot-12`** (`feat(lsp-ui): integrate LSP hover, Go to Definition, diagnostics, semantic autocomplete, and Settings UI`) — CodeMirror 6 LSP client, hover docs, `F12`/`Ctrl+Click` Go to Definition, wavy diagnostic underlines, Layer 2 semantic autocomplete, per-language LSP Settings UI.
 - [x] **`snapshot-13`** (`docs: add GitHub README, Phase 2 E2E verification, and final context.md`) — GitHub-ready `README.md`, full Phase 2 E2E verification (including live LSP test), and updated `context.md`.
+- [x] **`snapshot-14`** (`fix(shortcuts): change terminal panel toggle shortcut to Ctrl+'`) — Updated terminal toggle shortcut to `Ctrl+'` (also matching physical `Backquote` for ABNT2/US layouts), allowed toggle even when focused inside `xterm.js`, and updated UI labels/docs.
 
 ---
 

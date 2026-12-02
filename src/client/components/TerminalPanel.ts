@@ -71,7 +71,7 @@ export class TerminalPanel {
           <button class="icon-btn" id="btn-term-new" title="New Terminal Instance">+ New</button>
           <button class="icon-btn" id="btn-term-clear" title="Clear Active Terminal">Clear</button>
           <button class="icon-btn" id="btn-term-max" title="Maximize / Restore Terminal">⤢</button>
-          <button class="icon-btn" id="btn-term-close" title="Hide Terminal Panel (Ctrl+\`)">✕</button>
+          <button class="icon-btn" id="btn-term-close" title="Hide Terminal Panel (Ctrl+')">✕</button>
         </div>
       </div>
       <div class="terminal-body" id="terminal-body"></div>
@@ -300,9 +300,12 @@ export class TerminalPanel {
     term.loadAddon(new WebLinksAddon());
     term.open(hostEl);
 
-    // Native-like copy/paste ergonomics on Windows/Linux
+    // Native-like copy/paste ergonomics on Windows/Linux + allow Ctrl+' toggle shortcut
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey)) {
+        if (ev.key === "'" || ev.code === 'Backquote') {
+          return false;
+        }
         if (ev.key.toLowerCase() === 'c' && term.hasSelection()) {
           void navigator.clipboard.writeText(term.getSelection());
           return false;

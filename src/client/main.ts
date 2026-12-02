@@ -40,7 +40,7 @@ function createLayout(): HTMLElement {
           <button class="icon-btn" id="btn-split" title="Toggle Split View (Ctrl+\\)">Split</button>
           <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">Read-Only</button>
           <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">Zen</button>
-          <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+\`)">Terminal</button>
+          <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+')">Terminal</button>
           <button class="icon-btn" id="btn-settings" title="Settings (Ctrl+,)">Settings</button>
         </div>
       </header>
@@ -91,7 +91,7 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+G</span><span>Go to line</span>
                     <span class="kbd">Ctrl+S</span><span>Save current file</span>
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
-                    <span class="kbd">Ctrl+\`</span><span>Toggle terminal panel</span>
+                    <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
                     <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
                     <span class="kbd">Ctrl+,</span><span>Open settings</span>
                   </div>
@@ -698,7 +698,7 @@ async function bootstrapApp() {
     { id: 'new-file', label: 'File: New File...', run: () => void fileTree.promptCreate('file') },
     { id: 'new-dir', label: 'File: New Folder...', run: () => void fileTree.promptCreate('dir') },
     { id: 'sidebar', label: 'View: Toggle Explorer Sidebar', shortcut: 'Ctrl+B', run: () => store.set({ sidebarVisible: !store.get().sidebarVisible }) },
-    { id: 'terminal', label: 'View: Toggle Terminal Panel', shortcut: 'Ctrl+`', run: () => store.set({ terminalVisible: !store.get().terminalVisible }) },
+    { id: 'terminal', label: 'View: Toggle Terminal Panel', shortcut: "Ctrl+'", run: () => store.set({ terminalVisible: !store.get().terminalVisible }) },
     { id: 'zen', label: 'View: Toggle Zen Reading Mode', shortcut: 'Alt+Z', run: () => store.set({ zenMode: !store.get().zenMode }) },
     { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
     { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal.open() },
@@ -779,7 +779,7 @@ async function bootstrapApp() {
     } else if (mod && e.key === ',') {
       e.preventDefault();
       void settingsModal.open();
-    } else if (mod && e.key === '`') {
+    } else if (mod && (e.key === "'" || e.code === 'Backquote')) {
       e.preventDefault();
       store.set({ terminalVisible: !store.get().terminalVisible });
     } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {

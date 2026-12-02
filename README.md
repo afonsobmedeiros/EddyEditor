@@ -22,7 +22,7 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
   - **Layer 1 (always fast)**: Custom user JSON snippets, built-in snippets, language keywords, and words harvested from the current file & open tabs.
   - **Layer 2 (opt-in LSP)**: Zero-startup-cost JSON-RPC 2.0 bridge with auto-detection (`pyright`, `pylsp`, `typescript-language-server`, `csharp-ls`, `omnisharp`, `jdtls`, etc.) enabling **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Semantic Completion**, and **Diagnostics**.
 - **Multi-Instance Integrated Terminal**:
-  - Docked resizable panel (`` Ctrl+` ``) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
+  - Docked resizable panel (`Ctrl+'`) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
   - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.
 
 ---
@@ -71,7 +71,7 @@ eddy . --no-open --port 4170
 | `Ctrl+Space` | Trigger Autocomplete |
 | `Ctrl+S` | Save current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
-| `` Ctrl+` `` | Toggle Terminal panel |
+| `Ctrl+'` | Toggle Terminal panel |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active tab |
 | `Ctrl+,` | Open Settings (Editor, Autocomplete/LSP, Browser, Terminal, Raw JSON) |
