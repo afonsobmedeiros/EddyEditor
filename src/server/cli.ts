@@ -6,6 +6,7 @@ import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { FsService } from './fsService.js';
 import { startEddyServer } from './server.js';
+import { TerminalManager } from './terminalManager.js';
 
 interface ParsedArgs {
   target: string;
@@ -122,6 +123,7 @@ async function main() {
   if (args.userDataDir) config.browser.userDataDir = args.userDataDir;
 
   const fsService = new FsService(workspaceRoot, config);
+  const terminalManager = new TerminalManager(workspaceRoot, config);
 
   const instance = await startEddyServer({
     workspaceRoot,
@@ -129,9 +131,11 @@ async function main() {
     config,
     port: args.port,
     fsHooks: fsService.toServerHooks(),
+    terminalHooks: terminalManager.toServerHooks(),
   });
 
   fsService.attachBroadcast(instance.broadcast);
+  terminalManager.attachBroadcast(instance.broadcast);
 
   console.log(`[eddy] Workspace : ${workspaceRoot}`);
   console.log(`[eddy] Local URL : ${instance.url}`);
