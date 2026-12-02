@@ -1,104 +1,193 @@
 # Eddy — AI-Friendly Project Context
 
-> **Purpose:** Living architectural and implementation context for **Eddy** (`eddy`), a lightweight, customizable, reading-focused web code editor launched from the CLI (`eddy .`). Designed to be concise, structured, and immediately actionable for AI agents and human contributors.
+> **Purpose:** Living architectural, API, configuration, and snapshot context for **Eddy** (`eddy`), a lightweight, customizable, reading-focused web code editor launched via `eddy .`. Designed to be immediately actionable for AI agents and human contributors.
 
 ---
 
-## 1. Vision & Requirements Summary
+## 1. Vision & Implemented Capabilities (Phase 1 MVP)
 
-- **CLI Entry:** `eddy .` (or `eddy <dir|file>`) starts a local HTTP + WebSocket server bound to `127.0.0.1` and opens the browser.
-- **Configurable Browser Launch:** Supports using the OS default browser OR ignoring the current browser by launching a specific executable (optionally in `--app` mode and/or with a separate `userDataDir`).
-- **Reading-First Code Editor:** Built on **CodeMirror 6** with zero heavy frontend frameworks (pure TypeScript + Vite), inspired by VS Code, Zed, and Sublime Text.
-- **Directory Tree:** Lazy-loaded workspace explorer, `.gitignore`-aware, live filesystem watcher, basic CRUD operations.
-- **Internal Editor Tabs:** Tabs inside the web page (not browser tabs), supporting preview tabs, dirty indicators, drag-to-reorder, and close actions.
-- **Languages (Syntax Highlighting):** C#, Python, JavaScript, TypeScript, Java, CSS, HTML, XML (`.xml`, `.csproj`, `.xaml`, `.svg`), Kivy (`.kv`), SQL, JSON, PowerShell (`.ps1`, `.psm1`, `.psd1`), plus Markdown/YAML.
-- **Configurable Autocomplete:** Layered design — Layer 1 (buffer words, open-tabs words, language keywords, user-configurable snippets per language) implemented in MVP; Layer 2 (LSP config hooks) reserved in schema for Phase 2.
-- **Multi-Instance Integrated Terminal:** Docked bottom panel using `xterm.js` + `@lydell/node-pty` (ConPTY on Windows), supporting multiple simultaneous terminal instances and auto-detection/selection of installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash/Zsh/Fish).
-- **Security:** Localhost-only binding (`127.0.0.1`) + per-session ephemeral auth token passed on launch and validated on every REST API call and WebSocket upgrade (`Origin` + token check).
+- **CLI Entry (`eddy`):** Global command linked via `npm link` (`bin: { "eddy": "./dist/server/cli.js" }`). Supports `eddy .`, `eddy <dir>`, and `eddy <file>`.
+- **Configurable Browser Launch:**
+  - `mode: "default"` — opens in the OS default/current browser.
+  - `mode: "custom"` — ignores the current browser and launches a configured browser executable or alias (`chrome`, `edge`, `brave`, `firefox`, or full `.exe` path), with optional `--app` dedicated window mode and isolated `--user-data-dir` profile.
+  - `mode: "none"` / `--no-open` — prints URL only without opening a browser.
+  - Auto-detects installed browsers (`/api/browsers`) for one-click selection in Settings.
+- **Reading-First Code Editor (CodeMirror 6):**
+  - Pure TypeScript + Vite SPA (zero React/Vue overhead, ~371 kB gzipped total bundle).
+  - 4 built-in themes synced across editor chrome, syntax highlighting, and xterm.js: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), `eddy-light`.
+  - Code folding, bracket matching, active-line highlight, selection-match highlight, Read-Only toggle, Zen Reading Mode (`Alt+Z`), multi-cursor, undo/redo, live disk reload on external edits.
+- **Directory Tree (Explorer):**
+  - Lazy-loaded tree respecting `.gitignore` and configurable `excludePatterns` / `showHidden`.
+  - Quick filter input, language badges, context menu (New File, New Folder, Rename, Delete, Copy Relative Path), and real-time updates via `chokidar` WebSocket broadcasts.
+- **Internal Editor Tabs:**
+  - Tabs inside the editor page (not browser tabs), with **Preview Tabs** (italic on single-click, pinned on double-click or edit), dirty indicator dot, drag-to-reorder, middle-click close, and context menu.
+- **Syntax Highlighting (12+ Languages):**
+  - **C#** (`.cs`, `.csx`), **Python** (`.py`, `.pyw`, `.pyi`), **JavaScript** (`.js`, `.mjs`, `.cjs`, `.jsx`), **TypeScript** (`.ts`, `.mts`, `.cts`, `.tsx`), **Java** (`.java`), **CSS** (`.css`, `.scss`, `.less`), **HTML** (`.html`, `.htm`, `.xhtml`), **XML & derivatives** (`.xml`, `.xaml`, `.axaml`, `.csproj`, `.vbproj`, `.fsproj`, `.props`, `.targets`, `.svg`, `.config`, `.plist`, `.resx`), **Kivy** (`.kv` — custom StreamLanguage parser), **SQL** (`.sql`, `.ddl`, `.dml`), **JSON** (`.json`, `.jsonc`), **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
+- **Configurable Autocomplete:**
+  - Layered provider (`src/client/editor/autocomplete.ts`): custom user snippets (with `${1:placeholder}` syntax) → built-in language snippets → language keywords → words harvested from current buffer and open tabs.
+  - Toggleable globally, per language, auto-trigger vs manual (`Ctrl+Space`), min word length, max results, and editable JSON custom snippets in Settings.
+  - Schema already reserves `autocomplete.languages.<id>.lsp` for Phase 2 LSP integration.
+- **Multi-Instance Integrated Terminal:**
+  - Docked resizable bottom panel using `@xterm/xterm` + `FitAddon` + `WebLinksAddon` backed by `@lydell/node-pty` (ConPTY on Windows).
+  - Auto-detects installed shells (Windows: PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell; Unix: `$SHELL`, Zsh, Bash, Fish, PowerShell, Nushell, sh) + user custom shell profiles.
+  - Supports multiple simultaneous terminal instances with tabs, double-click rename, kill, clear, maximize/restore, shell selector dropdown, scrollback replay on browser refresh, and native Ctrl+C/Ctrl+V ergonomics.
+- **Quick Navigation:**
+  - **Quick Open (`Ctrl+P`):** fuzzy file finder across workspace.
+  - **Workspace Search (`Ctrl+Shift+F`):** full-text & regex search jumping directly to `file:line:col`.
 
 ---
 
-## 2. Tech Stack
-
-| Layer | Technology | Rationale |
-|---|---|---|
-| Runtime & CLI | Node.js (ESM) + TypeScript | Fast dev, native `npm link` global `eddy` command, reliable ConPTY support |
-| PTY Backend | `@lydell/node-pty` | Prebuilt N-API binaries for Windows/Linux/macOS (no C++ build toolchain needed) |
-| Realtime Transport | `ws` (WebSocket) | Bidirectional terminal streams + live `chokidar` filesystem events |
-| File Watching & Ignore | `chokidar`, `ignore` | Cross-platform FS events + `.gitignore` filtering |
-| Frontend Build | Vite + Vanilla TypeScript | Lean bundle, fast startup, zero virtual-DOM overhead |
-| Code Editor Engine | CodeMirror 6 (`@codemirror/*`) | Modular, fast virtualized viewport, easy custom languages (Kivy `.kv`, PS1, C#) |
-| Terminal UI | `@xterm/xterm` + `addon-fit` + `addon-web-links` | Full ANSI/interactive terminal emulation in the browser |
-
----
-
-## 3. Repository Structure
+## 2. Repository Map
 
 ```text
 C:\Projetos\WebCodeEditor
-├── context.md                 # This file (updated at every milestone snapshot)
-├── package.json               # Scripts, dependencies, bin: { "eddy": "./dist/server/cli.js" }
-├── tsconfig.json              # Client + shared TS check
-├── tsconfig.server.json       # Server + shared TS compilation -> dist/
-├── vite.config.ts             # Client build -> dist/public/
-├── index.html                 # SPA entry point
+├── context.md                      # AI-friendly project reference (this file)
+├── package.json                    # Scripts, deps, bin: { "eddy": "./dist/server/cli.js" }
+├── tsconfig.json                   # Client + shared TS check
+├── tsconfig.server.json            # Server + shared TS compilation -> dist/
+├── vite.config.ts                  # Client build -> dist/public/
+├── index.html                      # SPA entry HTML
 └── src/
     ├── shared/
-    │   └── types.ts           # Shared config, FS, terminal, and WS protocol types
-    ├── server/                # Node.js backend + CLI
-    │   ├── cli.ts             # `eddy` CLI argument parser, server boot, browser launcher
-    │   ├── config.ts          # Global (~/.eddy/config.json) + workspace (.eddy/config.json) config manager
-    │   ├── browser.ts         # Browser launch logic (default vs custom exe / --app / isolated profile)
-    │   ├── server.ts          # HTTP static + REST API + authenticated WebSocket server
-    │   ├── fsService.ts       # Safe path resolution, lazy tree, file CRUD, .gitignore, chokidar watcher
-    │   ├── shells.ts          # OS-aware installed shell auto-detection + custom profiles
-    │   └── terminalManager.ts # Multi-instance PTY lifecycle, scrollback ring buffer, resize/kill
-    └── client/                # Browser SPA
-        ├── main.ts            # Bootstrap, auth token handling, keyboard shortcuts, component wiring
-        ├── api.ts             # Authenticated fetch + reconnecting WebSocket client
-        ├── state.ts           # Lightweight reactive store (tabs, preview tab, config, active file)
-        ├── styles.css         # Theme variables + reading-focused Zed/Sublime/VS Code-inspired layout
-        ├── components/
-        │   ├── FileTree.ts
-        │   ├── TabBar.ts
-        │   ├── EditorPane.ts
-        │   ├── TerminalPanel.ts
-        │   ├── SettingsModal.ts
-        │   └── QuickOpenModal.ts
-        └── editor/
-            ├── languages.ts   # All 12+ languages including custom Kivy (.kv) mode
-            ├── autocomplete.ts# Configurable completion provider (keywords, buffer/tabs, custom snippets)
-            └── themes.ts      # Built-in themes (Eddy Dark, Monokai, VS Dark, Eddy Light)
+    │   └── types.ts                # Shared config, FS, shell, terminal & WS protocol contracts
+    ├── server/
+    │   ├── cli.ts                  # `eddy` CLI argument parser, server boot, browser launch
+    │   ├── config.ts               # Deep-merge global (~/.eddy/config.json) + workspace (.eddy/config.json)
+    │   ├── browser.ts              # Installed browser detector & default/custom/--app launcher
+    │   ├── server.ts               # Localhost-only (127.0.0.1) HTTP + authenticated WS server
+    │   ├── fsService.ts            # Path-safe FS CRUD, lazy tree, search, .gitignore, chokidar watcher
+    │   ├── shells.ts               # Cross-platform installed shell auto-detection + custom profiles
+    │   └── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer
+    └── client/
+        ├── main.ts                 # SPA bootstrap, auth token extraction, shortcuts, component wiring
+        ├── api.ts                  # Authenticated fetch wrapper + auto-reconnecting WS client
+        ├── state.ts                # Reactive application state store
+        ├── styles.css              # Theme variables & layout styling
+        ├── editor/
+        │   ├── themes.ts           # 4 CodeMirror 6 + xterm.js synchronized themes
+        │   ├── languages.ts        # 12+ language descriptors including custom Kivy (.kv) mode
+        │   └── autocomplete.ts     # Configurable completion & snippet engine
+        └── components/
+            ├── FileTree.ts         # Lazy explorer with filter & CRUD context menu
+            ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder)
+            ├── EditorPane.ts       # CodeMirror 6 host with live Compartment reconfiguration
+            ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
+            ├── SettingsModal.ts    # 5-tab Settings UI (Editor, Autocomplete, Browser, Terminal, Raw JSON)
+            └── QuickOpenModal.ts   # Dual-mode Ctrl+P Quick Open & Ctrl+Shift+F Workspace Search
 ```
 
 ---
 
-## 4. Configuration Schema Locations
+## 3. API & WebSocket Protocol Reference
 
-- **Global config:** `~/.eddy/config.json` (auto-created on first save or configurable via UI).
-- **Workspace override:** `<workspace>/.eddy/config.json` (deep-merged over global config).
-- **CLI overrides:** `--port <n>`, `--browser <default|custom|none>`, `--browser-exe <path>`, `--app`, `--no-app`, `--no-open`.
+### Authentication & Security Invariants
+- Server binds **exclusively** to `127.0.0.1`.
+- Each boot generates a 48-char random hex `authToken`.
+- Browser receives `/?token=<hex>`, saves to `sessionStorage`, removes it from the URL via `history.replaceState`, and sends `X-Eddy-Token: <hex>` (REST) or `?token=<hex>` (WS).
+- WebSocket upgrades additionally enforce `Origin` matching `http://127.0.0.1:*` or `http://localhost:*`.
+- All filesystem operations pass through `FsService.resolveSafePath()` to block directory traversal (`403`).
+
+### REST Endpoints
+| Method & Path | Description |
+|---|---|
+| `GET /api/health` | Basic liveness check `{ ok: true, name: "eddy" }` |
+| `GET /api/bootstrap` | Returns `WorkspaceBootstrap` (workspace info, config, shells, active terminals) |
+| `GET /api/browsers` | Returns detected installed browsers on the host |
+| `GET /api/config` | Returns `{ merged, global, workspace, paths }` |
+| `PUT /api/config` | Saves `{ scope: "global" | "workspace", config }` and hot-reloads server hooks |
+| `GET /api/fs/tree?path=<dir>` | Lazy immediate directory listing (folders first, `.gitignore`-filtered) |
+| `GET /api/fs/files` | Flat list of workspace files for Quick Open (up to 6,000) |
+| `GET /api/fs/file?path=<file>` | Reads UTF-8 text or detects binary file (8MB limit) |
+| `PUT /api/fs/file` | Writes `{ path, content }` |
+| `POST /api/fs/create` | Creates `{ path, type: "file" | "dir", content? }` |
+| `POST /api/fs/rename` | Renames `{ oldPath, newPath }` |
+| `DELETE /api/fs/delete?path=<p>` | Recursively deletes file or folder inside workspace |
+| `GET /api/fs/search?q=<q>&caseSensitive=&regex=` | Workspace-wide search returning `{ path, line, column, preview }[]` |
+
+### WebSocket Messages (`/ws?token=...`)
+- **Client → Server:** `terminal:create`, `terminal:attach`, `terminal:input`, `terminal:resize`, `terminal:rename`, `terminal:kill`
+- **Server → Client:** `terminal:created`, `terminal:buffer`, `terminal:output`, `terminal:exit`, `terminal:list`, `terminal:error`, `fs:change`
 
 ---
 
-## 5. Snapshot / Milestone History (Git Rollback Points)
+## 4. Configuration Example (`~/.eddy/config.json`)
 
-Each implemented milestone is committed as a clean Git snapshot for easy rollback (`git log --oneline`).
-
-- [x] **Snapshot 1 (`chore: init project structure and dependencies`)** — Repo setup, TS/Vite configs, shared types, dependencies (`CodeMirror 6`, `xterm.js`, `@lydell/node-pty`, `ws`, `chokidar`, `ignore`), `context.md`.
-- [x] **Snapshot 2 (`feat(server): add CLI, config manager, browser launcher, and core HTTP/WS server`)** — `eddy` CLI (`src/server/cli.ts`), hierarchical JSON config (`src/server/config.ts`), browser detection & launch modes (`default`, `custom`, `--app`, `userDataDir` in `src/server/browser.ts`), and authenticated `127.0.0.1` HTTP/WS server (`src/server/server.ts`).
-- [x] **Snapshot 3 (`feat(fs): implement filesystem API, gitignore filter, and live watcher`)** — Safe workspace-scoped filesystem service (`src/server/fsService.ts`) with lazy tree, Quick Open file index, global text search, CRUD, `.gitignore` filtering, and `chokidar` live WS watcher.
-- [x] **Snapshot 4 (`feat(terminal): add shell auto-detection and multi-instance PTY manager`)** — OS-aware shell detector (`src/server/shells.ts`) + multi-instance `@lydell/node-pty` session manager (`src/server/terminalManager.ts`) with scrollback replay buffer, resize, rename, and custom profiles.
-- [x] **Snapshot 5 (`feat(editor): build CodeMirror 6 editor, file tree, tabs, and 12+ languages`)** — Pure TypeScript SPA (`index.html`, `src/client/*`) with CodeMirror 6, 4 reading-focused themes (`eddy-dark`, `monokai`, `vscode-dark`, `eddy-light`), lazy FileTree with CRUD + live refresh, internal TabBar with preview tabs & drag-reorder, Read-Only & Zen Mode, and syntax highlighting for C#, Python, JS, TS, Java, CSS, HTML, XML, Kivy (`.kv`), SQL, JSON, PowerShell (`.ps1`), Markdown, YAML, Shell, TOML.
-- [x] **Snapshot 6 (`feat(config): add configurable autocomplete engine, quick open, and settings UI`)** — Layered autocomplete (`src/client/editor/autocomplete.ts`) with buffer/open-tab words, language keywords, built-in + user JSON snippets, per-language toggles; full 5-tab Settings Modal (`src/client/components/SettingsModal.ts`) for Editor, Autocomplete, Browser (`eddy .`), Terminal, and Raw JSON; Quick Open (`Ctrl+P`) & Workspace Search (`Ctrl+Shift+F`) (`src/client/components/QuickOpenModal.ts`).
-- [x] **Snapshot 7 (`feat(terminal-ui): integrate multi-instance xterm.js panel with shell selector`)** — Docked resizable terminal panel (`src/client/components/TerminalPanel.ts`) using `@xterm/xterm`, `FitAddon`, `WebLinksAddon`, multiple concurrent terminal tabs (rename, kill, clear, maximize), auto-detected shell selector dropdown, copy/paste ergonomics, and live theme/font sync.
-- [ ] **Snapshot 8 (`chore: end-to-end verification and global eddy CLI link`)** — Full build, automated smoke tests, `npm link` verification, final `context.md` update.
+```json
+{
+  "browser": {
+    "mode": "custom",
+    "customExecutable": "chrome",
+    "appMode": true,
+    "userDataDir": "",
+    "extraArgs": []
+  },
+  "editor": {
+    "theme": "eddy-dark",
+    "fontSize": 14,
+    "lineHeight": 1.6,
+    "previewTabs": true,
+    "readOnlyByDefault": false
+  },
+  "autocomplete": {
+    "enabled": true,
+    "activateOnTyping": true,
+    "minWordLength": 2,
+    "includeOpenTabs": true,
+    "languages": {
+      "kivy": { "enabled": true },
+      "csharp": { "enabled": true }
+    },
+    "customSnippets": {
+      "kivy": [
+        { "label": "kvbox", "detail": "Vertical BoxLayout", "apply": "BoxLayout:\n    orientation: 'vertical'\n    ${1}" }
+      ]
+    }
+  },
+  "terminal": {
+    "defaultShell": "powershell",
+    "fontSize": 13,
+    "customProfiles": []
+  }
+}
+```
 
 ---
 
-## 6. Key Invariants & Notes for Future AI Contributors
+## 5. Keyboard Shortcuts
 
-1. **Path Security:** All filesystem routes MUST resolve paths through `fsService.resolveSafePath(relPath)` to prevent directory traversal outside the workspace root.
-2. **Auth Token:** Server generates a random 32-byte hex token per boot. Browser receives it via `/?token=<hex>`, stores it in `sessionStorage`, strips it from the URL via `history.replaceState`, and sends it in `X-Eddy-Token` (REST) and `?token=` (WS).
-3. **Zero Framework Coupling:** Keep UI components as self-contained TypeScript classes/modules mounting into DOM containers; avoid introducing React/Vue unless strictly justified.
-4. **Phase 2 Ready:** `AutocompleteLanguageConfig.lsp` is already typed in `src/shared/types.ts` so LSP proxy support can be added without breaking existing user configs.
+| Shortcut | Action |
+|---|---|
+| `Ctrl+P` | Quick Open file (fuzzy search) |
+| `Ctrl+Shift+F` | Search text / regex across workspace |
+| `Ctrl+S` | Save current file |
+| `Ctrl+F` | Find / Replace in current file (CodeMirror) |
+| `Ctrl+Space` | Trigger autocomplete manually |
+| `Ctrl+B` | Toggle Explorer sidebar |
+| `` Ctrl+` `` | Toggle Terminal panel |
+| `Alt+Z` | Toggle Zen reading mode |
+| `Alt+W` | Close active editor tab (avoids browser `Ctrl+W`) |
+| `Ctrl+,` | Open Settings modal |
+
+---
+
+## 6. Git Snapshots & Rollback History
+
+Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to any milestone:
+
+- [x] **`snapshot-01`** (`chore: init project structure and dependencies`) — Repo setup, TS/Vite configs, shared types, dependencies, `context.md`.
+- [x] **`snapshot-02`** (`feat(server): add CLI, config manager, browser launcher, and core HTTP/WS server`) — `eddy` CLI, hierarchical config, browser detection/launcher, authenticated `127.0.0.1` HTTP/WS server.
+- [x] **`snapshot-03`** (`feat(fs): implement filesystem API, gitignore filter, and live watcher`) — Path-safe FS API, lazy tree, Quick Open index, global search, `.gitignore`, `chokidar` live watcher.
+- [x] **`snapshot-04`** (`feat(terminal): add shell auto-detection and multi-instance PTY manager`) — Cross-platform shell detector + `@lydell/node-pty` multi-instance session backend.
+- [x] **`snapshot-05`** (`feat(editor): build CodeMirror 6 editor, file tree, tabs, and 12+ languages`) — Reading-focused CodeMirror 6 UI, 4 themes, FileTree, TabBar with preview tabs, 12+ languages (incl. custom Kivy `.kv`, C#, PowerShell).
+- [x] **`snapshot-06`** (`feat(config): add configurable autocomplete engine, quick open, and settings UI`) — Layered configurable autocomplete + custom snippets, 5-tab Settings Modal, Quick Open (`Ctrl+P`) & Search (`Ctrl+Shift+F`).
+- [x] **`snapshot-07`** (`feat(terminal-ui): integrate multi-instance xterm.js panel with shell selector`) — Resizable multi-instance `xterm.js` panel, auto-detected shell picker, rename/kill/clear/maximize, theme sync.
+- [x] **`snapshot-08`** (`chore: end-to-end verification and global eddy CLI link`) — Full E2E verification (HTTP, token security, path traversal, search, multi-instance PTY over WS), `npm link` global `eddy` CLI, final `context.md`.
+
+---
+
+## 7. Phase 2 Roadmap (Next Enhancements)
+
+1. **LSP Bridge (Layer 2 Autocomplete & Code Intelligence):** Spawn configured language servers (`pyright`, `typescript-language-server`, `csharp-ls`, `jdtls`, `PowerShellEditorServices`) in `src/server/lspManager.ts` over WebSocket for Go to Definition (`F12`), Hover Docs, and semantic completions.
+2. **Split Editor View:** Side-by-side editor groups for comparing two files while reading.
+3. **Sticky Scroll & Outline (`Ctrl+Shift+O`):** Pinned class/function header on scroll + symbol jump palette.
+4. **Session Persistence:** Persist open tabs and cursor positions per workspace in `localStorage` or `.eddy/session.json`.
