@@ -3,7 +3,10 @@ import type { EddyConfig } from '../shared/types.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
+import { QuickOpenModal } from './components/QuickOpenModal.js';
+import { SettingsModal } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
+import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { store, type OpenTab } from './state.js';
 
@@ -212,6 +215,7 @@ async function bootstrapApp() {
         }
       },
       onSaveRequest: (path) => void saveFile(path),
+      getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
     },
   );
 
@@ -416,9 +420,27 @@ async function bootstrapApp() {
 
   store.subscribe(renderState);
 
+  const modalBackdrop = document.getElementById('modal-backdrop')!;
+  const settingsModal = new SettingsModal(modalBackdrop, (msg) => {
+    notify(msg);
+    void fileTree.refresh('');
+  });
+  const quickOpenModal = new QuickOpenModal(modalBackdrop, (filePath, line, col) => {
+    void openFile(filePath, true, line, col);
+  });
+
   // Toolbar bindings
   document.getElementById('btn-toggle-sidebar')!.addEventListener('click', () => {
     store.set({ sidebarVisible: !store.get().sidebarVisible });
+  });
+  document.getElementById('btn-quick-open')!.addEventListener('click', () => {
+    void quickOpenModal.open('files');
+  });
+  document.getElementById('btn-search')!.addEventListener('click', () => {
+    void quickOpenModal.open('search');
+  });
+  document.getElementById('btn-settings')!.addEventListener('click', () => {
+    void settingsModal.open();
   });
   btnReadOnly.addEventListener('click', () => {
     store.set({ readOnly: !store.get().readOnly });
@@ -434,7 +456,16 @@ async function bootstrapApp() {
   // Global keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      void quickOpenModal.open('files');
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      void quickOpenModal.open('search');
+    } else if (mod && e.key === ',') {
+      e.preventDefault();
+      void settingsModal.open();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       store.set({ sidebarVisible: !store.get().sidebarVisible });
     } else if (e.altKey && e.key.toLowerCase() === 'z') {
