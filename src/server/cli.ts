@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { BrowserMode } from '../shared/types.js';
 import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
+import { FsService } from './fsService.js';
 import { startEddyServer } from './server.js';
 
 interface ParsedArgs {
@@ -120,12 +121,17 @@ async function main() {
   if (args.appMode !== undefined) config.browser.appMode = args.appMode;
   if (args.userDataDir) config.browser.userDataDir = args.userDataDir;
 
+  const fsService = new FsService(workspaceRoot, config);
+
   const instance = await startEddyServer({
     workspaceRoot,
     initialFile,
     config,
     port: args.port,
+    fsHooks: fsService.toServerHooks(),
   });
+
+  fsService.attachBroadcast(instance.broadcast);
 
   console.log(`[eddy] Workspace : ${workspaceRoot}`);
   console.log(`[eddy] Local URL : ${instance.url}`);

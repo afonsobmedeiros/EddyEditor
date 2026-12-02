@@ -87,7 +87,7 @@ Each implemented milestone is committed as a clean Git snapshot for easy rollbac
 
 - [x] **Snapshot 1 (`chore: init project structure and dependencies`)** — Repo setup, TS/Vite configs, shared types, dependencies (`CodeMirror 6`, `xterm.js`, `@lydell/node-pty`, `ws`, `chokidar`, `ignore`), `context.md`.
 - [x] **Snapshot 2 (`feat(server): add CLI, config manager, browser launcher, and core HTTP/WS server`)** — `eddy` CLI (`src/server/cli.ts`), hierarchical JSON config (`src/server/config.ts`), browser detection & launch modes (`default`, `custom`, `--app`, `userDataDir` in `src/server/browser.ts`), and authenticated `127.0.0.1` HTTP/WS server (`src/server/server.ts`).
-- [ ] **Snapshot 3 (`feat(fs): implement filesystem API, gitignore filter, and live watcher`)** — Directory tree, file read/write/CRUD, real-time WS change notifications.
+- [x] **Snapshot 3 (`feat(fs): implement filesystem API, gitignore filter, and live watcher`)** — Safe workspace-scoped filesystem service (`src/server/fsService.ts`) with lazy tree, Quick Open file index, global text search, CRUD, `.gitignore` filtering, and `chokidar` live WS watcher.
 - [ ] **Snapshot 4 (`feat(terminal): add shell auto-detection and multi-instance PTY manager`)** — Windows/Unix shell detection + `@lydell/node-pty` multi-session backend.
 - [ ] **Snapshot 5 (`feat(editor): build CodeMirror 6 editor, file tree, tabs, and 12+ languages`)** — Reading-focused UI, preview tabs, syntax highlighting (incl. Kivy `.kv`, C#, PS1, XML, SQL, etc.).
 - [ ] **Snapshot 6 (`feat(config): add configurable autocomplete engine, quick open, and settings UI`)** — Layered autocomplete, custom snippets, live config & browser/terminal settings modal.
