@@ -4,36 +4,35 @@
 
 ---
 
-## 1. Vision & Implemented Capabilities (Phase 1 MVP)
+## 1. Vision & Implemented Capabilities (Phase 1 + Phase 2 Complete)
 
 - **CLI Entry (`eddy`):** Global command linked via `npm link` (`bin: { "eddy": "./dist/server/cli.js" }`). Supports `eddy .`, `eddy <dir>`, and `eddy <file>`.
 - **Configurable Browser Launch:**
   - `mode: "default"` — opens in the OS default/current browser.
-  - `mode: "custom"` — ignores the current browser and launches a configured browser executable or alias (`chrome`, `edge`, `brave`, `firefox`, or full `.exe` path), with optional `--app` dedicated window mode and isolated `--user-data-dir` profile.
-  - `mode: "none"` / `--no-open` — prints URL only without opening a browser.
+  - `mode: "custom"` — ignores the current browser and launches a configured executable or alias (`chrome`, `edge`, `brave`, `firefox`, or full path), with optional `--app` dedicated window mode and isolated `--user-data-dir` profile.
+  - `mode: "none"` / `--no-open` — prints URL only.
   - Auto-detects installed browsers (`/api/browsers`) for one-click selection in Settings.
 - **Reading-First Code Editor (CodeMirror 6):**
-  - Pure TypeScript + Vite SPA (zero React/Vue overhead, ~371 kB gzipped total bundle).
-  - 4 built-in themes synced across editor chrome, syntax highlighting, and xterm.js: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), `eddy-light`.
-  - Code folding, bracket matching, active-line highlight, selection-match highlight, Read-Only toggle, Zen Reading Mode (`Alt+Z`), multi-cursor, undo/redo, live disk reload on external edits.
+  - Pure TypeScript + Vite SPA (~380 kB gzipped total bundle, zero React/Vue runtime overhead).
+  - 4 synchronized themes: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), `eddy-light`.
+  - **Sticky Scroll:** lightweight reading bar pinning enclosing class/function/Kivy rule/heading while scrolling (`editor.stickyScroll`).
+  - **Side-by-Side Split View (`Ctrl+\`):** dual `EditorPane` instances with draggable divider, secondary open-tab selector, focus tracking, "Open to the Side" tab context action, and live cross-pane sync.
+  - **Session Persistence:** restores open tabs, active/secondary split files, sidebar, and terminal visibility per workspace root in `localStorage`.
+  - Code folding, bracket matching, active-line & selection-match highlights, Read-Only toggle, Zen Reading Mode (`Alt+Z`), live disk reload.
 - **Directory Tree (Explorer):**
   - Lazy-loaded tree respecting `.gitignore` and configurable `excludePatterns` / `showHidden`.
-  - Quick filter input, language badges, context menu (New File, New Folder, Rename, Delete, Copy Relative Path), and real-time updates via `chokidar` WebSocket broadcasts.
+  - Quick filter input, language badges, context menu (New File, New Folder, Rename, Delete, Copy Relative Path), real-time `chokidar` updates.
 - **Internal Editor Tabs:**
-  - Tabs inside the editor page (not browser tabs), with **Preview Tabs** (italic on single-click, pinned on double-click or edit), dirty indicator dot, drag-to-reorder, middle-click close, and context menu.
+  - Tabs inside the web page with **Preview Tabs** (italic on single-click, pinned on double-click or edit), dirty dot, drag-to-reorder, middle-click close, and context menu.
 - **Syntax Highlighting (12+ Languages):**
-  - **C#** (`.cs`, `.csx`), **Python** (`.py`, `.pyw`, `.pyi`), **JavaScript** (`.js`, `.mjs`, `.cjs`, `.jsx`), **TypeScript** (`.ts`, `.mts`, `.cts`, `.tsx`), **Java** (`.java`), **CSS** (`.css`, `.scss`, `.less`), **HTML** (`.html`, `.htm`, `.xhtml`), **XML & derivatives** (`.xml`, `.xaml`, `.axaml`, `.csproj`, `.vbproj`, `.fsproj`, `.props`, `.targets`, `.svg`, `.config`, `.plist`, `.resx`), **Kivy** (`.kv` — custom StreamLanguage parser), **SQL** (`.sql`, `.ddl`, `.dml`), **JSON** (`.json`, `.jsonc`), **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
-- **Configurable Autocomplete:**
-  - Layered provider (`src/client/editor/autocomplete.ts`): custom user snippets (with `${1:placeholder}` syntax) → built-in language snippets → language keywords → words harvested from current buffer and open tabs.
-  - Toggleable globally, per language, auto-trigger vs manual (`Ctrl+Space`), min word length, max results, and editable JSON custom snippets in Settings.
-  - Schema already reserves `autocomplete.languages.<id>.lsp` for Phase 2 LSP integration.
+  - **C#**, **Python**, **JavaScript**, **TypeScript**, **Java**, **CSS/SCSS**, **HTML**, **XML & derivatives** (`.xml`, `.xaml`, `.axaml`, `.csproj`, `.vbproj`, `.fsproj`, `.props`, `.targets`, `.svg`, `.config`, `.plist`, `.resx`), **Kivy** (`.kv` custom StreamLanguage parser), **SQL**, **JSON**, **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
+- **Layered Autocomplete + Lazy LSP Bridge:**
+  - **Layer 1 (lightweight built-in):** user JSON snippets (`${1:placeholder}`), built-in snippets, language keywords, buffer + open-tab words.
+  - **Layer 2 (opt-in LSP):** zero-startup-cost JSON-RPC 2.0 bridge (`src/server/lspManager.ts`) + frontend client (`src/client/editor/lspClient.ts`) supporting auto-detected installed servers (`pyright-langserver`, `pylsp`, `typescript-language-server`, `csharp-ls`, `omnisharp`, `jdtls`, etc.), providing **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Semantic Completion**, and **Diagnostics** underlines.
+- **Quick Navigation Palettes (`QuickOpenModal.ts`):**
+  - Quick Open (`Ctrl+P` + `:line` shortcut), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O` via `src/client/editor/outline.ts`), Go to Line (`Ctrl+G`), Workspace Search (`Ctrl+Shift+F`).
 - **Multi-Instance Integrated Terminal:**
-  - Docked resizable bottom panel using `@xterm/xterm` + `FitAddon` + `WebLinksAddon` backed by `@lydell/node-pty` (ConPTY on Windows).
-  - Auto-detects installed shells (Windows: PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell; Unix: `$SHELL`, Zsh, Bash, Fish, PowerShell, Nushell, sh) + user custom shell profiles.
-  - Supports multiple simultaneous terminal instances with tabs, double-click rename, kill, clear, maximize/restore, shell selector dropdown, scrollback replay on browser refresh, and native Ctrl+C/Ctrl+V ergonomics.
-- **Quick Navigation:**
-  - **Quick Open (`Ctrl+P`):** fuzzy file finder across workspace.
-  - **Workspace Search (`Ctrl+Shift+F`):** full-text & regex search jumping directly to `file:line:col`.
+  - Docked resizable bottom panel (`@xterm/xterm` + `@lydell/node-pty` / ConPTY on Windows), auto-detecting installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, supporting multiple concurrent terminal tabs, rename, kill, clear, maximize, scrollback replay, and Ctrl+C/Ctrl+V ergonomics.
 
 ---
 
@@ -41,7 +40,8 @@
 
 ```text
 C:\Projetos\WebCodeEditor
-├── context.md                      # AI-friendly project reference (this file)
+├── README.md                       # GitHub-ready project overview & usage guide
+├── context.md                      # AI-friendly living architecture & API reference (this file)
 ├── package.json                    # Scripts, deps, bin: { "eddy": "./dist/server/cli.js" }
 ├── tsconfig.json                   # Client + shared TS check
 ├── tsconfig.server.json            # Server + shared TS compilation -> dist/
@@ -49,7 +49,7 @@ C:\Projetos\WebCodeEditor
 ├── index.html                      # SPA entry HTML
 └── src/
     ├── shared/
-    │   └── types.ts                # Shared config, FS, shell, terminal & WS protocol contracts
+    │   └── types.ts                # Shared config, FS, shell, terminal, LSP & WS protocol contracts
     ├── server/
     │   ├── cli.ts                  # `eddy` CLI argument parser, server boot, browser launch
     │   ├── config.ts               # Deep-merge global (~/.eddy/config.json) + workspace (.eddy/config.json)
@@ -57,23 +57,27 @@ C:\Projetos\WebCodeEditor
     │   ├── server.ts               # Localhost-only (127.0.0.1) HTTP + authenticated WS server
     │   ├── fsService.ts            # Path-safe FS CRUD, lazy tree, search, .gitignore, chokidar watcher
     │   ├── shells.ts               # Cross-platform installed shell auto-detection + custom profiles
-    │   └── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer
+    │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer
+    │   └── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge & installed server auto-detector
     └── client/
-        ├── main.ts                 # SPA bootstrap, auth token extraction, shortcuts, component wiring
+        ├── main.ts                 # SPA bootstrap, split layout, shortcuts, component & LSP wiring
         ├── api.ts                  # Authenticated fetch wrapper + auto-reconnecting WS client
-        ├── state.ts                # Reactive application state store
-        ├── styles.css              # Theme variables & layout styling
+        ├── state.ts                # Reactive application state store (tabs, split panes, config)
+        ├── session.ts              # Per-workspace localStorage session persistence
+        ├── styles.css              # Theme variables & layout/split/sticky/LSP styling
         ├── editor/
         │   ├── themes.ts           # 4 CodeMirror 6 + xterm.js synchronized themes
         │   ├── languages.ts        # 12+ language descriptors including custom Kivy (.kv) mode
-        │   └── autocomplete.ts     # Configurable completion & snippet engine
+        │   ├── outline.ts          # Multi-language symbol extractor for Outline & Sticky Scroll
+        │   ├── autocomplete.ts     # Layered Layer 1 + Layer 2 (LSP) completion & snippet engine
+        │   └── lspClient.ts        # CodeMirror 6 LSP client (hover, F12/Ctrl+Click def, diagnostics)
         └── components/
             ├── FileTree.ts         # Lazy explorer with filter & CRUD context menu
-            ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder)
-            ├── EditorPane.ts       # CodeMirror 6 host with live Compartment reconfiguration
+            ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder, Open to Side)
+            ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
             ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
-            ├── SettingsModal.ts    # 5-tab Settings UI (Editor, Autocomplete, Browser, Terminal, Raw JSON)
-            └── QuickOpenModal.ts   # Dual-mode Ctrl+P Quick Open & Ctrl+Shift+F Workspace Search
+            ├── SettingsModal.ts    # 5-tab Settings UI (Editor, Autocomplete/LSP, Browser, Terminal, JSON)
+            └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
 ```
 
 ---
@@ -83,7 +87,7 @@ C:\Projetos\WebCodeEditor
 ### Authentication & Security Invariants
 - Server binds **exclusively** to `127.0.0.1`.
 - Each boot generates a 48-char random hex `authToken`.
-- Browser receives `/?token=<hex>`, saves to `sessionStorage`, removes it from the URL via `history.replaceState`, and sends `X-Eddy-Token: <hex>` (REST) or `?token=<hex>` (WS).
+- Browser receives `/?token=<hex>`, stores in `sessionStorage`, strips from URL via `history.replaceState`, and sends `X-Eddy-Token: <hex>` (REST) or `?token=<hex>` (WS).
 - WebSocket upgrades additionally enforce `Origin` matching `http://127.0.0.1:*` or `http://localhost:*`.
 - All filesystem operations pass through `FsService.resolveSafePath()` to block directory traversal (`403`).
 
@@ -91,10 +95,11 @@ C:\Projetos\WebCodeEditor
 | Method & Path | Description |
 |---|---|
 | `GET /api/health` | Basic liveness check `{ ok: true, name: "eddy" }` |
-| `GET /api/bootstrap` | Returns `WorkspaceBootstrap` (workspace info, config, shells, active terminals) |
+| `GET /api/bootstrap` | Returns `WorkspaceBootstrap` (workspace, config, shells, terminals, detected LSP servers) |
 | `GET /api/browsers` | Returns detected installed browsers on the host |
+| `GET /api/lsp/servers` | Returns detected + recommended language servers on the host |
 | `GET /api/config` | Returns `{ merged, global, workspace, paths }` |
-| `PUT /api/config` | Saves `{ scope: "global" | "workspace", config }` and hot-reloads server hooks |
+| `PUT /api/config` | Saves `{ scope: "global" | "workspace", config }` and hot-reloads FS, Terminal, and LSP hooks |
 | `GET /api/fs/tree?path=<dir>` | Lazy immediate directory listing (folders first, `.gitignore`-filtered) |
 | `GET /api/fs/files` | Flat list of workspace files for Quick Open (up to 6,000) |
 | `GET /api/fs/file?path=<file>` | Reads UTF-8 text or detects binary file (8MB limit) |
@@ -105,72 +110,37 @@ C:\Projetos\WebCodeEditor
 | `GET /api/fs/search?q=<q>&caseSensitive=&regex=` | Workspace-wide search returning `{ path, line, column, preview }[]` |
 
 ### WebSocket Messages (`/ws?token=...`)
-- **Client → Server:** `terminal:create`, `terminal:attach`, `terminal:input`, `terminal:resize`, `terminal:rename`, `terminal:kill`
-- **Server → Client:** `terminal:created`, `terminal:buffer`, `terminal:output`, `terminal:exit`, `terminal:list`, `terminal:error`, `fs:change`
+- **Terminal (Client → Server):** `terminal:create`, `terminal:attach`, `terminal:input`, `terminal:resize`, `terminal:rename`, `terminal:kill`
+- **Terminal (Server → Client):** `terminal:created`, `terminal:buffer`, `terminal:output`, `terminal:exit`, `terminal:list`, `terminal:error`
+- **LSP (Client → Server):** `lsp:open`, `lsp:change`, `lsp:save`, `lsp:close`, `lsp:completion`, `lsp:hover`, `lsp:definition`
+- **LSP (Server → Client):** `lsp:completionResult`, `lsp:hoverResult`, `lsp:definitionResult`, `lsp:diagnostics`, `lsp:status`
+- **Filesystem (Server → Client):** `fs:change`
 
 ---
 
-## 4. Configuration Example (`~/.eddy/config.json`)
-
-```json
-{
-  "browser": {
-    "mode": "custom",
-    "customExecutable": "chrome",
-    "appMode": true,
-    "userDataDir": "",
-    "extraArgs": []
-  },
-  "editor": {
-    "theme": "eddy-dark",
-    "fontSize": 14,
-    "lineHeight": 1.6,
-    "previewTabs": true,
-    "readOnlyByDefault": false
-  },
-  "autocomplete": {
-    "enabled": true,
-    "activateOnTyping": true,
-    "minWordLength": 2,
-    "includeOpenTabs": true,
-    "languages": {
-      "kivy": { "enabled": true },
-      "csharp": { "enabled": true }
-    },
-    "customSnippets": {
-      "kivy": [
-        { "label": "kvbox", "detail": "Vertical BoxLayout", "apply": "BoxLayout:\n    orientation: 'vertical'\n    ${1}" }
-      ]
-    }
-  },
-  "terminal": {
-    "defaultShell": "powershell",
-    "fontSize": 13,
-    "customProfiles": []
-  }
-}
-```
-
----
-
-## 5. Keyboard Shortcuts
+## 4. Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+P` | Quick Open file (fuzzy search) |
+| `Ctrl+P` | Quick Open file (type `:N` to jump to line N) |
+| `Ctrl+Shift+P` | Command Palette |
+| `Ctrl+Shift+O` | Go to Symbol (Outline) |
 | `Ctrl+Shift+F` | Search text / regex across workspace |
-| `Ctrl+S` | Save current file |
-| `Ctrl+F` | Find / Replace in current file (CodeMirror) |
+| `Ctrl+G` | Go to Line |
+| `Ctrl+\` | Toggle Split Editor View (side-by-side) |
+| `F12` / `Ctrl+Click` | Go to Definition (when LSP enabled for language) |
 | `Ctrl+Space` | Trigger autocomplete manually |
+| `Ctrl+S` | Save current file |
+| `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `` Ctrl+` `` | Toggle Terminal panel |
 | `Alt+Z` | Toggle Zen reading mode |
-| `Alt+W` | Close active editor tab (avoids browser `Ctrl+W`) |
+| `Alt+W` | Close active editor tab |
 | `Ctrl+,` | Open Settings modal |
 
 ---
 
-## 6. Git Snapshots & Rollback History
+## 5. Git Snapshots & Rollback History
 
 Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to any milestone:
 
@@ -181,17 +151,18 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-05`** (`feat(editor): build CodeMirror 6 editor, file tree, tabs, and 12+ languages`) — Reading-focused CodeMirror 6 UI, 4 themes, FileTree, TabBar with preview tabs, 12+ languages (incl. custom Kivy `.kv`, C#, PowerShell).
 - [x] **`snapshot-06`** (`feat(config): add configurable autocomplete engine, quick open, and settings UI`) — Layered configurable autocomplete + custom snippets, 5-tab Settings Modal, Quick Open (`Ctrl+P`) & Search (`Ctrl+Shift+F`).
 - [x] **`snapshot-07`** (`feat(terminal-ui): integrate multi-instance xterm.js panel with shell selector`) — Resizable multi-instance `xterm.js` panel, auto-detected shell picker, rename/kill/clear/maximize, theme sync.
-- [x] **`snapshot-08`** (`chore: end-to-end verification and global eddy CLI link`) — Full E2E verification (HTTP, token security, path traversal, search, multi-instance PTY over WS), `npm link` global `eddy` CLI, final `context.md`.
-- [x] **`snapshot-09`** (`feat(reading): add session persistence, outline, sticky scroll, go-to-line, and command palette`) — Per-workspace `localStorage` session restore (`src/client/session.ts`), multi-language symbol extractor (`src/client/editor/outline.ts`), Sticky Scroll reading bar in `EditorPane`, Outline (`Ctrl+Shift+O`), Go to Line (`Ctrl+G` / `:line`), and Command Palette (`Ctrl+Shift+P`).
-- [x] **`snapshot-10`** (`feat(layout): implement side-by-side Split Editor View`) — Dual-pane side-by-side reading (`Ctrl+\`, topbar Split toggle, tab context menu "Open to the Side"), draggable divider, secondary open-tab picker, focus tracking, live cross-pane editing sync, and split state persistence.
-- [x] **`snapshot-11`** (`feat(lsp): add lazy JSON-RPC 2.0 LSP backend bridge and auto-detection`) — Zero-startup-cost LSP manager (`src/server/lspManager.ts`) with installed language server detection (`GET /api/lsp/servers`), stdio `Content-Length` framing, document sync (`didOpen`/`didChange`/`didSave`/`didClose`), `completion`, `hover`, `definition`, and `publishDiagnostics` over WS.
-- [x] **`snapshot-12`** (`feat(lsp-ui): integrate LSP hover, Go to Definition, diagnostics, semantic autocomplete, and Settings UI`) — CodeMirror 6 LSP client (`src/client/editor/lspClient.ts`) with `hoverTooltip`, `F12` / `Ctrl+Click` Go to Definition, wavy diagnostic underlines, Layer 2 async LSP completions merged in `autocomplete.ts`, and per-language LSP configuration in `SettingsModal.ts`.
+- [x] **`snapshot-08`** (`chore: end-to-end verification and global eddy CLI link`) — Phase 1 E2E verification, `npm link` global `eddy` CLI, `context.md`.
+- [x] **`snapshot-09`** (`feat(reading): add session persistence, outline, sticky scroll, go-to-line, and command palette`) — Workspace session restore, multi-language symbol extractor, Sticky Scroll reading bar, Outline (`Ctrl+Shift+O`), Go to Line (`Ctrl+G`), Command Palette (`Ctrl+Shift+P`).
+- [x] **`snapshot-10`** (`feat(layout): implement side-by-side Split Editor View`) — Dual-pane side-by-side reading (`Ctrl+\`), draggable divider, secondary open-tab selector, "Open to the Side", live cross-pane sync.
+- [x] **`snapshot-11`** (`feat(lsp): add lazy JSON-RPC 2.0 LSP backend bridge and auto-detection`) — Zero-startup-cost LSP manager with installed server auto-detection, stdio JSON-RPC framing, completion/hover/definition/diagnostics over WS.
+- [x] **`snapshot-12`** (`feat(lsp-ui): integrate LSP hover, Go to Definition, diagnostics, semantic autocomplete, and Settings UI`) — CodeMirror 6 LSP client, hover docs, `F12`/`Ctrl+Click` Go to Definition, wavy diagnostic underlines, Layer 2 semantic autocomplete, per-language LSP Settings UI.
+- [x] **`snapshot-13`** (`docs: add GitHub README, Phase 2 E2E verification, and final context.md`) — GitHub-ready `README.md`, full Phase 2 E2E verification (including live LSP test), and updated `context.md`.
 
 ---
 
-## 7. Phase 2 Roadmap (Next Enhancements)
+## 6. Ideas for Phase 3 (Future)
 
-1. **LSP Bridge (Layer 2 Autocomplete & Code Intelligence):** Spawn configured language servers (`pyright`, `typescript-language-server`, `csharp-ls`, `jdtls`, `PowerShellEditorServices`) in `src/server/lspManager.ts` over WebSocket for Go to Definition (`F12`), Hover Docs, and semantic completions.
-2. **Split Editor View:** Side-by-side editor groups for comparing two files while reading.
-3. **Sticky Scroll & Outline (`Ctrl+Shift+O`):** Pinned class/function header on scroll + symbol jump palette.
-4. **Session Persistence:** Persist open tabs and cursor positions per workspace in `localStorage` or `.eddy/session.json`.
+- **Git Gutter & Diff Viewer:** Inline added/modified/deleted line markers in CodeMirror gutter + side-by-side Git diff view.
+- **Minimap (Opt-in):** Lightweight Canvas minimap toggleable in Editor settings.
+- **Keyboard Shortcut Customizer:** Remap shortcuts declaratively via `config.keybindings`.
+- **Multi-Tab Split Groups:** Independent tab bars per split pane.

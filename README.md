@@ -1,0 +1,87 @@
+# eddy.
+
+> A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy .`).
+
+Inspired by the speed of **Sublime Text**, the clean typography and reading focus of **Zed**, and the familiar ergonomics of **VS Code** — without the heavy Electron footprint.
+
+---
+
+## Highlights
+
+- **One-Command Launch (`eddy .`)**: Starts a localhost-only (`127.0.0.1`) server with an ephemeral session token and opens your configured browser.
+- **Configurable Browser Mode**: Use your OS default/current browser **or** ignore it and launch a specific executable (`chrome`, `edge`, `brave`, `firefox`, or custom path) with optional `--app` dedicated window mode and isolated `userDataDir`.
+- **Reading-First CodeMirror 6 Engine (~380 kB gzipped)**:
+  - **4 synchronized themes**: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), and `eddy-light`.
+  - **Sticky Scroll** pinning enclosing classes/functions/Kivy rules at the top while scrolling.
+  - **Side-by-Side Split View** (`Ctrl+\`) with draggable divider and live cross-pane sync.
+  - **Preview Tabs**, Read-Only mode, Zen Reading Mode (`Alt+Z`), code folding, and workspace session persistence.
+  - **Quick Navigation**: Quick Open (`Ctrl+P`), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O`), Go to Line (`Ctrl+G`), and Workspace Search (`Ctrl+Shift+F`).
+- **12+ Languages Out of the Box**:
+  - **C#**, **Python**, **JavaScript**, **TypeScript**, **Java**, **CSS/SCSS**, **HTML**, **XML & derivatives** (`.xml`, `.csproj`, `.xaml`, `.svg`), **Kivy** (`.kv` custom parser), **SQL**, **JSON**, **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
+- **Layered Configurable Autocomplete + Lazy LSP**:
+  - **Layer 1 (always fast)**: Custom user JSON snippets, built-in snippets, language keywords, and words harvested from the current file & open tabs.
+  - **Layer 2 (opt-in LSP)**: Zero-startup-cost JSON-RPC 2.0 bridge with auto-detection (`pyright`, `pylsp`, `typescript-language-server`, `csharp-ls`, `omnisharp`, `jdtls`, etc.) enabling **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Semantic Completion**, and **Diagnostics**.
+- **Multi-Instance Integrated Terminal**:
+  - Docked resizable panel (`` Ctrl+` ``) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
+  - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.
+
+---
+
+## Installation & Usage
+
+Requires **Node.js 20+**.
+
+```bash
+git clone <your-repo-url>
+cd WebCodeEditor
+npm install
+npm run build
+npm link
+```
+
+Then run `eddy` from any project directory:
+
+```bash
+# Open the current directory in your configured browser
+eddy .
+
+# Open a specific file directly
+eddy ./src/index.ts
+
+# Ignore default browser and open Chrome as a clean app window (no browser tabs/toolbar)
+eddy . --browser chrome --app
+
+# Start server without opening a browser
+eddy . --no-open --port 4170
+```
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+P` | Quick Open file (or `:line` to jump) |
+| `Ctrl+Shift+P` | Command Palette |
+| `Ctrl+Shift+O` | Go to Symbol (Outline) |
+| `Ctrl+Shift+F` | Search text / regex across workspace |
+| `Ctrl+G` | Go to Line |
+| `Ctrl+\` | Toggle Split Editor View (side-by-side) |
+| `F12` / `Ctrl+Click` | Go to Definition (when LSP enabled) |
+| `Ctrl+Space` | Trigger Autocomplete |
+| `Ctrl+S` | Save current file |
+| `Ctrl+B` | Toggle Explorer sidebar |
+| `` Ctrl+` `` | Toggle Terminal panel |
+| `Alt+Z` | Toggle Zen reading mode |
+| `Alt+W` | Close active tab |
+| `Ctrl+,` | Open Settings (Editor, Autocomplete/LSP, Browser, Terminal, Raw JSON) |
+
+---
+
+## Configuration
+
+Settings can be edited directly via the in-app **Settings Modal (`Ctrl+,`)** or manually in:
+- **Global**: `~/.eddy/config.json`
+- **Per-workspace override**: `<workspace>/.eddy/config.json`
+
+See [`context.md`](./context.md) for the full architecture, REST/WebSocket API reference, configuration schema, and Git rollback snapshot index.

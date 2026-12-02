@@ -45,7 +45,13 @@ function resolveCommandInPath(cmd: string): string | null {
 
   const pathEnv = process.env.PATH || process.env.Path || '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  const exts = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : [''];
+  const hasExt = /\.[a-z0-9]+$/i.test(cmd);
+  const exts =
+    process.platform === 'win32'
+      ? hasExt
+        ? ['']
+        : ['.exe', '.cmd', '.bat', '']
+      : [''];
 
   for (const dir of dirs) {
     for (const ext of exts) {
@@ -126,13 +132,21 @@ class LspProcess {
     this.onNotification = onNotification;
     this.onExitCb = onExitCb;
 
-    const needsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
-    this.proc = spawn(command, args, {
-      cwd: workspaceRoot,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: needsShell,
-      windowsHide: true,
-    });
+    const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+    if (isWinBatch) {
+      this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${command}" ${args.join(' ')}`], {
+        cwd: workspaceRoot,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsVerbatimArguments: true,
+        windowsHide: true,
+      });
+    } else {
+      this.proc = spawn(command, args, {
+        cwd: workspaceRoot,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    }
 
     this.proc.stdout.on('data', (chunk: Buffer) => this.handleStdout(chunk));
     this.proc.stderr.on('data', () => {
