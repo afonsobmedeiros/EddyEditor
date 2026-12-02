@@ -36,10 +36,14 @@ export const DEFAULT_CONFIG: EddyConfig = {
     enabled: true,
     activateOnTyping: true,
     minWordLength: 2,
-    maxResults: 30,
-    includeOpenTabs: true,
+    maxResults: 40,
+    autoImportOnAccept: false,
+    defaultLspMode: 'auto',
     languages: {},
     customSnippets: {},
+  },
+  lsp: {
+    servers: [],
   },
   terminal: {
     defaultShell: 'auto',

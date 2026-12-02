@@ -1,51 +1,176 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { WebSocket } from 'ws';
 import type {
   DetectedLspServer,
   EddyConfig,
+  LspActivationMode,
+  LspCodeAction,
   LspCompletionItem,
   LspDiagnostic,
   LspLocation,
+  LspServerDefinition,
+  LspSignatureHelp,
+  LspTextEdit,
   WsClientMessage,
   WsServerMessage,
 } from '../shared/types.js';
 import type { LspHandlerHooks } from './server.js';
 
-interface LspCandidate {
-  languageId: string;
-  name: string;
-  command: string;
-  args: string[];
-}
-
-const KNOWN_LSP_CANDIDATES: LspCandidate[] = [
-  { languageId: 'python', name: 'Pyright', command: 'pyright-langserver', args: ['--stdio'] },
-  { languageId: 'python', name: 'BasedPyright', command: 'basedpyright-langserver', args: ['--stdio'] },
-  { languageId: 'python', name: 'Python LSP (pylsp)', command: 'pylsp', args: [] },
-  { languageId: 'typescript', name: 'TypeScript Language Server', command: 'typescript-language-server', args: ['--stdio'] },
-  { languageId: 'javascript', name: 'TypeScript Language Server (JS)', command: 'typescript-language-server', args: ['--stdio'] },
-  { languageId: 'csharp', name: 'csharp-ls', command: 'csharp-ls', args: [] },
-  { languageId: 'csharp', name: 'OmniSharp', command: 'omnisharp', args: ['-lsp'] },
-  { languageId: 'java', name: 'Eclipse JDT.LS', command: 'jdtls', args: [] },
-  { languageId: 'html', name: 'VSCode HTML LS', command: 'vscode-html-language-server', args: ['--stdio'] },
-  { languageId: 'css', name: 'VSCode CSS LS', command: 'vscode-css-language-server', args: ['--stdio'] },
-  { languageId: 'json', name: 'VSCode JSON LS', command: 'vscode-json-language-server', args: ['--stdio'] },
-  { languageId: 'xml', name: 'LemMinX XML LS', command: 'lemminx', args: [] },
-  { languageId: 'sql', name: 'SQL Language Server', command: 'sql-language-server', args: ['up', '--method', 'stdio'] },
+export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
+  // C# (.NET) — 2 servers: Microsoft Roslyn LSP + csharp-ls
+  {
+    id: 'roslyn',
+    languageId: 'csharp',
+    name: 'Microsoft Roslyn LSP',
+    command: 'roslyn-language-server',
+    args: ['--stdio', '--logLevel=Warning'],
+    builtIn: true,
+    installHint: 'dotnet tool install -g roslyn-language-server',
+  },
+  {
+    id: 'csharp-ls',
+    languageId: 'csharp',
+    name: 'csharp-ls',
+    command: 'csharp-ls',
+    args: [],
+    builtIn: true,
+    installHint: 'dotnet tool install -g csharp-ls',
+  },
+  // Python — 2 servers: Microsoft Pyright + Python LSP (pylsp)
+  {
+    id: 'pyright',
+    languageId: 'python',
+    name: 'Microsoft Pyright',
+    command: 'pyright-langserver',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'pip install pyright (or npm i -g pyright)',
+  },
+  {
+    id: 'pylsp',
+    languageId: 'python',
+    name: 'Python LSP (pylsp)',
+    command: 'pylsp',
+    args: [],
+    builtIn: true,
+    installHint: 'pip install python-lsp-server',
+  },
+  // TypeScript & JavaScript
+  {
+    id: 'ts-ls',
+    languageId: 'typescript',
+    name: 'TypeScript Language Server',
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'npm i -g typescript typescript-language-server',
+  },
+  {
+    id: 'js-ls',
+    languageId: 'javascript',
+    name: 'TypeScript Language Server (JS)',
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'npm i -g typescript typescript-language-server',
+  },
+  // HTML / CSS / JSON (Microsoft VS Code extracted servers)
+  {
+    id: 'vscode-html',
+    languageId: 'html',
+    name: 'Microsoft HTML LS',
+    command: 'vscode-html-language-server',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'npm i -g vscode-langservers-extracted',
+  },
+  {
+    id: 'vscode-css',
+    languageId: 'css',
+    name: 'Microsoft CSS LS',
+    command: 'vscode-css-language-server',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'npm i -g vscode-langservers-extracted',
+  },
+  {
+    id: 'vscode-json',
+    languageId: 'json',
+    name: 'Microsoft JSON LS',
+    command: 'vscode-json-language-server',
+    args: ['--stdio'],
+    builtIn: true,
+    installHint: 'npm i -g vscode-langservers-extracted',
+  },
+  // SQL
+  {
+    id: 'sql-ls',
+    languageId: 'sql',
+    name: 'SQL Language Server',
+    command: 'sql-language-server',
+    args: ['up', '--method', 'stdio'],
+    builtIn: true,
+    installHint: 'npm i -g sql-language-server',
+  },
+  // Java
+  {
+    id: 'jdtls',
+    languageId: 'java',
+    name: 'Eclipse JDT.LS',
+    command: 'jdtls',
+    args: [],
+    builtIn: true,
+    installHint: 'Install Eclipse JDT.LS + JDK 17+ and add jdtls to PATH',
+  },
+  // XML
+  {
+    id: 'lemminx',
+    languageId: 'xml',
+    name: 'Eclipse LemMinX XML',
+    command: 'lemminx',
+    args: [],
+    builtIn: true,
+    installHint: 'Install lemminx binary and add to PATH',
+  },
+  // PowerShell
+  {
+    id: 'pses',
+    languageId: 'powershell',
+    name: 'PowerShell Editor Services',
+    command: 'PowerShellEditorServices',
+    args: [],
+    builtIn: true,
+    installHint: 'Install PowerShellEditorServices and configure path in LSP Servers tab',
+  },
 ];
 
 function resolveCommandInPath(cmd: string): string | null {
   if (!cmd) return null;
-  if (path.isAbsolute(cmd)) {
-    return fs.existsSync(cmd) ? cmd : null;
+  const trimmed = cmd.trim();
+  if (!trimmed) return null;
+
+  if (path.isAbsolute(trimmed)) {
+    try {
+      return fs.existsSync(trimmed) && fs.statSync(trimmed).isFile() ? trimmed : null;
+    } catch {
+      return null;
+    }
   }
 
   const pathEnv = process.env.PATH || process.env.Path || '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  const hasExt = /\.[a-z0-9]+$/i.test(cmd);
+
+  // Also probe standard .NET global tools folder on Windows/Unix
+  const dotnetTools = path.join(os.homedir(), '.dotnet', 'tools');
+  if (!dirs.some((d) => d.toLowerCase() === dotnetTools.toLowerCase())) {
+    dirs.push(dotnetTools);
+  }
+
+  const hasExt = /\.[a-z0-9]+$/i.test(trimmed);
   const exts =
     process.platform === 'win32'
       ? hasExt
@@ -55,7 +180,7 @@ function resolveCommandInPath(cmd: string): string | null {
 
   for (const dir of dirs) {
     for (const ext of exts) {
-      const full = path.join(dir, cmd + ext);
+      const full = path.join(dir, trimmed + ext);
       try {
         if (fs.existsSync(full) && fs.statSync(full).isFile()) {
           return full;
@@ -68,40 +193,107 @@ function resolveCommandInPath(cmd: string): string | null {
   return null;
 }
 
-export function detectInstalledLanguageServers(): DetectedLspServer[] {
-  const seenLangs = new Set<string>();
-  const results: DetectedLspServer[] = [];
-
-  for (const cand of KNOWN_LSP_CANDIDATES) {
-    const resolved = resolveCommandInPath(cand.command);
-    if (resolved) {
-      results.push({
-        languageId: cand.languageId,
-        name: cand.name,
-        command: cand.command,
-        args: cand.args,
-        detected: true,
-        resolvedPath: resolved,
-      });
-      seenLangs.add(cand.languageId);
-    }
+export function detectInstalledLanguageServers(userServers: LspServerDefinition[] = []): DetectedLspServer[] {
+  // Merge built-ins with user overrides/additions by id
+  const mergedMap = new Map<string, LspServerDefinition>();
+  for (const def of BUILTIN_LSP_SERVERS) {
+    mergedMap.set(def.id, { ...def });
+  }
+  for (const custom of userServers) {
+    if (!custom?.id || !custom?.languageId || !custom?.command) continue;
+    const prev = mergedMap.get(custom.id);
+    mergedMap.set(custom.id, {
+      ...prev,
+      ...custom,
+      args: Array.isArray(custom.args) ? custom.args : [],
+      builtIn: prev?.builtIn ?? false,
+    });
   }
 
-  // Also list one default recommendation per major language even if not yet installed
-  for (const cand of KNOWN_LSP_CANDIDATES) {
-    if (!seenLangs.has(cand.languageId)) {
-      seenLangs.add(cand.languageId);
-      results.push({
-        languageId: cand.languageId,
-        name: cand.name,
-        command: cand.command,
-        args: cand.args,
-        detected: false,
-      });
-    }
+  const results: DetectedLspServer[] = [];
+  for (const def of mergedMap.values()) {
+    const resolved = resolveCommandInPath(def.command);
+    results.push({
+      ...def,
+      detected: Boolean(resolved),
+      resolvedPath: resolved || undefined,
+    });
   }
 
   return results;
+}
+
+interface WorkspaceProjectContext {
+  rootPath: string;
+  dotnetSolutions: string[];
+  dotnetProjects: string[];
+  pythonExecutable: string | null;
+  pythonVenvDir: string | null;
+}
+
+function discoverProjectContext(workspaceRoot: string): WorkspaceProjectContext {
+  const dotnetSolutions: string[] = [];
+  const dotnetProjects: string[] = [];
+  const skipDirs = new Set(['node_modules', '.git', 'bin', 'obj', '.vs', '__pycache__', '.venv', 'venv', 'dist']);
+
+  const scan = (dir: string, depth: number) => {
+    if (depth > 3) return;
+    let dirents: fs.Dirent[];
+    try {
+      dirents = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of dirents) {
+      const full = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        if (!skipDirs.has(d.name)) scan(full, depth + 1);
+      } else if (d.isFile()) {
+        const lower = d.name.toLowerCase();
+        if (lower.endsWith('.sln') || lower.endsWith('.slnx')) {
+          dotnetSolutions.push(full);
+        } else if (lower.endsWith('.csproj')) {
+          dotnetProjects.push(full);
+        }
+      }
+    }
+  };
+
+  scan(workspaceRoot, 0);
+
+  // Detect Python virtualenv in workspace or active environment
+  let pythonExecutable: string | null = null;
+  let pythonVenvDir: string | null = null;
+  const venvCandidates = [
+    path.join(workspaceRoot, '.venv'),
+    path.join(workspaceRoot, 'venv'),
+    path.join(workspaceRoot, 'env'),
+    process.env.VIRTUAL_ENV || '',
+    process.env.CONDA_PREFIX || '',
+  ].filter(Boolean);
+
+  for (const venvDir of venvCandidates) {
+    const pyBin =
+      process.platform === 'win32'
+        ? path.join(venvDir, 'Scripts', 'python.exe')
+        : path.join(venvDir, 'bin', 'python');
+    if (fs.existsSync(pyBin)) {
+      pythonExecutable = pyBin;
+      pythonVenvDir = venvDir;
+      break;
+    }
+  }
+  if (!pythonExecutable) {
+    pythonExecutable = resolveCommandInPath(process.platform === 'win32' ? 'python' : 'python3');
+  }
+
+  return {
+    rootPath: workspaceRoot,
+    dotnetSolutions,
+    dotnetProjects,
+    pythonExecutable,
+    pythonVenvDir,
+  };
 }
 
 interface PendingRpc {
@@ -112,37 +304,62 @@ interface PendingRpc {
 
 class LspProcess {
   public readonly languageId: string;
+  public readonly server: DetectedLspServer;
+  public triggerCharacters: string[] = ['.'];
+  public signatureTriggerCharacters: string[] = ['(', ','];
+  public supportsCompletionResolve = false;
+  public supportsCodeActionResolve = false;
+
   private proc: ChildProcessWithoutNullStreams;
   private buffer = Buffer.alloc(0);
   private nextId = 1;
   private pending = new Map<number, PendingRpc>();
   private initializedPromise: Promise<void>;
+  private projectCtx: WorkspaceProjectContext;
   private onNotification: (method: string, params: unknown) => void;
   private onExitCb: () => void;
 
   constructor(
     languageId: string,
+    server: DetectedLspServer,
     command: string,
     args: string[],
-    workspaceRoot: string,
+    projectCtx: WorkspaceProjectContext,
     onNotification: (method: string, params: unknown) => void,
     onExitCb: () => void,
   ) {
     this.languageId = languageId;
+    this.server = server;
+    this.projectCtx = projectCtx;
     this.onNotification = onNotification;
     this.onExitCb = onExitCb;
 
+    const finalArgs = [...args];
+    // Roslyn LSP requires --extensionLogDirectory on many builds when --stdio is used
+    if (
+      (server.id === 'roslyn' || command.toLowerCase().includes('roslyn-language-server')) &&
+      !finalArgs.some((a) => a.startsWith('--extensionLogDirectory'))
+    ) {
+      const logDir = path.join(os.tmpdir(), 'eddy-roslyn-logs');
+      try {
+        fs.mkdirSync(logDir, { recursive: true });
+      } catch {
+        // ignore
+      }
+      finalArgs.push(`--extensionLogDirectory=${logDir}`);
+    }
+
     const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
     if (isWinBatch) {
-      this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${command}" ${args.join(' ')}`], {
-        cwd: workspaceRoot,
+      this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${command}" ${finalArgs.join(' ')}`], {
+        cwd: projectCtx.rootPath,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsVerbatimArguments: true,
         windowsHide: true,
       });
     } else {
-      this.proc = spawn(command, args, {
-        cwd: workspaceRoot,
+      this.proc = spawn(command, finalArgs, {
+        cwd: projectCtx.rootPath,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -150,13 +367,13 @@ class LspProcess {
 
     this.proc.stdout.on('data', (chunk: Buffer) => this.handleStdout(chunk));
     this.proc.stderr.on('data', () => {
-      // Keep stderr quiet unless debugging
+      // Keep stderr silent in normal mode
     });
 
     this.proc.on('exit', () => {
       for (const p of this.pending.values()) {
         clearTimeout(p.timer);
-        p.reject(new Error(`LSP server "${languageId}" exited`));
+        p.reject(new Error(`LSP server "${server.name}" exited`));
       }
       this.pending.clear();
       this.onExitCb();
@@ -171,24 +388,163 @@ class LspProcess {
       this.onExitCb();
     });
 
-    const rootUri = pathToFileURL(workspaceRoot).href;
-    this.initializedPromise = this.request('initialize', {
-      processId: process.pid,
-      clientInfo: { name: 'eddy', version: '0.1.0' },
-      rootUri,
-      workspaceFolders: [{ uri: rootUri, name: path.basename(workspaceRoot) }],
-      capabilities: {
-        textDocument: {
-          synchronization: { didSave: true },
-          completion: { completionItem: { snippetSupport: false } },
-          hover: { contentFormat: ['plaintext', 'markdown'] },
-          definition: { linkSupport: false },
-          publishDiagnostics: {},
+    // Pick best root directory (e.g., .sln folder for C# if single solution lives inside workspace)
+    let effectiveRoot = projectCtx.rootPath;
+    if (languageId === 'csharp' && projectCtx.dotnetSolutions.length === 1) {
+      effectiveRoot = path.dirname(projectCtx.dotnetSolutions[0]);
+    }
+    const rootUri = pathToFileURL(effectiveRoot).href;
+
+    this.initializedPromise = this.request(
+      'initialize',
+      {
+        processId: process.pid,
+        clientInfo: { name: 'eddy', version: '0.2.0' },
+        rootPath: effectiveRoot,
+        rootUri,
+        workspaceFolders: [{ uri: rootUri, name: path.basename(effectiveRoot) }],
+        capabilities: {
+          workspace: {
+            configuration: true,
+            workspaceFolders: true,
+            applyEdit: false,
+            didChangeWatchedFiles: { dynamicRegistration: true },
+          },
+          window: {
+            workDoneProgress: true,
+          },
+          textDocument: {
+            synchronization: {
+              dynamicRegistration: false,
+              willSave: false,
+              willSaveWaitUntil: false,
+              didSave: true,
+            },
+            completion: {
+              dynamicRegistration: false,
+              contextSupport: true,
+              completionItem: {
+                snippetSupport: true,
+                commitCharactersSupport: true,
+                documentationFormat: ['markdown', 'plaintext'],
+                deprecatedSupport: true,
+                preselectSupport: true,
+                insertReplaceSupport: true,
+                labelDetailsSupport: true,
+                resolveSupport: {
+                  properties: ['documentation', 'detail', 'additionalTextEdits'],
+                },
+              },
+            },
+            hover: {
+              dynamicRegistration: false,
+              contentFormat: ['markdown', 'plaintext'],
+            },
+            signatureHelp: {
+              dynamicRegistration: false,
+              contextSupport: true,
+              signatureInformation: {
+                documentationFormat: ['markdown', 'plaintext'],
+                parameterInformation: { labelOffsetSupport: true },
+                activeParameterSupport: true,
+              },
+            },
+            definition: {
+              dynamicRegistration: false,
+              linkSupport: true,
+            },
+            codeAction: {
+              dynamicRegistration: false,
+              isPreferredSupport: true,
+              resolveSupport: { properties: ['edit'] },
+              codeActionLiteralSupport: {
+                codeActionKind: {
+                  valueSet: [
+                    '',
+                    'quickfix',
+                    'refactor',
+                    'refactor.extract',
+                    'refactor.inline',
+                    'refactor.rewrite',
+                    'source',
+                    'source.organizeImports',
+                    'source.fixAll',
+                  ],
+                },
+              },
+            },
+            publishDiagnostics: {
+              relatedInformation: true,
+              tagSupport: { valueSet: [1, 2] },
+            },
+          },
         },
       },
-    }).then(() => {
+      15000,
+    ).then((initRes) => {
+      const caps = (initRes as { capabilities?: Record<string, unknown> } | null)?.capabilities;
+      if (caps) {
+        const compProvider = caps.completionProvider as
+          | { triggerCharacters?: string[]; resolveProvider?: boolean }
+          | undefined;
+        if (Array.isArray(compProvider?.triggerCharacters) && compProvider.triggerCharacters.length > 0) {
+          this.triggerCharacters = compProvider.triggerCharacters;
+        }
+        this.supportsCompletionResolve = Boolean(compProvider?.resolveProvider);
+
+        const sigProvider = caps.signatureHelpProvider as { triggerCharacters?: string[] } | undefined;
+        if (Array.isArray(sigProvider?.triggerCharacters) && sigProvider.triggerCharacters.length > 0) {
+          this.signatureTriggerCharacters = sigProvider.triggerCharacters;
+        }
+
+        const caProvider = caps.codeActionProvider as { resolveProvider?: boolean } | boolean | undefined;
+        this.supportsCodeActionResolve = typeof caProvider === 'object' && Boolean(caProvider?.resolveProvider);
+      }
+
       this.notify('initialized', {});
+
+      // Push initial workspace settings (especially helpful for Pyright & Roslyn)
+      if (languageId === 'python') {
+        this.notify('workspace/didChangeConfiguration', {
+          settings: this.buildPythonSettings(),
+        });
+      }
+
+      // Microsoft Roslyn LSP expects explicit solution/open or project/open notification to load .NET references!
+      if (
+        languageId === 'csharp' &&
+        (server.id === 'roslyn' || command.toLowerCase().includes('roslyn-language-server'))
+      ) {
+        if (projectCtx.dotnetSolutions.length > 0) {
+          this.notify('solution/open', {
+            solution: pathToFileURL(projectCtx.dotnetSolutions[0]).href,
+          });
+        } else if (projectCtx.dotnetProjects.length > 0) {
+          this.notify('project/open', {
+            projects: projectCtx.dotnetProjects.map((p) => pathToFileURL(p).href),
+          });
+        }
+      }
     });
+  }
+
+  private buildPythonSettings() {
+    const pySettings: Record<string, unknown> = {
+      analysis: {
+        autoSearchPaths: true,
+        useLibraryCodeForTypes: true,
+        autoImportCompletions: true,
+        diagnosticMode: 'openFilesOnly',
+      },
+    };
+    if (this.projectCtx.pythonExecutable) {
+      pySettings.pythonPath = this.projectCtx.pythonExecutable;
+    }
+    if (this.projectCtx.pythonVenvDir) {
+      pySettings.venvPath = path.dirname(this.projectCtx.pythonVenvDir);
+      pySettings.venv = path.basename(this.projectCtx.pythonVenvDir);
+    }
+    return { python: pySettings };
   }
 
   public async waitReady(): Promise<void> {
@@ -207,7 +563,11 @@ class LspProcess {
     this.writeFrame({ method, params });
   }
 
-  public request(method: string, params: unknown, timeoutMs = 6000): Promise<unknown> {
+  public respond(id: number | string, result: unknown) {
+    this.writeFrame({ id, result });
+  }
+
+  public request(method: string, params: unknown, timeoutMs = 8000): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -217,6 +577,40 @@ class LspProcess {
       this.pending.set(id, { resolve, reject, timer });
       this.writeFrame({ id, method, params });
     });
+  }
+
+  private handleServerRequest(id: number | string, method: string, params: unknown) {
+    if (method === 'workspace/configuration') {
+      const items = (params as { items?: Array<{ section?: string }> } | null)?.items || [];
+      const pyCfg = this.buildPythonSettings();
+      const result = items.map((item) => {
+        const sec = item?.section || '';
+        if (this.languageId === 'python') {
+          if (sec === 'python') return pyCfg.python;
+          if (sec === 'python.analysis') return (pyCfg.python as Record<string, unknown>).analysis;
+          if (sec === '' || sec === 'pyright') return pyCfg;
+        }
+        return {};
+      });
+      this.respond(id, result);
+      return;
+    }
+
+    if (
+      method === 'client/registerCapability' ||
+      method === 'client/unregisterCapability' ||
+      method === 'window/workDoneProgress/create'
+    ) {
+      this.respond(id, null);
+      return;
+    }
+
+    if (method === 'workspace/applyEdit') {
+      this.respond(id, { applied: false });
+      return;
+    }
+
+    this.respond(id, null);
   }
 
   private handleStdout(chunk: Buffer) {
@@ -243,14 +637,17 @@ class LspProcess {
 
       try {
         const msg = JSON.parse(jsonBuf.toString('utf8')) as {
-          id?: number;
+          id?: number | string;
           method?: string;
           params?: unknown;
           result?: unknown;
           error?: { message?: string };
         };
 
-        if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
+        // Server-to-client request (has both id and method)
+        if (msg.id !== undefined && msg.method) {
+          this.handleServerRequest(msg.id, msg.method, msg.params);
+        } else if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
           const pending = this.pending.get(msg.id)!;
           this.pending.delete(msg.id);
           clearTimeout(pending.timer);
@@ -263,7 +660,7 @@ class LspProcess {
           this.onNotification(msg.method, msg.params);
         }
       } catch {
-        // Ignore malformed JSON frame
+        // Ignore malformed frame
       }
     }
   }
@@ -280,16 +677,22 @@ class LspProcess {
 
 export class LspManager {
   private readonly workspaceRoot: string;
+  private readonly projectCtx: WorkspaceProjectContext;
   private config: EddyConfig;
   private detectedServers: DetectedLspServer[];
   private processes = new Map<string, LspProcess>();
-  private openedDocs = new Set<string>();
+  private openedDocs = new Map<string, { languageId: string; path: string; text: string; version: number }>();
+  private rawDiagnosticsByPath = new Map<string, Array<Record<string, unknown>>>();
+  private completionCache = new Map<string, Record<string, unknown>>();
+  private codeActionCache = new Map<string, Record<string, unknown>>();
+  private cacheSeq = 0;
   private broadcast: ((msg: WsServerMessage) => void) | null = null;
 
   constructor(workspaceRoot: string, config: EddyConfig) {
     this.workspaceRoot = path.resolve(workspaceRoot);
+    this.projectCtx = discoverProjectContext(this.workspaceRoot);
     this.config = config;
-    this.detectedServers = detectInstalledLanguageServers();
+    this.detectedServers = detectInstalledLanguageServers(config.lsp?.servers || []);
   }
 
   public attachBroadcast(broadcast: (msg: WsServerMessage) => void) {
@@ -297,18 +700,42 @@ export class LspManager {
   }
 
   public updateConfig(config: EddyConfig) {
+    const prevConfig = this.config;
     this.config = config;
-    // Stop any running LSP whose config was disabled
+    this.detectedServers = detectInstalledLanguageServers(config.lsp?.servers || []);
+
+    // Stop/restart any running server whose mode became 'off' or whose selected serverId changed
     for (const [langId, proc] of Array.from(this.processes.entries())) {
-      const cfg = this.config.autocomplete.languages?.[langId]?.lsp;
-      if (!cfg?.enabled) {
-        proc.dispose();
-        this.processes.delete(langId);
+      const nextSpec = this.resolveActiveServer(langId);
+      const prevLsp = prevConfig.autocomplete.languages?.[langId]?.lsp;
+      const nextLsp = config.autocomplete.languages?.[langId]?.lsp;
+      const serverChanged =
+        !nextSpec ||
+        nextSpec.server.id !== proc.server.id ||
+        nextSpec.command !== proc.server.resolvedPath ||
+        prevLsp?.serverId !== nextLsp?.serverId;
+
+      if (serverChanged) {
+        this.stopLanguageServer(langId);
       }
     }
   }
 
+  public stopLanguageServer(languageId: string) {
+    const proc = this.processes.get(languageId);
+    if (proc) {
+      proc.dispose();
+      this.processes.delete(languageId);
+    }
+    for (const [key, doc] of Array.from(this.openedDocs.entries())) {
+      if (doc.languageId === languageId) this.openedDocs.delete(key);
+    }
+    this.broadcast?.({ type: 'lsp:status', languageId, status: 'stopped' });
+  }
+
   public getDetectedServers(): DetectedLspServer[] {
+    // Re-probe so newly added/installed paths reflect immediately
+    this.detectedServers = detectInstalledLanguageServers(this.config.lsp?.servers || []);
     return this.detectedServers;
   }
 
@@ -328,19 +755,55 @@ export class LspManager {
     }
   }
 
-  private getLspConfig(languageId: string): { command: string; args: string[] } | null {
+  private getEffectiveMode(languageId: string): LspActivationMode {
     const userLsp = this.config.autocomplete.languages?.[languageId]?.lsp;
-    if (!userLsp?.enabled) return null;
+    if (userLsp?.mode) return userLsp.mode;
+    if (typeof userLsp?.enabled === 'boolean') return userLsp.enabled ? 'on' : 'off';
+    return this.config.autocomplete.defaultLspMode || 'auto';
+  }
 
-    if (userLsp.command?.trim()) {
-      const resolved = resolveCommandInPath(userLsp.command.trim());
-      if (!resolved) return null;
-      return { command: resolved, args: userLsp.args || [] };
+  private resolveActiveServer(languageId: string): { server: DetectedLspServer; command: string; args: string[] } | null {
+    const mode = this.getEffectiveMode(languageId);
+    if (mode === 'off') return null;
+
+    const userLsp = this.config.autocomplete.languages?.[languageId]?.lsp;
+    const serversForLang = this.detectedServers.filter((s) => s.languageId === languageId);
+
+    // 1. Explicit serverId selected in the Autocomplete combobox
+    if (userLsp?.serverId) {
+      const chosen = serversForLang.find((s) => s.id === userLsp.serverId);
+      if (chosen && chosen.detected && chosen.resolvedPath) {
+        return { server: chosen, command: chosen.resolvedPath, args: chosen.args };
+      }
     }
 
-    const detected = this.detectedServers.find((s) => s.languageId === languageId && s.detected && s.resolvedPath);
-    if (!detected?.resolvedPath) return null;
-    return { command: detected.resolvedPath, args: detected.args };
+    // 2. Legacy explicit command override
+    if (userLsp?.command?.trim()) {
+      const resolved = resolveCommandInPath(userLsp.command.trim());
+      if (resolved) {
+        return {
+          server: {
+            id: `custom-${languageId}`,
+            languageId,
+            name: path.basename(resolved),
+            command: userLsp.command.trim(),
+            args: userLsp.args || [],
+            detected: true,
+            resolvedPath: resolved,
+          },
+          command: resolved,
+          args: userLsp.args || [],
+        };
+      }
+    }
+
+    // 3. Auto-pick first installed server for this language (zero-config!)
+    const firstDetected = serversForLang.find((s) => s.detected && s.resolvedPath);
+    if (firstDetected && firstDetected.resolvedPath) {
+      return { server: firstDetected, command: firstDetected.resolvedPath, args: firstDetected.args };
+    }
+
+    return null;
   }
 
   private async ensureProcess(languageId: string): Promise<LspProcess | null> {
@@ -350,27 +813,49 @@ export class LspManager {
       return existing;
     }
 
-    const spec = this.getLspConfig(languageId);
+    const spec = this.resolveActiveServer(languageId);
     if (!spec) return null;
 
-    this.broadcast?.({ type: 'lsp:status', languageId, status: 'starting' });
+    this.broadcast?.({
+      type: 'lsp:status',
+      languageId,
+      serverId: spec.server.id,
+      serverName: spec.server.name,
+      status: 'starting',
+      message: `Starting ${spec.server.name}...`,
+    });
 
     const proc = new LspProcess(
       languageId,
+      spec.server,
       spec.command,
       spec.args,
-      this.workspaceRoot,
-      (method, params) => this.handleNotification(method, params),
+      this.projectCtx,
+      (method, params) => this.handleNotification(languageId, spec.server, method, params),
       () => {
         this.processes.delete(languageId);
-        this.broadcast?.({ type: 'lsp:status', languageId, status: 'stopped' });
+        this.broadcast?.({
+          type: 'lsp:status',
+          languageId,
+          serverId: spec.server.id,
+          serverName: spec.server.name,
+          status: 'stopped',
+        });
       },
     );
 
     this.processes.set(languageId, proc);
     try {
       await proc.waitReady();
-      this.broadcast?.({ type: 'lsp:status', languageId, status: 'ready' });
+      this.broadcast?.({
+        type: 'lsp:status',
+        languageId,
+        serverId: spec.server.id,
+        serverName: spec.server.name,
+        status: 'ready',
+        triggerCharacters: proc.triggerCharacters,
+        signatureTriggerCharacters: proc.signatureTriggerCharacters,
+      });
       return proc;
     } catch (err) {
       this.processes.delete(languageId);
@@ -378,6 +863,8 @@ export class LspManager {
       this.broadcast?.({
         type: 'lsp:status',
         languageId,
+        serverId: spec.server.id,
+        serverName: spec.server.name,
         status: 'error',
         message: (err as Error).message,
       });
@@ -385,20 +872,51 @@ export class LspManager {
     }
   }
 
-  private handleNotification(method: string, params: unknown) {
+  private handleNotification(
+    languageId: string,
+    server: DetectedLspServer,
+    method: string,
+    params: unknown,
+  ) {
+    if (method === '$/progress' && params && typeof params === 'object') {
+      const val = (params as { value?: { kind?: string; title?: string; message?: string } }).value;
+      if (!val) return;
+      if (val.kind === 'begin' || val.kind === 'report') {
+        const msg = [val.title, val.message].filter(Boolean).join(': ');
+        this.broadcast?.({
+          type: 'lsp:status',
+          languageId,
+          serverId: server.id,
+          serverName: server.name,
+          status: 'indexing',
+          message: msg || 'Indexing...',
+        });
+      } else if (val.kind === 'end') {
+        const proc = this.processes.get(languageId);
+        this.broadcast?.({
+          type: 'lsp:status',
+          languageId,
+          serverId: server.id,
+          serverName: server.name,
+          status: 'ready',
+          triggerCharacters: proc?.triggerCharacters,
+          signatureTriggerCharacters: proc?.signatureTriggerCharacters,
+        });
+      }
+      return;
+    }
+
     if (method !== 'textDocument/publishDiagnostics' || !params || typeof params !== 'object') return;
     const p = params as {
       uri?: string;
-      diagnostics?: Array<{
-        range?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
-        severity?: number;
-        message?: string;
-        source?: string;
-      }>;
+      diagnostics?: Array<Record<string, unknown>>;
     };
     if (!p.uri) return;
     const relPath = this.fromFileUri(p.uri);
     if (!relPath) return;
+
+    const rawDiags = (p.diagnostics || []).slice(0, 100);
+    this.rawDiagnosticsByPath.set(relPath, rawDiags);
 
     const sevMap: Record<number, LspDiagnostic['severity']> = {
       1: 'error',
@@ -407,17 +925,118 @@ export class LspManager {
       4: 'hint',
     };
 
-    const diagnostics: LspDiagnostic[] = (p.diagnostics || []).slice(0, 80).map((d) => ({
-      line: (d.range?.start?.line ?? 0) + 1,
-      col: (d.range?.start?.character ?? 0) + 1,
-      endLine: (d.range?.end?.line ?? d.range?.start?.line ?? 0) + 1,
-      endCol: (d.range?.end?.character ?? (d.range?.start?.character ?? 0) + 1) + 1,
-      severity: sevMap[d.severity ?? 2] || 'warning',
-      message: d.message || '',
-      source: d.source,
-    }));
+    const diagnostics: LspDiagnostic[] = rawDiags.map((raw) => {
+      const d = raw as {
+        range?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
+        severity?: number;
+        message?: string;
+        source?: string;
+        code?: string | number;
+      };
+      return {
+        line: (d.range?.start?.line ?? 0) + 1,
+        col: (d.range?.start?.character ?? 0) + 1,
+        endLine: (d.range?.end?.line ?? d.range?.start?.line ?? 0) + 1,
+        endCol: (d.range?.end?.character ?? (d.range?.start?.character ?? 0) + 1) + 1,
+        severity: sevMap[d.severity ?? 2] || 'warning',
+        message: d.message || '',
+        source: d.source,
+        code: d.code,
+      };
+    });
 
     this.broadcast?.({ type: 'lsp:diagnostics', path: relPath, diagnostics });
+  }
+
+  private normalizeCompletionItem(raw: Record<string, unknown>, canResolve: boolean): LspCompletionItem {
+    const id = `ci-${++this.cacheSeq}`;
+    if (this.completionCache.size > 400) {
+      const firstKey = this.completionCache.keys().next().value;
+      if (firstKey) this.completionCache.delete(firstKey);
+    }
+    this.completionCache.set(id, raw);
+
+    const labelDetails = raw.labelDetails as { detail?: string; description?: string } | undefined;
+    const doc = extractDocString(raw.documentation);
+    const textEdit = parseTextEdit(raw.textEdit);
+    const additionalTextEdits = Array.isArray(raw.additionalTextEdits)
+      ? raw.additionalTextEdits.map(parseTextEdit).filter((e): e is LspTextEdit => Boolean(e))
+      : undefined;
+
+    return {
+      id,
+      label: String(raw.label || ''),
+      labelDetail: typeof labelDetails?.detail === 'string' ? labelDetails.detail : undefined,
+      labelDescription: typeof labelDetails?.description === 'string' ? labelDetails.description : undefined,
+      detail: typeof raw.detail === 'string' ? raw.detail : undefined,
+      documentation: doc,
+      insertText: typeof raw.insertText === 'string' ? raw.insertText : undefined,
+      insertTextFormat: typeof raw.insertTextFormat === 'number' ? raw.insertTextFormat : undefined,
+      filterText: typeof raw.filterText === 'string' ? raw.filterText : undefined,
+      sortText: typeof raw.sortText === 'string' ? raw.sortText : undefined,
+      preselect: Boolean(raw.preselect),
+      kind: typeof raw.kind === 'number' ? raw.kind : undefined,
+      textEdit: textEdit || undefined,
+      additionalTextEdits: additionalTextEdits?.length ? additionalTextEdits : undefined,
+      canResolve,
+    };
+  }
+
+  private normalizeCodeAction(raw: Record<string, unknown>, canResolve: boolean): LspCodeAction | null {
+    const title = typeof raw.title === 'string' ? raw.title : '';
+    if (!title) return null;
+
+    const id = `ca-${++this.cacheSeq}`;
+    if (this.codeActionCache.size > 200) {
+      const firstKey = this.codeActionCache.keys().next().value;
+      if (firstKey) this.codeActionCache.delete(firstKey);
+    }
+    this.codeActionCache.set(id, raw);
+
+    const edits = this.parseWorkspaceEdit(raw.edit);
+    const hasEdits = edits && Object.keys(edits).length > 0;
+    const needsResolve = !hasEdits && canResolve;
+
+    return {
+      id,
+      title,
+      kind: typeof raw.kind === 'string' ? raw.kind : undefined,
+      isPreferred: Boolean(raw.isPreferred),
+      edits: hasEdits ? edits : undefined,
+      needsResolve,
+    };
+  }
+
+  private parseWorkspaceEdit(edit: unknown): Record<string, LspTextEdit[]> | undefined {
+    if (!edit || typeof edit !== 'object') return undefined;
+    const e = edit as {
+      changes?: Record<string, Array<Record<string, unknown>>>;
+      documentChanges?: Array<{ textDocument?: { uri?: string }; edits?: Array<Record<string, unknown>> }>;
+    };
+
+    const result: Record<string, LspTextEdit[]> = {};
+    const addUriEdits = (uri: string, rawEdits: Array<Record<string, unknown>>) => {
+      const rel = this.fromFileUri(uri);
+      if (!rel) return;
+      const parsed = rawEdits.map(parseTextEdit).filter((te): te is LspTextEdit => Boolean(te));
+      if (parsed.length === 0) return;
+      result[rel] = [...(result[rel] || []), ...parsed];
+    };
+
+    if (e.changes && typeof e.changes === 'object') {
+      for (const [uri, list] of Object.entries(e.changes)) {
+        if (Array.isArray(list)) addUriEdits(uri, list);
+      }
+    }
+    if (Array.isArray(e.documentChanges)) {
+      for (const dc of e.documentChanges) {
+        if (dc?.textDocument?.uri && Array.isArray(dc.edits)) {
+          addUriEdits(dc.textDocument.uri, dc.edits);
+        }
+      }
+    }
+
+    return Object.keys(result).length > 0 ? result : undefined;
   }
 
   public closeAll() {
@@ -441,13 +1060,24 @@ export class LspManager {
 
   private async dispatchMessage(msg: WsClientMessage, send: (payload: WsServerMessage) => void) {
     try {
+      if (msg.type === 'lsp:restart') {
+        this.stopLanguageServer(msg.languageId);
+        await this.ensureProcess(msg.languageId);
+        return;
+      }
+
       if (msg.type === 'lsp:open') {
         const proc = await this.ensureProcess(msg.languageId);
         if (!proc) return;
         const uri = this.toFileUri(msg.path);
         const key = `${msg.languageId}:${uri}`;
         if (!this.openedDocs.has(key)) {
-          this.openedDocs.add(key);
+          this.openedDocs.set(key, {
+            languageId: msg.languageId,
+            path: msg.path,
+            text: msg.text,
+            version: msg.version,
+          });
           proc.notify('textDocument/didOpen', {
             textDocument: {
               uri,
@@ -461,10 +1091,29 @@ export class LspManager {
         const proc = await this.ensureProcess(msg.languageId);
         if (!proc) return;
         const uri = this.toFileUri(msg.path);
-        proc.notify('textDocument/didChange', {
-          textDocument: { uri, version: msg.version },
-          contentChanges: [{ text: msg.text }],
-        });
+        const key = `${msg.languageId}:${uri}`;
+        if (!this.openedDocs.has(key)) {
+          this.openedDocs.set(key, {
+            languageId: msg.languageId,
+            path: msg.path,
+            text: msg.text,
+            version: msg.version,
+          });
+          proc.notify('textDocument/didOpen', {
+            textDocument: { uri, languageId: msg.languageId, version: msg.version, text: msg.text },
+          });
+        } else {
+          this.openedDocs.set(key, {
+            languageId: msg.languageId,
+            path: msg.path,
+            text: msg.text,
+            version: msg.version,
+          });
+          proc.notify('textDocument/didChange', {
+            textDocument: { uri, version: msg.version },
+            contentChanges: [{ text: msg.text }],
+          });
+        }
       } else if (msg.type === 'lsp:save') {
         const proc = this.processes.get(msg.languageId);
         if (!proc) return;
@@ -476,6 +1125,7 @@ export class LspManager {
         const proc = this.processes.get(msg.languageId);
         const uri = this.toFileUri(msg.path);
         this.openedDocs.delete(`${msg.languageId}:${uri}`);
+        this.rawDiagnosticsByPath.delete(msg.path);
         proc?.notify('textDocument/didClose', { textDocument: { uri } });
       } else if (msg.type === 'lsp:completion') {
         const proc = await this.ensureProcess(msg.languageId);
@@ -483,28 +1133,42 @@ export class LspManager {
           send({ type: 'lsp:completionResult', requestId: msg.requestId, items: [] });
           return;
         }
+        const context: Record<string, unknown> = {
+          triggerKind: msg.triggerKind ?? (msg.triggerCharacter ? 2 : 1),
+        };
+        if (msg.triggerCharacter) context.triggerCharacter = msg.triggerCharacter;
+
         const raw = (await proc.request('textDocument/completion', {
           textDocument: { uri: this.toFileUri(msg.path) },
           position: { line: msg.line, character: msg.character },
+          context,
         })) as
-          | { items?: Array<Record<string, unknown>> }
+          | { items?: Array<Record<string, unknown>>; isIncomplete?: boolean }
           | Array<Record<string, unknown>>
           | null;
 
         const rawItems = Array.isArray(raw) ? raw : raw?.items || [];
-        const items: LspCompletionItem[] = rawItems.slice(0, 60).map((it) => ({
-          label: String(it.label || ''),
-          detail: typeof it.detail === 'string' ? it.detail : undefined,
-          documentation:
-            typeof it.documentation === 'string'
-              ? it.documentation
-              : typeof (it.documentation as { value?: string } | undefined)?.value === 'string'
-                ? (it.documentation as { value: string }).value
-                : undefined,
-          insertText: typeof it.insertText === 'string' ? it.insertText : undefined,
-          kind: typeof it.kind === 'number' ? it.kind : undefined,
-        }));
-        send({ type: 'lsp:completionResult', requestId: msg.requestId, items });
+        const isIncomplete = !Array.isArray(raw) ? Boolean(raw?.isIncomplete) : false;
+        const items = rawItems
+          .slice(0, 120)
+          .map((it) => this.normalizeCompletionItem(it, proc.supportsCompletionResolve));
+        send({ type: 'lsp:completionResult', requestId: msg.requestId, items, isIncomplete });
+      } else if (msg.type === 'lsp:completionResolve') {
+        const proc = this.processes.get(msg.languageId);
+        const cachedRaw = this.completionCache.get(msg.itemId);
+        if (!proc || !cachedRaw || !proc.supportsCompletionResolve) {
+          send({ type: 'lsp:completionResolveResult', requestId: msg.requestId, item: null });
+          return;
+        }
+        const resolved = (await proc.request('completionItem/resolve', cachedRaw, 4000)) as Record<
+          string,
+          unknown
+        > | null;
+        send({
+          type: 'lsp:completionResolveResult',
+          requestId: msg.requestId,
+          item: resolved ? this.normalizeCompletionItem(resolved, false) : null,
+        });
       } else if (msg.type === 'lsp:hover') {
         const proc = await this.ensureProcess(msg.languageId);
         if (!proc) {
@@ -516,8 +1180,51 @@ export class LspManager {
           position: { line: msg.line, character: msg.character },
         })) as { contents?: unknown } | null;
 
-        const text = formatHoverContents(raw?.contents);
-        send({ type: 'lsp:hoverResult', requestId: msg.requestId, contents: text });
+        send({
+          type: 'lsp:hoverResult',
+          requestId: msg.requestId,
+          contents: formatHoverContents(raw?.contents),
+        });
+      } else if (msg.type === 'lsp:signatureHelp') {
+        const proc = await this.ensureProcess(msg.languageId);
+        if (!proc) {
+          send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help: null });
+          return;
+        }
+        const raw = (await proc.request('textDocument/signatureHelp', {
+          textDocument: { uri: this.toFileUri(msg.path) },
+          position: { line: msg.line, character: msg.character },
+          context: msg.triggerCharacter
+            ? { triggerKind: 2, triggerCharacter: msg.triggerCharacter, isRetrigger: false }
+            : { triggerKind: 1, isRetrigger: false },
+        })) as {
+          signatures?: Array<{
+            label?: string;
+            documentation?: unknown;
+            parameters?: Array<{ label?: string | [number, number]; documentation?: unknown }>;
+          }>;
+          activeSignature?: number;
+          activeParameter?: number;
+        } | null;
+
+        if (!raw?.signatures?.length) {
+          send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help: null });
+          return;
+        }
+
+        const help: LspSignatureHelp = {
+          signatures: raw.signatures.map((s) => ({
+            label: s.label || '',
+            documentation: extractDocString(s.documentation),
+            parameters: s.parameters?.map((p) => ({
+              label: p.label ?? '',
+              documentation: extractDocString(p.documentation),
+            })),
+          })),
+          activeSignature: raw.activeSignature ?? 0,
+          activeParameter: raw.activeParameter ?? 0,
+        };
+        send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help });
       } else if (msg.type === 'lsp:definition') {
         const proc = await this.ensureProcess(msg.languageId);
         if (!proc) {
@@ -549,19 +1256,104 @@ export class LspManager {
           });
         }
         send({ type: 'lsp:definitionResult', requestId: msg.requestId, locations });
+      } else if (msg.type === 'lsp:codeAction') {
+        const proc = await this.ensureProcess(msg.languageId);
+        if (!proc) {
+          send({ type: 'lsp:codeActionResult', requestId: msg.requestId, actions: [] });
+          return;
+        }
+
+        // Include overlapping diagnostics at cursor line/range so servers return exact Import/Using fixes!
+        const allDiags = this.rawDiagnosticsByPath.get(msg.path) || [];
+        const relevantDiags = allDiags.filter((d) => {
+          const r = d.range as { start?: { line?: number }; end?: { line?: number } } | undefined;
+          const sLine = r?.start?.line ?? -1;
+          const eLine = r?.end?.line ?? sLine;
+          return sLine <= msg.endLine && eLine >= msg.startLine;
+        });
+
+        const raw = (await proc.request('textDocument/codeAction', {
+          textDocument: { uri: this.toFileUri(msg.path) },
+          range: {
+            start: { line: msg.startLine, character: msg.startChar },
+            end: { line: msg.endLine, character: msg.endChar },
+          },
+          context: {
+            diagnostics: relevantDiags,
+            only: ['quickfix', 'source.organizeImports'],
+          },
+        })) as Array<Record<string, unknown>> | null;
+
+        const actions = (Array.isArray(raw) ? raw : [])
+          .map((a) => this.normalizeCodeAction(a, proc.supportsCodeActionResolve))
+          .filter((a): a is LspCodeAction => Boolean(a));
+
+        send({ type: 'lsp:codeActionResult', requestId: msg.requestId, actions });
+      } else if (msg.type === 'lsp:codeActionResolve') {
+        const proc = this.processes.get(msg.languageId);
+        const cachedRaw = this.codeActionCache.get(msg.actionId);
+        if (!proc || !cachedRaw || !proc.supportsCodeActionResolve) {
+          send({ type: 'lsp:codeActionResolveResult', requestId: msg.requestId, action: null });
+          return;
+        }
+        const resolved = (await proc.request('codeAction/resolve', cachedRaw, 5000)) as Record<
+          string,
+          unknown
+        > | null;
+        send({
+          type: 'lsp:codeActionResolveResult',
+          requestId: msg.requestId,
+          action: resolved ? this.normalizeCodeAction(resolved, false) : null,
+        });
       }
     } catch {
       if ('requestId' in msg && msg.requestId) {
         if (msg.type === 'lsp:completion') {
           send({ type: 'lsp:completionResult', requestId: msg.requestId, items: [] });
+        } else if (msg.type === 'lsp:completionResolve') {
+          send({ type: 'lsp:completionResolveResult', requestId: msg.requestId, item: null });
         } else if (msg.type === 'lsp:hover') {
           send({ type: 'lsp:hoverResult', requestId: msg.requestId, contents: null });
+        } else if (msg.type === 'lsp:signatureHelp') {
+          send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help: null });
         } else if (msg.type === 'lsp:definition') {
           send({ type: 'lsp:definitionResult', requestId: msg.requestId, locations: [] });
+        } else if (msg.type === 'lsp:codeAction') {
+          send({ type: 'lsp:codeActionResult', requestId: msg.requestId, actions: [] });
+        } else if (msg.type === 'lsp:codeActionResolve') {
+          send({ type: 'lsp:codeActionResolveResult', requestId: msg.requestId, action: null });
         }
       }
     }
   }
+}
+
+function parseTextEdit(raw: unknown): LspTextEdit | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as {
+    newText?: unknown;
+    range?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
+    replace?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
+  };
+  const range = r.range || r.replace;
+  if (typeof r.newText !== 'string' || !range?.start || !range?.end) return null;
+  return {
+    startLine: range.start.line ?? 0,
+    startChar: range.start.character ?? 0,
+    endLine: range.end.line ?? 0,
+    endChar: range.end.character ?? 0,
+    newText: r.newText,
+  };
+}
+
+function extractDocString(doc: unknown): string | undefined {
+  if (!doc) return undefined;
+  if (typeof doc === 'string') return doc.trim() || undefined;
+  if (typeof doc === 'object' && 'value' in doc) {
+    const v = (doc as { value?: unknown }).value;
+    return typeof v === 'string' ? v.trim() || undefined : undefined;
+  }
+  return undefined;
 }
 
 function formatHoverContents(contents: unknown): string | null {

@@ -158,6 +158,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-12`** (`feat(lsp-ui): integrate LSP hover, Go to Definition, diagnostics, semantic autocomplete, and Settings UI`) — CodeMirror 6 LSP client, hover docs, `F12`/`Ctrl+Click` Go to Definition, wavy diagnostic underlines, Layer 2 semantic autocomplete, per-language LSP Settings UI.
 - [x] **`snapshot-13`** (`docs: add GitHub README, Phase 2 E2E verification, and final context.md`) — GitHub-ready `README.md`, full Phase 2 E2E verification (including live LSP test), and updated `context.md`.
 - [x] **`snapshot-14`** (`fix(shortcuts): change terminal panel toggle shortcut to Ctrl+'`) — Updated terminal toggle shortcut to `Ctrl+'` (also matching physical `Backquote` for ABNT2/US layouts), allowed toggle even when focused inside `xterm.js`, and updated UI labels/docs.
+- [x] **`snapshot-15`** (`feat(lsp): bidirectional LSP engine, zero-config auto-discovery, multi-server registry, codeAction & signatureHelp`) — Rebuilt `src/server/lspManager.ts` with bidirectional server→client RPCs (`workspace/configuration`, `client/registerCapability`, `workDoneProgress`), `.sln`/`.csproj` (Roslyn `solution/open` + `project/open`) and Python `.venv` auto-discovery, multi-server registry (Microsoft Roslyn LSP + `csharp-ls` for C#, Microsoft Pyright + `pylsp` for Python, TS/JS, HTML, CSS, JSON, SQL, Java, XML, PowerShell), `completionItem/resolve`, `codeAction`/`codeAction/resolve`, `signatureHelp`, and `$/progress` status streaming.
 
 ---
 

@@ -193,6 +193,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           sendJson(res, 200, {
             config: currentConfig,
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
+            lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
           });
           return;
         }
