@@ -6,6 +6,7 @@ import { FileTree } from './components/FileTree.js';
 import { QuickOpenModal } from './components/QuickOpenModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
+import { TerminalPanel } from './components/TerminalPanel.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { store, type OpenTab } from './state.js';
@@ -170,6 +171,16 @@ async function bootstrapApp() {
   const statusLangEl = document.getElementById('status-lang')!;
   const btnReadOnly = document.getElementById('btn-readonly')!;
   const btnZen = document.getElementById('btn-zen')!;
+  const btnTerminal = document.getElementById('btn-terminal')!;
+
+  const terminalPanel = new TerminalPanel(
+    document.getElementById('terminal-panel')!,
+    document.getElementById('terminal-resizer')!,
+    {
+      onToggleVisibility: (visible) => store.set({ terminalVisible: visible }),
+      onNotify: notify,
+    },
+  );
 
   const saveFile = async (relPath: string) => {
     const tab = store.get().tabs.find((t) => t.path === relPath);
@@ -359,6 +370,8 @@ async function bootstrapApp() {
   let lastActivePath: string | null = null;
   let lastConfig: EddyConfig | null = null;
   let lastReadOnly = false;
+  let lastTerminalVisible = false;
+  let lastShellsRef = store.get().shells;
 
   const renderState = () => {
     const state = store.get();
@@ -376,6 +389,17 @@ async function bootstrapApp() {
     shellEl.classList.toggle('zen', state.zenMode);
     btnReadOnly.classList.toggle('active', state.readOnly);
     btnZen.classList.toggle('active', state.zenMode);
+    btnTerminal.classList.toggle('active', state.terminalVisible);
+
+    if (state.shells !== lastShellsRef) {
+      lastShellsRef = state.shells;
+      terminalPanel.setShells(state.shells, config?.terminal.defaultShell);
+    }
+
+    if (state.terminalVisible !== lastTerminalVisible) {
+      lastTerminalVisible = state.terminalVisible;
+      terminalPanel.setVisible(state.terminalVisible);
+    }
 
     tabBar.render(state.tabs, state.activeTabPath);
     fileTree.setSelected(state.activeTabPath);
@@ -410,10 +434,12 @@ async function bootstrapApp() {
         lastConfig = config;
         lastReadOnly = state.readOnly;
         editorPane.showTab(active, config, state.readOnly);
+        terminalPanel.applyConfig(config);
       } else if (config !== lastConfig || state.readOnly !== lastReadOnly) {
         lastConfig = config;
         lastReadOnly = state.readOnly;
         editorPane.applyConfig(config, state.readOnly);
+        terminalPanel.applyConfig(config);
       }
     }
   };
@@ -448,6 +474,9 @@ async function bootstrapApp() {
   btnZen.addEventListener('click', () => {
     store.set({ zenMode: !store.get().zenMode });
   });
+  btnTerminal.addEventListener('click', () => {
+    store.set({ terminalVisible: !store.get().terminalVisible });
+  });
   document.getElementById('btn-new-file')!.addEventListener('click', () => void fileTree.promptCreate('file'));
   document.getElementById('btn-new-dir')!.addEventListener('click', () => void fileTree.promptCreate('dir'));
   document.getElementById('btn-refresh-tree')!.addEventListener('click', () => void fileTree.refresh(''));
@@ -465,6 +494,9 @@ async function bootstrapApp() {
     } else if (mod && e.key === ',') {
       e.preventDefault();
       void settingsModal.open();
+    } else if (mod && e.key === '`') {
+      e.preventDefault();
+      store.set({ terminalVisible: !store.get().terminalVisible });
     } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       store.set({ sidebarVisible: !store.get().sidebarVisible });
@@ -488,6 +520,14 @@ async function bootstrapApp() {
   });
 
   api.onWsMessage((msg) => {
+    if (msg.type.startsWith('terminal:')) {
+      terminalPanel.handleWsMessage(msg);
+      if (msg.type === 'terminal:list') {
+        store.set({ terminals: msg.sessions });
+      }
+      return;
+    }
+
     if (msg.type === 'fs:change') {
       if (msg.event === 'add' || msg.event === 'addDir' || msg.event === 'unlink' || msg.event === 'unlinkDir') {
         void fileTree.refresh('');
