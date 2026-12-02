@@ -26,9 +26,11 @@
   - Tabs inside the web page with **Preview Tabs** (italic on single-click, pinned on double-click or edit), dirty dot, drag-to-reorder, middle-click close, and context menu.
 - **Syntax Highlighting (12+ Languages):**
   - **C#**, **Python**, **JavaScript**, **TypeScript**, **Java**, **CSS/SCSS**, **HTML**, **XML & derivatives** (`.xml`, `.xaml`, `.axaml`, `.csproj`, `.vbproj`, `.fsproj`, `.props`, `.targets`, `.svg`, `.config`, `.plist`, `.resx`), **Kivy** (`.kv` custom StreamLanguage parser), **SQL**, **JSON**, **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
-- **Layered Autocomplete + Lazy LSP Bridge:**
-  - **Layer 1 (lightweight built-in):** user JSON snippets (`${1:placeholder}`), built-in snippets, language keywords, buffer + open-tab words.
-  - **Layer 2 (opt-in LSP):** zero-startup-cost JSON-RPC 2.0 bridge (`src/server/lspManager.ts`) + frontend client (`src/client/editor/lspClient.ts`) supporting auto-detected installed servers (`pyright-langserver`, `pylsp`, `typescript-language-server`, `csharp-ls`, `omnisharp`, `jdtls`, etc.), providing **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Semantic Completion**, and **Diagnostics** underlines.
+- **VS Code-Style Autocomplete & Zero-Config Multi-LSP Engine:**
+  - **Layer 1 (Keywords & Snippets only — no `"word"` noise):** user JSON snippets (`${1:placeholder}`), built-in snippets, language keywords, and Kivy `.kv` contextual widget IDs.
+  - **Layer 2 (Zero-Config Auto LSP):** bidirectional JSON-RPC 2.0 bridge (`src/server/lspManager.ts`) + frontend client (`src/client/editor/lspClient.ts`). Automatically discovers `.sln`/`.csproj` (sending Roslyn `solution/open` / `project/open`), `.venv`/`venv` Python environments, and unwraps `.dotnet/tools/*.cmd` shims on Windows.
+  - **Multi-Server Registry & Combobox:** 6th Settings tab (**LSP Servers**) provides an editable table with `+ Add Row` (Language, Name, Executable/Path, Args, Status). Ships pre-configured with 2 servers for C# (**Microsoft Roslyn LSP** + **`csharp-ls`**), 2 for Python (**Microsoft Pyright** + **`pylsp`**), plus TS/JS, Microsoft HTML/CSS/JSON (`vscode-langservers-extracted`), SQL, Java, XML, and PowerShell — switchable via per-language combobox in **Autocomplete**.
+  - **IntelliSense UX:** colored `CompletionItemKind` badges & real kind/type labels (`Method`, `Property`, `Variable`, `Class`, `Interface`, etc.), `completionItem/resolve` docs, immediate `didChange` flush before requests, dynamic `triggerCharacters`, **Signature Help**, **`Ctrl+.` Quick Fix / Interactive Auto-Import menu** (plus configurable `autoImportOnAccept`), **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Diagnostics**, and live **Status Bar** indexing progress (`$/progress`).
 - **Quick Navigation Palettes (`QuickOpenModal.ts`):**
   - Quick Open (`Ctrl+P` + `:line` shortcut), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O` via `src/client/editor/outline.ts`), Go to Line (`Ctrl+G`), Workspace Search (`Ctrl+Shift+F`).
 - **Multi-Instance Integrated Terminal:**
@@ -112,8 +114,8 @@ C:\Projetos\WebCodeEditor
 ### WebSocket Messages (`/ws?token=...`)
 - **Terminal (Client → Server):** `terminal:create`, `terminal:attach`, `terminal:input`, `terminal:resize`, `terminal:rename`, `terminal:kill`
 - **Terminal (Server → Client):** `terminal:created`, `terminal:buffer`, `terminal:output`, `terminal:exit`, `terminal:list`, `terminal:error`
-- **LSP (Client → Server):** `lsp:open`, `lsp:change`, `lsp:save`, `lsp:close`, `lsp:completion`, `lsp:hover`, `lsp:definition`
-- **LSP (Server → Client):** `lsp:completionResult`, `lsp:hoverResult`, `lsp:definitionResult`, `lsp:diagnostics`, `lsp:status`
+- **LSP (Client → Server):** `lsp:open`, `lsp:change`, `lsp:save`, `lsp:close`, `lsp:restart`, `lsp:completion`, `lsp:completionResolve`, `lsp:hover`, `lsp:definition`, `lsp:signatureHelp`, `lsp:codeAction`, `lsp:codeActionResolve`
+- **LSP (Server → Client):** `lsp:completionResult`, `lsp:completionResolveResult`, `lsp:hoverResult`, `lsp:definitionResult`, `lsp:signatureHelpResult`, `lsp:codeActionResult`, `lsp:codeActionResolveResult`, `lsp:diagnostics`, `lsp:status`
 - **Filesystem (Server → Client):** `fs:change`
 
 ---
@@ -128,7 +130,9 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+Shift+F` | Search text / regex across workspace |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+\` | Toggle Split Editor View (side-by-side) |
-| `F12` / `Ctrl+Click` | Go to Definition (when LSP enabled for language) |
+| `F12` / `Ctrl+Click` | Go to Definition (LSP) |
+| `Ctrl+.` | Quick Fix / Interactive Auto-Import tooltip (LSP) |
+| `Ctrl+Shift+Space` | Signature Help (parameter hints) |
 | `Ctrl+Space` | Trigger autocomplete manually |
 | `Ctrl+S` | Save current file |
 | `Ctrl+F` | Find / Replace in current file |
@@ -160,6 +164,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-14`** (`fix(shortcuts): change terminal panel toggle shortcut to Ctrl+'`) — Updated terminal toggle shortcut to `Ctrl+'` (also matching physical `Backquote` for ABNT2/US layouts), allowed toggle even when focused inside `xterm.js`, and updated UI labels/docs.
 - [x] **`snapshot-15`** (`feat(lsp): bidirectional LSP engine, zero-config auto-discovery, multi-server registry, codeAction & signatureHelp`) — Rebuilt `src/server/lspManager.ts` with bidirectional server→client RPCs (`workspace/configuration`, `client/registerCapability`, `workDoneProgress`), `.sln`/`.csproj` (Roslyn `solution/open` + `project/open`) and Python `.venv` auto-discovery, multi-server registry (Microsoft Roslyn LSP + `csharp-ls` for C#, Microsoft Pyright + `pylsp` for Python, TS/JS, HTML, CSS, JSON, SQL, Java, XML, PowerShell), `completionItem/resolve`, `codeAction`/`codeAction/resolve`, `signatureHelp`, and `$/progress` status streaming.
 - [x] **`snapshot-16`** (`feat(intellisense): VS Code-style autocomplete popup, Ctrl+. Quick Import, Signature Help, and LSP Servers Settings tab`) — Overhauled `lspClient.ts` (immediate `didChange` flush, dynamic triggers, `Ctrl+.` Quick Fix/Auto-Import menu, Signature Help), redesigned `autocomplete.ts` (zero `"word"`/`"LSP"` clutter, colored `CompletionItemKind` badges, `completionItem/resolve` docs, optional `autoImportOnAccept`), added 6th Settings tab (**LSP Servers** table with `+ Add Row`), per-language LSP server combobox in **Autocomplete**, and live status bar LSP indicator.
+- [x] **`snapshot-17`** (`fix(lsp): Roslyn .cmd shim unwrapping, workspace/configuration null compliance, and full 5-LSP E2E verification`) — Unwrapped Windows `.dotnet/tools/*.cmd` shims to native `.exe`, fixed `workspace/configuration` `null` responses & `completionItemKind.valueSet`, verified 5 real LSPs end-to-end (Microsoft Roslyn LSP, `csharp-ls`, Microsoft Pyright, `pylsp`, Microsoft CSS LS) + `Ctrl+.` Quick Import, updated `README.md` & `context.md`.
 
 ---
 

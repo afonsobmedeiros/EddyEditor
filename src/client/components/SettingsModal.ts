@@ -503,11 +503,13 @@ export class SettingsModal {
         const modeSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-mode[data-lang="${CSS.escape(lang)}"]`);
         const serverSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-server[data-lang="${CSS.escape(lang)}"]`);
         const prevLang = d.autocomplete.languages[lang] || {};
+        const prevLsp = { ...(prevLang.lsp || {}) };
+        delete prevLsp.enabled;
         d.autocomplete.languages[lang] = {
           ...prevLang,
           enabled: cb.checked,
           lsp: {
-            ...(prevLang.lsp || {}),
+            ...prevLsp,
             mode: (modeSel?.value || 'auto') as LspActivationMode,
             serverId: serverSel?.value || undefined,
           },

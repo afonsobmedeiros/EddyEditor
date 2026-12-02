@@ -148,6 +148,22 @@ export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
   },
 ];
 
+function unwrapWindowsCmdShim(resolvedPath: string): string {
+  if (process.platform !== 'win32' || !/\.cmd$/i.test(resolvedPath)) return resolvedPath;
+  try {
+    const content = fs.readFileSync(resolvedPath, 'utf8');
+    // Unwrap .NET tool shims like: "%~dp0.store\...\roslyn-language-server.exe" %*
+    const m = content.match(/"%~dp0([^"]+\.exe)"\s+%\*/i);
+    if (m) {
+      const targetExe = path.resolve(path.dirname(resolvedPath), m[1]);
+      if (fs.existsSync(targetExe)) return targetExe;
+    }
+  } catch {
+    // fallback to original .cmd
+  }
+  return resolvedPath;
+}
+
 function resolveCommandInPath(cmd: string): string | null {
   if (!cmd) return null;
   const trimmed = cmd.trim();
@@ -155,7 +171,9 @@ function resolveCommandInPath(cmd: string): string | null {
 
   if (path.isAbsolute(trimmed)) {
     try {
-      return fs.existsSync(trimmed) && fs.statSync(trimmed).isFile() ? trimmed : null;
+      return fs.existsSync(trimmed) && fs.statSync(trimmed).isFile()
+        ? unwrapWindowsCmdShim(trimmed)
+        : null;
     } catch {
       return null;
     }
@@ -183,7 +201,7 @@ function resolveCommandInPath(cmd: string): string | null {
       const full = path.join(dir, trimmed + ext);
       try {
         if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-          return full;
+          return unwrapWindowsCmdShim(full);
         }
       } catch {
         // skip
@@ -423,6 +441,9 @@ class LspProcess {
             completion: {
               dynamicRegistration: false,
               contextSupport: true,
+              completionItemKind: {
+                valueSet: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
+              },
               completionItem: {
                 snippetSupport: true,
                 commitCharactersSupport: true,
@@ -480,7 +501,7 @@ class LspProcess {
           },
         },
       },
-      15000,
+      30000,
     ).then((initRes) => {
       const caps = (initRes as { capabilities?: Record<string, unknown> } | null)?.capabilities;
       if (caps) {
@@ -590,7 +611,7 @@ class LspProcess {
           if (sec === 'python.analysis') return (pyCfg.python as Record<string, unknown>).analysis;
           if (sec === '' || sec === 'pyright') return pyCfg;
         }
-        return {};
+        return null;
       });
       this.respond(id, result);
       return;
@@ -781,8 +802,11 @@ export class LspManager {
     if (userLsp?.command?.trim()) {
       const resolved = resolveCommandInPath(userLsp.command.trim());
       if (resolved) {
+        const knownMatch = serversForLang.find(
+          (s) => s.command === userLsp.command?.trim() || s.resolvedPath === resolved,
+        );
         return {
-          server: {
+          server: knownMatch || {
             id: `custom-${languageId}`,
             languageId,
             name: path.basename(resolved),
@@ -792,7 +816,7 @@ export class LspManager {
             resolvedPath: resolved,
           },
           command: resolved,
-          args: userLsp.args || [],
+          args: knownMatch ? knownMatch.args : userLsp.args || [],
         };
       }
     }

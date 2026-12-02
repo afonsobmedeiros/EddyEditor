@@ -372,7 +372,7 @@ function lspItemToCompletion(
   };
 
   return {
-    label: item.label,
+    label: item.filterText || item.label,
     displayLabel: item.labelDetail ? `${item.label}${item.labelDetail}` : item.label,
     detail: detailText,
     type: kindMeta.cmType,
@@ -431,9 +431,10 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
     const activeTab = store.getActiveTab();
     const triggerChars = useLsp ? lspClient.getTriggerCharacters(languageId) : [];
 
-    // Detect if cursor is right after an LSP trigger character (e.g. '.', ':', '<', '"', '/')
+    // Detect if cursor is right after a non-whitespace LSP trigger character (e.g. '.', ':', '<', '"', '/')
     const charBefore = context.pos > 0 ? context.state.doc.sliceString(context.pos - 1, context.pos) : '';
-    const isTriggerChar = useLsp && charBefore.length === 1 && triggerChars.includes(charBefore);
+    const isTriggerChar =
+      useLsp && charBefore.length === 1 && /\S/.test(charBefore) && triggerChars.includes(charBefore);
 
     const word = context.matchBefore(/[\w$#:.-]+/);
     const ident = context.matchBefore(/[\w$]+/);

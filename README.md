@@ -18,9 +18,12 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
   - **Quick Navigation**: Quick Open (`Ctrl+P`), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O`), Go to Line (`Ctrl+G`), and Workspace Search (`Ctrl+Shift+F`).
 - **12+ Languages Out of the Box**:
   - **C#**, **Python**, **JavaScript**, **TypeScript**, **Java**, **CSS/SCSS**, **HTML**, **XML & derivatives** (`.xml`, `.csproj`, `.xaml`, `.svg`), **Kivy** (`.kv` custom parser), **SQL**, **JSON**, **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
-- **Layered Configurable Autocomplete + Lazy LSP**:
-  - **Layer 1 (always fast)**: Custom user JSON snippets, built-in snippets, language keywords, and words harvested from the current file & open tabs.
-  - **Layer 2 (opt-in LSP)**: Zero-startup-cost JSON-RPC 2.0 bridge with auto-detection (`pyright`, `pylsp`, `typescript-language-server`, `csharp-ls`, `omnisharp`, `jdtls`, etc.) enabling **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Semantic Completion**, and **Diagnostics**.
+- **VS Code-Style IntelliSense & Multi-LSP Engine**:
+  - **Zero-Config Auto-Activation (`mode: "auto"`)**: Automatically detects installed LSP servers, `.sln`/`.csproj` (C#), and `.venv`/`venv` (Python) with zero manual project setup.
+  - **Rich Symbol Popup**: Displays real symbol categories (`Class`, `Interface`, `Method`, `Function`, `Property`, `Field`, `Variable`, `Enum`, `Module`, `Keyword`, `Snippet`) with colored badges, type signatures, and lazy documentation (`completionItem/resolve`) — no noisy `"word"` or generic `"LSP"` labels.
+  - **Interactive Quick Import (`Ctrl+.`) + Configurable Auto-Import**: Press `Ctrl+.` to choose imports/usings (e.g. `using System.Text;`) from a floating tooltip, or enable automatic auto-import on completion accept in Settings.
+  - **Signature Help** (`(` / `,` / `Ctrl+Shift+Space`), **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Diagnostics**, and a live **Status Bar** indexing indicator.
+  - **Dedicated `LSP Servers` Tab & Per-Language Combobox**: Manage installed LSP paths in an editable table (`+ Add Row`) and switch freely between multiple servers per language (e.g. **Microsoft Roslyn LSP** vs **`csharp-ls`** for C#; **Microsoft Pyright** vs **`pylsp`** for Python).
 - **Multi-Instance Integrated Terminal**:
   - Docked resizable panel (`Ctrl+'`) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
   - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.
@@ -67,7 +70,9 @@ eddy . --no-open --port 4170
 | `Ctrl+Shift+F` | Search text / regex across workspace |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+\` | Toggle Split Editor View (side-by-side) |
-| `F12` / `Ctrl+Click` | Go to Definition (when LSP enabled) |
+| `F12` / `Ctrl+Click` | Go to Definition (LSP) |
+| `Ctrl+.` | Quick Fix / Interactive Auto-Import (LSP) |
+| `Ctrl+Shift+Space` | Signature Help (parameter hints) |
 | `Ctrl+Space` | Trigger Autocomplete |
 | `Ctrl+S` | Save current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
