@@ -183,6 +183,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-07`** (`feat(terminal-ui): integrate multi-instance xterm.js panel with shell selector`) — Resizable multi-instance `xterm.js` panel, auto-detected shell picker, rename/kill/clear/maximize, theme sync.
 - [x] **`snapshot-08`** (`chore: end-to-end verification and global eddy CLI link`) — Full E2E verification (HTTP, token security, path traversal, search, multi-instance PTY over WS), `npm link` global `eddy` CLI, final `context.md`.
 - [x] **`snapshot-09`** (`feat(reading): add session persistence, outline, sticky scroll, go-to-line, and command palette`) — Per-workspace `localStorage` session restore (`src/client/session.ts`), multi-language symbol extractor (`src/client/editor/outline.ts`), Sticky Scroll reading bar in `EditorPane`, Outline (`Ctrl+Shift+O`), Go to Line (`Ctrl+G` / `:line`), and Command Palette (`Ctrl+Shift+P`).
+- [x] **`snapshot-10`** (`feat(layout): implement side-by-side Split Editor View`) — Dual-pane side-by-side reading (`Ctrl+\`, topbar Split toggle, tab context menu "Open to the Side"), draggable divider, secondary open-tab picker, focus tracking, live cross-pane editing sync, and split state persistence.
 
 ---
 

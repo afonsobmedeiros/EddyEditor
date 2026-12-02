@@ -4,6 +4,7 @@ import type { OpenTab } from '../state.js';
 export interface TabBarCallbacks {
   onSelect: (path: string) => void;
   onPin: (path: string) => void;
+  onOpenToSide?: (path: string) => void;
   onClose: (path: string) => void;
   onCloseOthers: (path: string) => void;
   onCloseAll: () => void;
@@ -120,6 +121,7 @@ export class TabBar {
     };
 
     if (tab.isPreview) add('Pin Tab', () => this.callbacks.onPin(tab.path));
+    if (this.callbacks.onOpenToSide) add('Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));
     add('Close', () => this.callbacks.onClose(tab.path));
     add('Close Others', () => this.callbacks.onCloseOthers(tab.path));
     add('Close All', () => this.callbacks.onCloseAll());

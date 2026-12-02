@@ -36,6 +36,7 @@ function createLayout(): HTMLElement {
         <div class="topbar-right">
           <button class="icon-btn" id="btn-outline" title="Go to Symbol / Outline (Ctrl+Shift+O)">Outline</button>
           <button class="icon-btn" id="btn-search" title="Search in Workspace (Ctrl+Shift+F)">Search</button>
+          <button class="icon-btn" id="btn-split" title="Toggle Split View (Ctrl+\\)">Split</button>
           <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">Read-Only</button>
           <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">Zen</button>
           <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+\`)">Terminal</button>
@@ -73,22 +74,46 @@ function createLayout(): HTMLElement {
             </div>
           </div>
 
-          <div class="editor-host">
-            <div class="editor-mount" id="editor-mount"></div>
-            <div class="empty-state" id="empty-state">
-              <div class="empty-logo">eddy.</div>
-              <div>Select a file from the explorer to start reading code.</div>
-              <div class="empty-shortcuts">
-                <span class="kbd">Ctrl+P</span><span>Quick Open file</span>
-                <span class="kbd">Ctrl+Shift+P</span><span>Command Palette</span>
-                <span class="kbd">Ctrl+Shift+O</span><span>Go to Symbol (Outline)</span>
-                <span class="kbd">Ctrl+Shift+F</span><span>Search in workspace</span>
-                <span class="kbd">Ctrl+G</span><span>Go to line</span>
-                <span class="kbd">Ctrl+S</span><span>Save current file</span>
-                <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
-                <span class="kbd">Ctrl+\`</span><span>Toggle terminal panel</span>
-                <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
-                <span class="kbd">Ctrl+,</span><span>Open settings</span>
+          <div class="editor-host" id="editor-host">
+            <div class="editor-pane-slot focused" id="pane-primary">
+              <div class="editor-pane-body">
+                <div class="editor-mount" id="editor-mount"></div>
+                <div class="empty-state" id="empty-state">
+                  <div class="empty-logo">eddy.</div>
+                  <div>Select a file from the explorer to start reading code.</div>
+                  <div class="empty-shortcuts">
+                    <span class="kbd">Ctrl+P</span><span>Quick Open file</span>
+                    <span class="kbd">Ctrl+Shift+P</span><span>Command Palette</span>
+                    <span class="kbd">Ctrl+Shift+O</span><span>Go to Symbol (Outline)</span>
+                    <span class="kbd">Ctrl+Shift+F</span><span>Search in workspace</span>
+                    <span class="kbd">Ctrl+\\</span><span>Split view side-by-side</span>
+                    <span class="kbd">Ctrl+G</span><span>Go to line</span>
+                    <span class="kbd">Ctrl+S</span><span>Save current file</span>
+                    <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
+                    <span class="kbd">Ctrl+\`</span><span>Toggle terminal panel</span>
+                    <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
+                    <span class="kbd">Ctrl+,</span><span>Open settings</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="split-resizer hidden" id="split-resizer"></div>
+
+            <div class="editor-pane-slot hidden" id="pane-secondary">
+              <div class="secondary-header">
+                <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                  <span style="font-size:11px;color:var(--fg-muted);text-transform:uppercase;letter-spacing:0.04em">Side</span>
+                  <select class="secondary-select" id="secondary-file-select" title="Select open tab to view on the right"></select>
+                </div>
+                <button class="icon-btn" id="btn-close-split" title="Close Split View (Ctrl+\\)" style="height:22px;padding:0 6px">✕</button>
+              </div>
+              <div class="editor-pane-body">
+                <div class="editor-mount" id="editor-mount-secondary"></div>
+                <div class="empty-state" id="empty-state-secondary">
+                  <div style="font-size:14px;font-weight:600">Split Reading Pane</div>
+                  <div>Pick an open tab above or click a file while this pane is focused.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -151,9 +176,38 @@ function setupSidebarResizer() {
   });
 }
 
+function setupSplitResizer() {
+  const host = document.getElementById('editor-host')!;
+  const leftPane = document.getElementById('pane-primary')!;
+  const rightPane = document.getElementById('pane-secondary')!;
+  const resizer = document.getElementById('split-resizer')!;
+  let dragging = false;
+
+  resizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    resizer.classList.add('dragging');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const rect = host.getBoundingClientRect();
+    const ratio = Math.max(0.2, Math.min(0.8, (e.clientX - rect.left) / rect.width));
+    leftPane.style.flex = `${ratio}`;
+    rightPane.style.flex = `${1 - ratio}`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('dragging');
+  });
+}
+
 async function bootstrapApp() {
   createLayout();
   setupSidebarResizer();
+  setupSplitResizer();
 
   api.initAuthToken();
   if (!api.getToken()) {
@@ -177,6 +231,12 @@ async function bootstrapApp() {
   const btnReadOnly = document.getElementById('btn-readonly')!;
   const btnZen = document.getElementById('btn-zen')!;
   const btnTerminal = document.getElementById('btn-terminal')!;
+  const btnSplit = document.getElementById('btn-split')!;
+  const editorHostEl = document.getElementById('editor-host')!;
+  const panePrimaryEl = document.getElementById('pane-primary')!;
+  const paneSecondaryEl = document.getElementById('pane-secondary')!;
+  const splitResizerEl = document.getElementById('split-resizer')!;
+  const secondarySelectEl = document.getElementById('secondary-file-select') as HTMLSelectElement;
 
   const terminalPanel = new TerminalPanel(
     document.getElementById('terminal-panel')!,
@@ -210,41 +270,101 @@ async function bootstrapApp() {
     }
   };
 
+  const handlePaneContentChange = (source: 'primary' | 'secondary', path: string, content: string) => {
+    store.update((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t) =>
+        t.path === path
+          ? { ...t, content, dirty: content !== t.savedContent, isPreview: false }
+          : t,
+      ),
+    }));
+    // Keep mirrored file synced if open in both split panes
+    if (source === 'primary' && secondaryPane.getActivePath() === path) {
+      secondaryPane.updateExternalContent(path, content);
+    } else if (source === 'secondary' && editorPane.getActivePath() === path) {
+      editorPane.updateExternalContent(path, content);
+    }
+  };
+
   const editorPane = new EditorPane(
     document.getElementById('editor-mount')!,
     document.getElementById('empty-state')!,
     {
-      onContentChange: (path, content) => {
-        store.update((prev) => ({
-          ...prev,
-          tabs: prev.tabs.map((t) =>
-            t.path === path
-              ? { ...t, content, dirty: content !== t.savedContent, isPreview: false }
-              : t,
-          ),
-        }));
-      },
+      onContentChange: (path, content) => handlePaneContentChange('primary', path, content),
       onCursorChange: (path, line, col) => {
-        const active = store.getActiveTab();
-        if (active && active.path === path) {
+        if (store.get().focusedPane === 'primary' && store.get().activeTabPath === path) {
           statusCursorEl.textContent = `Ln ${line}, Col ${col}`;
         }
       },
       onSaveRequest: (path) => void saveFile(path),
+      onFocus: () => {
+        if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
+      },
       getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
     },
   );
 
-  const openFile = async (relPath: string, pin = false, line?: number, col?: number) => {
+  const secondaryPane = new EditorPane(
+    document.getElementById('editor-mount-secondary')!,
+    document.getElementById('empty-state-secondary')!,
+    {
+      onContentChange: (path, content) => handlePaneContentChange('secondary', path, content),
+      onCursorChange: (path, line, col) => {
+        if (store.get().focusedPane === 'secondary' && store.get().secondaryTabPath === path) {
+          statusCursorEl.textContent = `Ln ${line}, Col ${col}`;
+        }
+      },
+      onSaveRequest: (path) => void saveFile(path),
+      onFocus: () => {
+        if (store.get().focusedPane !== 'secondary') store.set({ focusedPane: 'secondary' });
+      },
+      getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
+    },
+  );
+
+  const getFocusedEditorPane = () =>
+    store.get().splitOpen && store.get().focusedPane === 'secondary' ? secondaryPane : editorPane;
+
+  const toggleSplit = (forceSidePath?: string) => {
     const state = store.get();
+    if (forceSidePath) {
+      store.set({ splitOpen: true, secondaryTabPath: forceSidePath, focusedPane: 'secondary' });
+      return;
+    }
+    if (state.splitOpen) {
+      store.set({ splitOpen: false, focusedPane: 'primary' });
+      return;
+    }
+    const fallbackSide =
+      state.secondaryTabPath && state.tabs.some((t) => t.path === state.secondaryTabPath)
+        ? state.secondaryTabPath
+        : state.tabs.find((t) => t.path !== state.activeTabPath)?.path || state.activeTabPath;
+    store.set({ splitOpen: true, secondaryTabPath: fallbackSide });
+  };
+
+  const openFile = async (
+    relPath: string,
+    pin = false,
+    line?: number,
+    col?: number,
+    targetPane?: 'primary' | 'secondary',
+  ) => {
+    const state = store.get();
+    const pane = targetPane ?? (state.splitOpen ? state.focusedPane : 'primary');
     const existing = state.tabs.find((t) => t.path === relPath);
     if (existing) {
       store.update((prev) => ({
         ...prev,
-        activeTabPath: relPath,
+        activeTabPath: pane === 'primary' ? relPath : prev.activeTabPath,
+        secondaryTabPath: pane === 'secondary' ? relPath : prev.secondaryTabPath,
+        splitOpen: pane === 'secondary' ? true : prev.splitOpen,
+        focusedPane: pane,
         tabs: prev.tabs.map((t) => (t.path === relPath && pin ? { ...t, isPreview: false } : t)),
       }));
-      if (line) requestAnimationFrame(() => editorPane.goToLine(line, col || 1));
+      if (line) {
+        requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
+      }
       return;
     }
 
@@ -271,9 +391,12 @@ async function bootstrapApp() {
       store.update((prev) => {
         let nextTabs = [...prev.tabs];
         if (usePreview) {
-          const previewIdx = nextTabs.findIndex((t) => t.isPreview && !t.dirty);
+          const previewIdx = nextTabs.findIndex(
+            (t) => t.isPreview && !t.dirty && t.path !== (pane === 'primary' ? prev.secondaryTabPath : prev.activeTabPath),
+          );
           if (previewIdx >= 0) {
             editorPane.dropCachedTab(nextTabs[previewIdx].path);
+            secondaryPane.dropCachedTab(nextTabs[previewIdx].path);
             nextTabs[previewIdx] = newTab;
           } else {
             nextTabs.push(newTab);
@@ -281,10 +404,19 @@ async function bootstrapApp() {
         } else {
           nextTabs.push(newTab);
         }
-        return { ...prev, tabs: nextTabs, activeTabPath: newTab.path };
+        return {
+          ...prev,
+          tabs: nextTabs,
+          activeTabPath: pane === 'primary' ? newTab.path : prev.activeTabPath,
+          secondaryTabPath: pane === 'secondary' ? newTab.path : prev.secondaryTabPath,
+          splitOpen: pane === 'secondary' ? true : prev.splitOpen,
+          focusedPane: pane,
+        };
       });
 
-      if (line) requestAnimationFrame(() => editorPane.goToLine(line, col || 1));
+      if (line) {
+        requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
+      }
     } catch (err) {
       notify(`Could not open ${relPath}: ${(err as Error).message}`);
     }
@@ -296,6 +428,7 @@ async function bootstrapApp() {
       return;
     }
     editorPane.dropCachedTab(relPath);
+    secondaryPane.dropCachedTab(relPath);
     store.update((prev) => {
       const idx = prev.tabs.findIndex((t) => t.path === relPath);
       const nextTabs = prev.tabs.filter((t) => t.path !== relPath);
@@ -303,7 +436,16 @@ async function bootstrapApp() {
       if (prev.activeTabPath === relPath) {
         nextActive = nextTabs[Math.min(idx, nextTabs.length - 1)]?.path ?? null;
       }
-      return { ...prev, tabs: nextTabs, activeTabPath: nextActive };
+      let nextSecondary = prev.secondaryTabPath;
+      if (prev.secondaryTabPath === relPath) {
+        nextSecondary = nextTabs.find((t) => t.path !== nextActive)?.path ?? nextActive;
+      }
+      return {
+        ...prev,
+        tabs: nextTabs,
+        activeTabPath: nextActive,
+        secondaryTabPath: nextSecondary,
+      };
     });
   };
 
@@ -315,9 +457,11 @@ async function bootstrapApp() {
       onFileDeleted: (p) => closeTab(p),
       onFileRenamed: (oldP, newP) => {
         editorPane.dropCachedTab(oldP);
+        secondaryPane.dropCachedTab(oldP);
         store.update((prev) => ({
           ...prev,
           activeTabPath: prev.activeTabPath === oldP ? newP : prev.activeTabPath,
+          secondaryTabPath: prev.secondaryTabPath === oldP ? newP : prev.secondaryTabPath,
           tabs: prev.tabs.map((t) =>
             t.path === oldP
               ? {
@@ -336,27 +480,35 @@ async function bootstrapApp() {
   );
 
   const tabBar = new TabBar(document.getElementById('tabbar')!, {
-    onSelect: (p) => store.set({ activeTabPath: p }),
+    onSelect: (p) => store.set({ activeTabPath: p, focusedPane: 'primary' }),
     onPin: (p) => {
       store.update((prev) => ({
         ...prev,
         tabs: prev.tabs.map((t) => (t.path === p ? { ...t, isPreview: false } : t)),
       }));
     },
+    onOpenToSide: (p) => toggleSplit(p),
     onClose: closeTab,
     onCloseOthers: (keepPath) => {
       for (const t of store.get().tabs) {
-        if (t.path !== keepPath) editorPane.dropCachedTab(t.path);
+        if (t.path !== keepPath) {
+          editorPane.dropCachedTab(t.path);
+          secondaryPane.dropCachedTab(t.path);
+        }
       }
       store.update((prev) => ({
         ...prev,
         tabs: prev.tabs.filter((t) => t.path === keepPath),
         activeTabPath: keepPath,
+        secondaryTabPath: prev.splitOpen ? keepPath : prev.secondaryTabPath,
       }));
     },
     onCloseAll: () => {
-      for (const t of store.get().tabs) editorPane.dropCachedTab(t.path);
-      store.set({ tabs: [], activeTabPath: null });
+      for (const t of store.get().tabs) {
+        editorPane.dropCachedTab(t.path);
+        secondaryPane.dropCachedTab(t.path);
+      }
+      store.set({ tabs: [], activeTabPath: null, secondaryTabPath: null });
     },
     onReorder: (fromPath, toPath) => {
       store.update((prev) => {
@@ -372,7 +524,9 @@ async function bootstrapApp() {
   });
 
   // Reactive UI rendering
-  let lastActivePath: string | null = null;
+  let lastPrimaryPath: string | null = null;
+  let lastSecondaryPath: string | null = null;
+  let lastSplitOpen = false;
   let lastConfig: EddyConfig | null = null;
   let lastReadOnly = false;
   let lastTerminalVisible = false;
@@ -395,6 +549,30 @@ async function bootstrapApp() {
     btnReadOnly.classList.toggle('active', state.readOnly);
     btnZen.classList.toggle('active', state.zenMode);
     btnTerminal.classList.toggle('active', state.terminalVisible);
+    btnSplit.classList.toggle('active', state.splitOpen);
+
+    editorHostEl.classList.toggle('split-active', state.splitOpen);
+    paneSecondaryEl.classList.toggle('hidden', !state.splitOpen);
+    splitResizerEl.classList.toggle('hidden', !state.splitOpen);
+    panePrimaryEl.classList.toggle('focused', !state.splitOpen || state.focusedPane === 'primary');
+    paneSecondaryEl.classList.toggle('focused', state.splitOpen && state.focusedPane === 'secondary');
+
+    // Sync secondary pane file selector dropdown
+    secondarySelectEl.innerHTML = '';
+    if (state.tabs.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '(no open tabs)';
+      secondarySelectEl.appendChild(opt);
+    } else {
+      for (const t of state.tabs) {
+        const opt = document.createElement('option');
+        opt.value = t.path;
+        opt.textContent = t.dirty ? `● ${t.name} — ${t.path}` : `${t.name} — ${t.path}`;
+        if (t.path === state.secondaryTabPath) opt.selected = true;
+        secondarySelectEl.appendChild(opt);
+      }
+    }
 
     if (state.shells !== lastShellsRef) {
       lastShellsRef = state.shells;
@@ -407,9 +585,9 @@ async function bootstrapApp() {
     }
 
     tabBar.render(state.tabs, state.activeTabPath);
-    fileTree.setSelected(state.activeTabPath);
-
     const active = store.getActiveTab();
+    fileTree.setSelected(active?.path ?? state.activeTabPath);
+
     if (active) {
       breadcrumbsEl.classList.remove('hidden');
       const parts = active.path.split('/');
@@ -434,16 +612,30 @@ async function bootstrapApp() {
     }
 
     if (config) {
-      if (state.activeTabPath !== lastActivePath) {
-        lastActivePath = state.activeTabPath;
-        lastConfig = config;
-        lastReadOnly = state.readOnly;
-        editorPane.showTab(active, config, state.readOnly);
-        terminalPanel.applyConfig(config);
-      } else if (config !== lastConfig || state.readOnly !== lastReadOnly) {
-        lastConfig = config;
-        lastReadOnly = state.readOnly;
+      const primaryTab = store.getTabByPath(state.activeTabPath);
+      const secondaryTab = state.splitOpen ? store.getTabByPath(state.secondaryTabPath) : null;
+      const configOrRoChanged = config !== lastConfig || state.readOnly !== lastReadOnly;
+
+      if (state.activeTabPath !== lastPrimaryPath) {
+        lastPrimaryPath = state.activeTabPath;
+        editorPane.showTab(primaryTab, config, state.readOnly);
+      } else if (configOrRoChanged) {
         editorPane.applyConfig(config, state.readOnly);
+      }
+
+      if (state.splitOpen !== lastSplitOpen || state.secondaryTabPath !== lastSecondaryPath) {
+        lastSplitOpen = state.splitOpen;
+        lastSecondaryPath = state.secondaryTabPath;
+        if (state.splitOpen) {
+          secondaryPane.showTab(secondaryTab, config, state.readOnly);
+        }
+      } else if (configOrRoChanged && state.splitOpen) {
+        secondaryPane.applyConfig(config, state.readOnly);
+      }
+
+      if (configOrRoChanged) {
+        lastConfig = config;
+        lastReadOnly = state.readOnly;
         terminalPanel.applyConfig(config);
       }
     }
@@ -461,7 +653,8 @@ async function bootstrapApp() {
     { id: 'outline', label: 'Code: Go to Symbol (Outline)', shortcut: 'Ctrl+Shift+O', run: () => void quickOpenModal.open('outline') },
     { id: 'goto-line', label: 'Code: Go to Line...', shortcut: 'Ctrl+G', run: () => void quickOpenModal.open('gotoLine') },
     { id: 'search', label: 'Search: Find in Workspace', shortcut: 'Ctrl+Shift+F', run: () => void quickOpenModal.open('search') },
-    { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.get().activeTabPath; if (a) void saveFile(a); } },
+    { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.getActiveTab()?.path; if (a) void saveFile(a); } },
+    { id: 'split', label: 'View: Toggle Split Editor Side-by-Side', shortcut: 'Ctrl+\\', run: () => toggleSplit() },
     { id: 'new-file', label: 'File: New File...', run: () => void fileTree.promptCreate('file') },
     { id: 'new-dir', label: 'File: New Folder...', run: () => void fileTree.promptCreate('dir') },
     { id: 'sidebar', label: 'View: Toggle Explorer Sidebar', shortcut: 'Ctrl+B', run: () => store.set({ sidebarVisible: !store.get().sidebarVisible }) },
@@ -473,7 +666,7 @@ async function bootstrapApp() {
 
   const quickOpenModal = new QuickOpenModal(modalBackdrop, {
     onSelectFile: (filePath, line, col) => void openFile(filePath, true, line, col),
-    onGoToLine: (line) => editorPane.goToLine(line, 1),
+    onGoToLine: (line) => getFocusedEditorPane().goToLine(line, 1),
     getCommands,
   });
 
@@ -489,6 +682,21 @@ async function bootstrapApp() {
   });
   document.getElementById('btn-search')!.addEventListener('click', () => {
     void quickOpenModal.open('search');
+  });
+  btnSplit.addEventListener('click', () => toggleSplit());
+  document.getElementById('btn-close-split')!.addEventListener('click', () => {
+    store.set({ splitOpen: false, focusedPane: 'primary' });
+  });
+  secondarySelectEl.addEventListener('change', () => {
+    if (secondarySelectEl.value) {
+      store.set({ secondaryTabPath: secondarySelectEl.value, focusedPane: 'secondary' });
+    }
+  });
+  panePrimaryEl.addEventListener('mousedown', () => {
+    if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
+  });
+  paneSecondaryEl.addEventListener('mousedown', () => {
+    if (store.get().focusedPane !== 'secondary') store.set({ focusedPane: 'secondary' });
   });
   document.getElementById('btn-settings')!.addEventListener('click', () => {
     void settingsModal.open();
@@ -525,6 +733,9 @@ async function bootstrapApp() {
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       void quickOpenModal.open('search');
+    } else if (mod && e.key === '\\') {
+      e.preventDefault();
+      toggleSplit();
     } else if (mod && e.key === ',') {
       e.preventDefault();
       void settingsModal.open();
@@ -579,6 +790,7 @@ async function bootstrapApp() {
                 ),
               }));
               editorPane.updateExternalContent(msg.path, fresh.content);
+              secondaryPane.updateExternalContent(msg.path, fresh.content);
             }
           });
         }
@@ -593,8 +805,8 @@ async function bootstrapApp() {
     saveWorkspaceSession(s.bootstrap.rootPath, {
       openTabs: s.tabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
       activeTabPath: s.activeTabPath,
-      secondaryTabPath: null,
-      splitOpen: false,
+      secondaryTabPath: s.secondaryTabPath,
+      splitOpen: s.splitOpen,
       sidebarVisible: s.sidebarVisible,
       terminalVisible: s.terminalVisible,
     });
@@ -627,6 +839,9 @@ async function bootstrapApp() {
       }
       if (savedSession.activeTabPath && store.get().tabs.some((t) => t.path === savedSession.activeTabPath)) {
         store.set({ activeTabPath: savedSession.activeTabPath });
+      }
+      if (savedSession.splitOpen && savedSession.secondaryTabPath && store.get().tabs.some((t) => t.path === savedSession.secondaryTabPath)) {
+        store.set({ splitOpen: true, secondaryTabPath: savedSession.secondaryTabPath });
       }
     }
 

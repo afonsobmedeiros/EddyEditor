@@ -28,6 +28,9 @@ export interface AppState {
   terminals: TerminalSessionInfo[];
   tabs: OpenTab[];
   activeTabPath: string | null;
+  splitOpen: boolean;
+  secondaryTabPath: string | null;
+  focusedPane: 'primary' | 'secondary';
   sidebarVisible: boolean;
   terminalVisible: boolean;
   zenMode: boolean;
@@ -45,6 +48,9 @@ class Store {
     terminals: [],
     tabs: [],
     activeTabPath: null,
+    splitOpen: false,
+    secondaryTabPath: null,
+    focusedPane: 'primary',
     sidebarVisible: true,
     terminalVisible: false,
     zenMode: false,
@@ -78,8 +84,17 @@ class Store {
   }
 
   public getActiveTab(): OpenTab | null {
-    if (!this.state.activeTabPath) return null;
-    return this.state.tabs.find((t) => t.path === this.state.activeTabPath) || null;
+    const targetPath =
+      this.state.splitOpen && this.state.focusedPane === 'secondary'
+        ? this.state.secondaryTabPath
+        : this.state.activeTabPath;
+    if (!targetPath) return null;
+    return this.state.tabs.find((t) => t.path === targetPath) || null;
+  }
+
+  public getTabByPath(path: string | null): OpenTab | null {
+    if (!path) return null;
+    return this.state.tabs.find((t) => t.path === path) || null;
   }
 }
 
