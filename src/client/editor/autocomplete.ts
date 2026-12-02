@@ -10,6 +10,7 @@ import type { Extension } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import type { EddyConfig, SnippetItem } from '../../shared/types.js';
 import { store } from '../state.js';
+import { lspClient } from './lspClient.js';
 
 const BUILTIN_KEYWORDS: Record<string, string[]> = {
   csharp: [
@@ -295,15 +296,77 @@ export function createAutocompleteExtension(languageId: string, config: EddyConf
     };
   };
 
+  const useLsp = lspClient.isLspEnabled(languageId, config);
+
+  const lspSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
+    if (!useLsp) return null;
+    const activeTab = store.getActiveTab();
+    if (!activeTab) return null;
+
+    const word = context.matchBefore(/[\w$]+/);
+    if (!context.explicit && (!word || word.text.length < minWordLen)) {
+      // Also allow member access completion after '.'
+      const dot = context.matchBefore(/\.\w*/);
+      if (!dot) return null;
+    }
+
+    const lineObj = context.state.doc.lineAt(context.pos);
+    const items = await lspClient.requestCompletion(
+      activeTab.path,
+      languageId,
+      lineObj.number - 1,
+      context.pos - lineObj.from,
+    );
+    if (items.length === 0) return null;
+
+    const from = word ? word.from : context.pos;
+    const options: Completion[] = items.slice(0, maxResults).map((it) => ({
+      label: it.label,
+      detail: it.detail || 'LSP',
+      info: it.documentation,
+      apply: it.insertText || it.label,
+      type: lspKindToCmType(it.kind),
+      boost: 15,
+    }));
+
+    return { from, options };
+  };
+
   return [
     autocompletion({
-      override: [source],
+      override: useLsp ? [lspSource, source] : [source],
       activateOnTyping: ac.activateOnTyping,
       maxRenderedOptions: maxResults,
       closeOnBlur: true,
     }),
     keymap.of(completionKeymap),
   ];
+}
+
+function lspKindToCmType(kind?: number): string {
+  switch (kind) {
+    case 2:
+    case 3:
+    case 4:
+      return 'function';
+    case 5:
+    case 10:
+      return 'property';
+    case 6:
+      return 'variable';
+    case 7:
+      return 'class';
+    case 8:
+      return 'interface';
+    case 9:
+      return 'namespace';
+    case 14:
+      return 'keyword';
+    case 15:
+      return 'snippet';
+    default:
+      return 'text';
+  }
 }
 
 export const CONFIGURABLE_LANGUAGES = [

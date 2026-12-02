@@ -9,6 +9,7 @@ import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
+import { lspClient } from './editor/lspClient.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type OpenTab } from './state.js';
 
@@ -265,6 +266,7 @@ async function bootstrapApp() {
         ),
       }));
       notify(`Saved ${tab.name}`);
+      lspClient.notifySave(tab.path, tab.languageId, tab.content, store.get().config);
     } catch (err) {
       notify(`Save failed: ${(err as Error).message}`);
     }
@@ -279,6 +281,10 @@ async function bootstrapApp() {
           : t,
       ),
     }));
+    const changedTab = store.get().tabs.find((t) => t.path === path);
+    if (changedTab) {
+      lspClient.notifyChange(path, changedTab.languageId, content, store.get().config);
+    }
     // Keep mirrored file synced if open in both split panes
     if (source === 'primary' && secondaryPane.getActivePath() === path) {
       secondaryPane.updateExternalContent(path, content);
@@ -302,6 +308,14 @@ async function bootstrapApp() {
         if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
       },
       getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
+      getLspExtension: (filePath, langId, cfg) =>
+        lspClient.createEditorExtension(
+          filePath,
+          langId,
+          cfg,
+          (loc) => void openFile(loc.path, true, loc.line, loc.column),
+          notify,
+        ),
     },
   );
 
@@ -320,6 +334,14 @@ async function bootstrapApp() {
         if (store.get().focusedPane !== 'secondary') store.set({ focusedPane: 'secondary' });
       },
       getAutocompleteExtension: (langId, cfg) => createAutocompleteExtension(langId, cfg),
+      getLspExtension: (filePath, langId, cfg) =>
+        lspClient.createEditorExtension(
+          filePath,
+          langId,
+          cfg,
+          (loc) => void openFile(loc.path, true, loc.line, loc.column),
+          notify,
+        ),
     },
   );
 
@@ -362,6 +384,10 @@ async function bootstrapApp() {
         focusedPane: pane,
         tabs: prev.tabs.map((t) => (t.path === relPath && pin ? { ...t, isPreview: false } : t)),
       }));
+      if (!existing.isBinary) {
+        lspClient.notifyOpen(existing.path, existing.languageId, existing.content, state.config);
+      }
+
       if (line) {
         requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
       }
@@ -414,6 +440,10 @@ async function bootstrapApp() {
         };
       });
 
+      if (!newTab.isBinary) {
+        lspClient.notifyOpen(newTab.path, newTab.languageId, newTab.content, state.config);
+      }
+
       if (line) {
         requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
       }
@@ -429,6 +459,9 @@ async function bootstrapApp() {
     }
     editorPane.dropCachedTab(relPath);
     secondaryPane.dropCachedTab(relPath);
+    if (tab && !tab.isBinary) {
+      lspClient.notifyClose(tab.path, tab.languageId);
+    }
     store.update((prev) => {
       const idx = prev.tabs.findIndex((t) => t.path === relPath);
       const nextTabs = prev.tabs.filter((t) => t.path !== relPath);
@@ -647,6 +680,13 @@ async function bootstrapApp() {
   const settingsModal = new SettingsModal(modalBackdrop, (msg) => {
     notify(msg);
     void fileTree.refresh('');
+    // Notify newly enabled LSP servers about already open tabs
+    const cfg = store.get().config;
+    for (const tab of store.get().tabs) {
+      if (!tab.isBinary) {
+        lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
+      }
+    }
   });
   const getCommands = (): PaletteCommand[] => [
     { id: 'quick-open', label: 'File: Quick Open', shortcut: 'Ctrl+P', run: () => void quickOpenModal.open('files') },
@@ -765,6 +805,15 @@ async function bootstrapApp() {
   });
 
   api.onWsMessage((msg) => {
+    if (msg.type.startsWith('lsp:')) {
+      lspClient.handleWsMessage(msg);
+      if (msg.type === 'lsp:status') {
+        if (msg.status === 'ready') notify(`LSP ready: ${msg.languageId}`);
+        else if (msg.status === 'error') notify(`LSP error (${msg.languageId}): ${msg.message || 'failed'}`);
+      }
+      return;
+    }
+
     if (msg.type.startsWith('terminal:')) {
       terminalPanel.handleWsMessage(msg);
       if (msg.type === 'terminal:list') {

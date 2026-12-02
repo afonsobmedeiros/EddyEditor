@@ -1,4 +1,5 @@
 import type {
+  DetectedLspServer,
   EddyConfig,
   FileEntry,
   FileReadResult,
@@ -145,6 +146,10 @@ class EddyApiClient {
 
   public getBrowsers(): Promise<{ browsers: DetectedBrowserInfo[] }> {
     return this.request('/api/browsers');
+  }
+
+  public getLspServers(): Promise<{ servers: DetectedLspServer[] }> {
+    return this.request('/api/lsp/servers');
   }
 
   public connectWs() {

@@ -1119,6 +1119,57 @@ textarea:focus {
   color: var(--danger);
 }
 
+/* LSP Hover & Diagnostics */
+.lsp-hover-card {
+  max-width: 520px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.lsp-hover-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lsp-hover-diags {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lsp-diag-item {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+}
+
+.lsp-diag-item.error {
+  color: var(--danger);
+}
+
+.lsp-diag-item.warning {
+  color: var(--warning);
+}
+
+.cm-lsp-error {
+  text-decoration: underline wavy var(--danger);
+  text-underline-offset: 2px;
+}
+
+.cm-lsp-warning {
+  text-decoration: underline wavy var(--warning);
+  text-underline-offset: 2px;
+}
+
 /* Toast Notification */
 .toast {
   position: fixed;

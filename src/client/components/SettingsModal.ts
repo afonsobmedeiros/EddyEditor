@@ -1,4 +1,4 @@
-import type { EddyConfig, ThemeId } from '../../shared/types.js';
+import type { DetectedLspServer, EddyConfig, ThemeId } from '../../shared/types.js';
 import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { store } from '../state.js';
@@ -12,6 +12,7 @@ export class SettingsModal {
   private scope: 'global' | 'workspace' = 'global';
   private draft: EddyConfig | null = null;
   private browsers: DetectedBrowserInfo[] = [];
+  private lspServers: DetectedLspServer[] = [];
   private configPaths = { global: '', workspace: '' };
   private rawJsonText = '';
 
@@ -21,14 +22,16 @@ export class SettingsModal {
   }
 
   public async open() {
-    const [cfgResp, browserResp] = await Promise.all([
+    const [cfgResp, browserResp, lspResp] = await Promise.all([
       api.getConfig(),
       api.getBrowsers().catch(() => ({ browsers: [] })),
+      api.getLspServers().catch(() => ({ servers: [] })),
     ]);
 
     this.draft = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
     this.configPaths = cfgResp.paths;
     this.browsers = browserResp.browsers;
+    this.lspServers = lspResp.servers;
     this.rawJsonText = JSON.stringify(
       this.scope === 'global' ? cfgResp.global : cfgResp.workspace,
       null,
@@ -135,6 +138,36 @@ export class SettingsModal {
         return `<label class="checkbox-row"><input type="checkbox" class="ac-lang-toggle" data-lang="${lang}" ${enabled ? 'checked' : ''} /> ${lang}</label>`;
       }).join('');
 
+      // Deduplicate one primary LSP entry per language for clean UI
+      const seenLspLang = new Set<string>();
+      const lspRows = this.lspServers
+        .filter((s) => {
+          if (seenLspLang.has(s.languageId)) return false;
+          seenLspLang.add(s.languageId);
+          return true;
+        })
+        .map((s) => {
+          const userLsp = d.autocomplete.languages?.[s.languageId]?.lsp;
+          const lspEnabled = Boolean(userLsp?.enabled);
+          const cmd = userLsp?.command || s.command;
+          const args = (userLsp?.args ?? s.args).join(' ');
+          const badge = s.detected
+            ? `<span class="pill-tag" style="color:var(--success);border-color:rgba(152,195,121,0.4)">Installed</span>`
+            : `<span class="pill-tag">Not in PATH</span>`;
+          return `
+            <div style="display:grid;grid-template-columns:120px 92px 1fr 120px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">
+              <label class="checkbox-row" style="font-family:var(--font-mono);font-size:12px">
+                <input type="checkbox" class="lsp-lang-toggle" data-lang="${s.languageId}" ${lspEnabled ? 'checked' : ''} />
+                ${s.languageId}
+              </label>
+              <div>${badge}</div>
+              <input type="text" class="lsp-cmd" data-lang="${s.languageId}" value="${escapeAttr(cmd)}" style="height:24px;font-size:11.5px;font-family:var(--font-mono)" />
+              <input type="text" class="lsp-args" data-lang="${s.languageId}" value="${escapeAttr(args)}" placeholder="args" style="height:24px;font-size:11.5px;font-family:var(--font-mono)" />
+            </div>
+          `;
+        })
+        .join('');
+
       body.innerHTML = `
         <div class="form-grid">
           <label class="checkbox-row"><input type="checkbox" id="ac-enabled" ${d.autocomplete.enabled ? 'checked' : ''} /> Enable Autocomplete</label>
@@ -149,9 +182,15 @@ export class SettingsModal {
             <input type="number" id="ac-maxres" min="5" max="100" value="${d.autocomplete.maxResults}" />
           </div>
           <div class="form-field full">
-            <label>Enabled Languages (toggle per language)</label>
+            <label>Enabled Languages (Layer 1 — Snippets, Keywords & Words)</label>
             <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px">
               ${langCheckboxes}
+            </div>
+          </div>
+          <div class="form-field full">
+            <label>Language Servers — LSP (Layer 2 — Hover Docs, F12 / Ctrl+Click Go to Definition, Semantic Completion & Diagnostics)</label>
+            <div style="padding:8px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px">
+              ${lspRows}
             </div>
           </div>
           <div class="form-field full">
@@ -319,6 +358,20 @@ export class SettingsModal {
         d.autocomplete.languages[lang] = {
           ...(d.autocomplete.languages[lang] || {}),
           enabled: cb.checked,
+        };
+      });
+      this.backdrop.querySelectorAll<HTMLInputElement>('.lsp-lang-toggle').forEach((cb) => {
+        const lang = cb.dataset.lang!;
+        const cmdInput = this.backdrop.querySelector<HTMLInputElement>(`.lsp-cmd[data-lang="${lang}"]`);
+        const argsInput = this.backdrop.querySelector<HTMLInputElement>(`.lsp-args[data-lang="${lang}"]`);
+        const argsStr = argsInput?.value.trim() || '';
+        d.autocomplete.languages[lang] = {
+          ...(d.autocomplete.languages[lang] || {}),
+          lsp: {
+            enabled: cb.checked,
+            command: cmdInput?.value.trim() || '',
+            args: argsStr ? argsStr.split(/\s+/) : [],
+          },
         };
       });
       const rawSnip = q<HTMLTextAreaElement>('#ac-snippets')?.value.trim() || '{}';
