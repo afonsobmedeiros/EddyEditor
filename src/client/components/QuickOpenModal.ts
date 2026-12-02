@@ -1,32 +1,55 @@
 import { api, type SearchMatch } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
+import { extractSymbols, getSymbolBadge, type DocumentSymbol } from '../editor/outline.js';
+import { store } from '../state.js';
 
-export type PaletteMode = 'files' | 'search';
+export type PaletteMode = 'files' | 'search' | 'outline' | 'commands' | 'gotoLine';
+
+export interface PaletteCommand {
+  id: string;
+  label: string;
+  shortcut?: string;
+  run: () => void;
+}
 
 export class QuickOpenModal {
   private backdrop: HTMLElement;
   private onSelectFile: (path: string, line?: number, col?: number) => void;
+  private onGoToLine: (line: number) => void;
+  private getCommands: () => PaletteCommand[];
+
   private mode: PaletteMode = 'files';
   private allFiles: string[] = [];
   private filteredFiles: string[] = [];
   private searchMatches: SearchMatch[] = [];
+  private allSymbols: DocumentSymbol[] = [];
+  private filteredSymbols: DocumentSymbol[] = [];
+  private filteredCommands: PaletteCommand[] = [];
   private selectedIndex = 0;
   private searchTimer: number | null = null;
   private caseSensitive = false;
   private useRegex = false;
+  private currentInput = '';
 
   constructor(
     backdrop: HTMLElement,
-    onSelectFile: (path: string, line?: number, col?: number) => void,
+    callbacks: {
+      onSelectFile: (path: string, line?: number, col?: number) => void;
+      onGoToLine: (line: number) => void;
+      getCommands: () => PaletteCommand[];
+    },
   ) {
     this.backdrop = backdrop;
-    this.onSelectFile = onSelectFile;
+    this.onSelectFile = callbacks.onSelectFile;
+    this.onGoToLine = callbacks.onGoToLine;
+    this.getCommands = callbacks.getCommands;
   }
 
   public async open(mode: PaletteMode) {
     this.mode = mode;
     this.selectedIndex = 0;
     this.searchMatches = [];
+    this.currentInput = '';
     this.backdrop.classList.remove('hidden');
 
     if (mode === 'files') {
@@ -38,6 +61,12 @@ export class QuickOpenModal {
         this.allFiles = [];
         this.filteredFiles = [];
       }
+    } else if (mode === 'outline') {
+      const active = store.getActiveTab();
+      this.allSymbols = active && !active.isBinary ? extractSymbols(active.content, active.languageId) : [];
+      this.filteredSymbols = [...this.allSymbols];
+    } else if (mode === 'commands') {
+      this.filteredCommands = this.getCommands();
     }
 
     this.renderShell();
@@ -50,13 +79,21 @@ export class QuickOpenModal {
 
   private renderShell() {
     const isSearch = this.mode === 'search';
+    const placeholderMap: Record<PaletteMode, string> = {
+      files: 'Type a file name to open... (or :line to jump)',
+      search: 'Search text across workspace...',
+      outline: 'Go to symbol in current file (@)...',
+      commands: 'Type a command (> )...',
+      gotoLine: 'Enter line number to jump to...',
+    };
+
     this.backdrop.innerHTML = `
       <div class="modal-card palette-card">
         <div class="palette-input-wrap">
           <input
             type="text"
             id="palette-input"
-            placeholder="${isSearch ? 'Search text across workspace...' : 'Type a file name to open...'}"
+            placeholder="${placeholderMap[this.mode]}"
             autocomplete="off"
           />
           ${
@@ -96,16 +133,33 @@ export class QuickOpenModal {
 
     input.addEventListener('input', () => {
       this.selectedIndex = 0;
+      this.currentInput = input.value;
+
       if (this.mode === 'files') {
         this.filterFiles(input.value);
         this.renderList();
-      } else {
+      } else if (this.mode === 'search') {
         this.triggerSearch(input.value);
+      } else if (this.mode === 'outline') {
+        const q = input.value.trim().toLowerCase();
+        this.filteredSymbols = q
+          ? this.allSymbols.filter((s) => s.name.toLowerCase().includes(q))
+          : [...this.allSymbols];
+        this.renderList();
+      } else if (this.mode === 'commands') {
+        const q = input.value.trim().toLowerCase();
+        const all = this.getCommands();
+        this.filteredCommands = q
+          ? all.filter((c) => c.label.toLowerCase().includes(q))
+          : all;
+        this.renderList();
+      } else if (this.mode === 'gotoLine') {
+        this.renderList();
       }
     });
 
     input.addEventListener('keydown', (e) => {
-      const count = this.mode === 'files' ? this.filteredFiles.length : this.searchMatches.length;
+      const count = this.getItemCount();
       if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
@@ -130,14 +184,28 @@ export class QuickOpenModal {
     this.renderList();
   }
 
+  private getItemCount(): number {
+    switch (this.mode) {
+      case 'files':
+        return this.filteredFiles.length;
+      case 'search':
+        return this.searchMatches.length;
+      case 'outline':
+        return this.filteredSymbols.length;
+      case 'commands':
+        return this.filteredCommands.length;
+      case 'gotoLine':
+        return 1;
+    }
+  }
+
   private filterFiles(query: string) {
     const q = query.trim().toLowerCase();
-    if (!q) {
+    if (!q || q.startsWith(':')) {
       this.filteredFiles = this.allFiles.slice(0, 80);
       return;
     }
 
-    // Simple fuzzy subsequence scoring
     const scored: Array<{ file: string; score: number }> = [];
     for (const file of this.allFiles) {
       const lower = file.toLowerCase();
@@ -191,6 +259,19 @@ export class QuickOpenModal {
     if (!list) return;
     list.innerHTML = '';
 
+    if (this.mode === 'gotoLine' || (this.mode === 'files' && this.currentInput.trim().startsWith(':'))) {
+      const raw = this.currentInput.trim().replace(/^:/, '');
+      const lineNum = Number(raw);
+      const active = store.getActiveTab();
+      const totalLines = active ? active.content.split(/\r?\n/).length : 0;
+      const msg =
+        Number.isInteger(lineNum) && lineNum > 0
+          ? `Jump to line ${lineNum} (of ${totalLines})`
+          : `Type a line number between 1 and ${totalLines || 1}`;
+      list.innerHTML = `<div class="palette-item selected"><div class="palette-item-title">${escapeHtml(msg)}</div></div>`;
+      return;
+    }
+
     if (this.mode === 'files') {
       if (this.filteredFiles.length === 0) {
         list.innerHTML = `<div style="padding:14px;text-align:center;color:var(--fg-muted)">No matching files</div>`;
@@ -207,6 +288,49 @@ export class QuickOpenModal {
             <div class="palette-item-sub">${escapeHtml(file)}</div>
           </div>
           <span class="tree-badge" style="color:${lang.color}">${lang.badge}</span>
+        `;
+        item.addEventListener('click', () => {
+          this.selectedIndex = idx;
+          this.confirmSelection();
+        });
+        list.appendChild(item);
+      });
+    } else if (this.mode === 'outline') {
+      if (this.filteredSymbols.length === 0) {
+        list.innerHTML = `<div style="padding:14px;text-align:center;color:var(--fg-muted)">No symbols found in active file</div>`;
+        return;
+      }
+      this.filteredSymbols.forEach((sym, idx) => {
+        const badge = getSymbolBadge(sym.kind);
+        const item = document.createElement('div');
+        item.className = 'palette-item' + (idx === this.selectedIndex ? ' selected' : '');
+        item.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <span class="tree-badge" style="color:${badge.color}">${badge.label}</span>
+            <div class="palette-item-main">
+              <div class="palette-item-title" style="font-family:var(--font-mono);font-size:12.5px">${escapeHtml(sym.name)}</div>
+              <div class="palette-item-sub">${sym.detail ? escapeHtml(sym.detail) + ' · ' : ''}Line ${sym.line}</div>
+            </div>
+          </div>
+          <span class="kbd">:${sym.line}</span>
+        `;
+        item.addEventListener('click', () => {
+          this.selectedIndex = idx;
+          this.confirmSelection();
+        });
+        list.appendChild(item);
+      });
+    } else if (this.mode === 'commands') {
+      if (this.filteredCommands.length === 0) {
+        list.innerHTML = `<div style="padding:14px;text-align:center;color:var(--fg-muted)">No matching commands</div>`;
+        return;
+      }
+      this.filteredCommands.forEach((cmd, idx) => {
+        const item = document.createElement('div');
+        item.className = 'palette-item' + (idx === this.selectedIndex ? ' selected' : '');
+        item.innerHTML = `
+          <div class="palette-item-title">${escapeHtml(cmd.label)}</div>
+          ${cmd.shortcut ? `<span class="kbd">${escapeHtml(cmd.shortcut)}</span>` : ''}
         `;
         item.addEventListener('click', () => {
           this.selectedIndex = idx;
@@ -241,11 +365,30 @@ export class QuickOpenModal {
   }
 
   private confirmSelection() {
+    if (this.mode === 'gotoLine' || (this.mode === 'files' && this.currentInput.trim().startsWith(':'))) {
+      const lineNum = Number(this.currentInput.trim().replace(/^:/, ''));
+      if (Number.isInteger(lineNum) && lineNum > 0) {
+        this.close();
+        this.onGoToLine(lineNum);
+      }
+      return;
+    }
+
     if (this.mode === 'files') {
       const file = this.filteredFiles[this.selectedIndex];
       if (!file) return;
       this.close();
       this.onSelectFile(file);
+    } else if (this.mode === 'outline') {
+      const sym = this.filteredSymbols[this.selectedIndex];
+      if (!sym) return;
+      this.close();
+      this.onGoToLine(sym.line);
+    } else if (this.mode === 'commands') {
+      const cmd = this.filteredCommands[this.selectedIndex];
+      if (!cmd) return;
+      this.close();
+      cmd.run();
     } else {
       const match = this.searchMatches[this.selectedIndex];
       if (!match) return;

@@ -30,6 +30,7 @@ export interface EditorConfig {
   indentGuides: boolean;
   readOnlyByDefault: boolean;
   previewTabs: boolean;
+  stickyScroll: boolean;
 }
 
 export interface SnippetItem {

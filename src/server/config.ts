@@ -30,6 +30,7 @@ export const DEFAULT_CONFIG: EddyConfig = {
     indentGuides: true,
     readOnlyByDefault: false,
     previewTabs: true,
+    stickyScroll: true,
   },
   autocomplete: {
     enabled: true,

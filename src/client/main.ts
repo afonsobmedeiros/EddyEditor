@@ -3,12 +3,13 @@ import type { EddyConfig } from '../shared/types.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
-import { QuickOpenModal } from './components/QuickOpenModal.js';
+import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
+import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type OpenTab } from './state.js';
 
 function createLayout(): HTMLElement {
@@ -33,6 +34,7 @@ function createLayout(): HTMLElement {
         </div>
 
         <div class="topbar-right">
+          <button class="icon-btn" id="btn-outline" title="Go to Symbol / Outline (Ctrl+Shift+O)">Outline</button>
           <button class="icon-btn" id="btn-search" title="Search in Workspace (Ctrl+Shift+F)">Search</button>
           <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">Read-Only</button>
           <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">Zen</button>
@@ -78,7 +80,10 @@ function createLayout(): HTMLElement {
               <div>Select a file from the explorer to start reading code.</div>
               <div class="empty-shortcuts">
                 <span class="kbd">Ctrl+P</span><span>Quick Open file</span>
+                <span class="kbd">Ctrl+Shift+P</span><span>Command Palette</span>
+                <span class="kbd">Ctrl+Shift+O</span><span>Go to Symbol (Outline)</span>
                 <span class="kbd">Ctrl+Shift+F</span><span>Search in workspace</span>
+                <span class="kbd">Ctrl+G</span><span>Go to line</span>
                 <span class="kbd">Ctrl+S</span><span>Save current file</span>
                 <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
                 <span class="kbd">Ctrl+\`</span><span>Toggle terminal panel</span>
@@ -451,8 +456,25 @@ async function bootstrapApp() {
     notify(msg);
     void fileTree.refresh('');
   });
-  const quickOpenModal = new QuickOpenModal(modalBackdrop, (filePath, line, col) => {
-    void openFile(filePath, true, line, col);
+  const getCommands = (): PaletteCommand[] => [
+    { id: 'quick-open', label: 'File: Quick Open', shortcut: 'Ctrl+P', run: () => void quickOpenModal.open('files') },
+    { id: 'outline', label: 'Code: Go to Symbol (Outline)', shortcut: 'Ctrl+Shift+O', run: () => void quickOpenModal.open('outline') },
+    { id: 'goto-line', label: 'Code: Go to Line...', shortcut: 'Ctrl+G', run: () => void quickOpenModal.open('gotoLine') },
+    { id: 'search', label: 'Search: Find in Workspace', shortcut: 'Ctrl+Shift+F', run: () => void quickOpenModal.open('search') },
+    { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.get().activeTabPath; if (a) void saveFile(a); } },
+    { id: 'new-file', label: 'File: New File...', run: () => void fileTree.promptCreate('file') },
+    { id: 'new-dir', label: 'File: New Folder...', run: () => void fileTree.promptCreate('dir') },
+    { id: 'sidebar', label: 'View: Toggle Explorer Sidebar', shortcut: 'Ctrl+B', run: () => store.set({ sidebarVisible: !store.get().sidebarVisible }) },
+    { id: 'terminal', label: 'View: Toggle Terminal Panel', shortcut: 'Ctrl+`', run: () => store.set({ terminalVisible: !store.get().terminalVisible }) },
+    { id: 'zen', label: 'View: Toggle Zen Reading Mode', shortcut: 'Alt+Z', run: () => store.set({ zenMode: !store.get().zenMode }) },
+    { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
+    { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal.open() },
+  ];
+
+  const quickOpenModal = new QuickOpenModal(modalBackdrop, {
+    onSelectFile: (filePath, line, col) => void openFile(filePath, true, line, col),
+    onGoToLine: (line) => editorPane.goToLine(line, 1),
+    getCommands,
   });
 
   // Toolbar bindings
@@ -461,6 +483,9 @@ async function bootstrapApp() {
   });
   document.getElementById('btn-quick-open')!.addEventListener('click', () => {
     void quickOpenModal.open('files');
+  });
+  document.getElementById('btn-outline')!.addEventListener('click', () => {
+    void quickOpenModal.open('outline');
   });
   document.getElementById('btn-search')!.addEventListener('click', () => {
     void quickOpenModal.open('search');
@@ -488,6 +513,15 @@ async function bootstrapApp() {
     if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
       e.preventDefault();
       void quickOpenModal.open('files');
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      void quickOpenModal.open('commands');
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      void quickOpenModal.open('outline');
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      void quickOpenModal.open('gotoLine');
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       void quickOpenModal.open('search');
@@ -552,11 +586,27 @@ async function bootstrapApp() {
     }
   });
 
+  // Persist workspace session automatically
+  let sessionReady = false;
+  store.subscribe((s) => {
+    if (!sessionReady || !s.bootstrap) return;
+    saveWorkspaceSession(s.bootstrap.rootPath, {
+      openTabs: s.tabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
+      activeTabPath: s.activeTabPath,
+      secondaryTabPath: null,
+      splitOpen: false,
+      sidebarVisible: s.sidebarVisible,
+      terminalVisible: s.terminalVisible,
+    });
+  });
+
   // Load workspace bootstrap
   try {
     const boot = await api.bootstrap();
     workspacePill.textContent = boot.workspaceName;
     workspacePill.title = boot.rootPath;
+
+    const savedSession = loadWorkspaceSession(boot.rootPath);
 
     store.set({
       bootstrap: boot,
@@ -564,14 +614,27 @@ async function bootstrapApp() {
       shells: boot.shells,
       terminals: boot.terminals,
       readOnly: boot.config.editor.readOnlyByDefault,
+      sidebarVisible: savedSession?.sidebarVisible ?? true,
+      terminalVisible: savedSession?.terminalVisible ?? false,
     });
 
     api.connectWs();
     await fileTree.refresh('');
 
+    if (savedSession && savedSession.openTabs.length > 0) {
+      for (const item of savedSession.openTabs) {
+        await openFile(item.path, !item.isPreview);
+      }
+      if (savedSession.activeTabPath && store.get().tabs.some((t) => t.path === savedSession.activeTabPath)) {
+        store.set({ activeTabPath: savedSession.activeTabPath });
+      }
+    }
+
     if (boot.initialFile) {
       await openFile(boot.initialFile, true);
     }
+
+    sessionReady = true;
   } catch (err) {
     notify(`Failed to initialize Eddy: ${(err as Error).message}`);
   }

@@ -20,6 +20,7 @@ import {
 } from '@codemirror/view';
 import type { EddyConfig } from '../../shared/types.js';
 import { detectLanguage } from '../editor/languages.js';
+import { extractSymbols, getStickyScopes, getSymbolBadge, type DocumentSymbol } from '../editor/outline.js';
 import { createEditorTheme } from '../editor/themes.js';
 import type { OpenTab } from '../state.js';
 
@@ -27,15 +28,22 @@ export interface EditorPaneCallbacks {
   onContentChange: (path: string, content: string) => void;
   onCursorChange: (path: string, line: number, col: number) => void;
   onSaveRequest: (path: string) => void;
+  onFocus?: () => void;
   getAutocompleteExtension?: (languageId: string, config: EddyConfig) => Extension;
+  getLspExtension?: (path: string, languageId: string, config: EddyConfig) => Extension;
 }
 
 export class EditorPane {
   private mount: HTMLElement;
   private emptyState: HTMLElement;
   private callbacks: EditorPaneCallbacks;
+  private stickyBar: HTMLElement;
+  private cmHost: HTMLElement;
   private view: EditorView | null = null;
   private activePath: string | null = null;
+  private activeLangId = 'plaintext';
+  private cachedSymbols: DocumentSymbol[] = [];
+  private stickyRaf: number | null = null;
   private config: EddyConfig | null = null;
   private readOnly = false;
   private suppressChange = false;
@@ -51,6 +59,7 @@ export class EditorPane {
   private bracketComp = new Compartment();
   private indentComp = new Compartment();
   private autocompleteComp = new Compartment();
+  private lspComp = new Compartment();
 
   // Preserve scroll/cursor/undo state per open file path
   private savedStates = new Map<string, { state: EditorState; scrollTop: number; scrollLeft: number }>();
@@ -59,6 +68,70 @@ export class EditorPane {
     this.mount = mount;
     this.emptyState = emptyState;
     this.callbacks = callbacks;
+
+    this.mount.innerHTML = '';
+    this.mount.classList.add('editor-pane-inner');
+    this.stickyBar = document.createElement('div');
+    this.stickyBar.className = 'sticky-scroll-bar hidden';
+    this.cmHost = document.createElement('div');
+    this.cmHost.className = 'cm-host';
+    this.mount.append(this.stickyBar, this.cmHost);
+  }
+
+  public getActivePath(): string | null {
+    return this.activePath;
+  }
+
+  private recomputeSymbols(docText: string) {
+    if (!this.config?.editor.stickyScroll) {
+      this.cachedSymbols = [];
+      this.stickyBar.classList.add('hidden');
+      return;
+    }
+    this.cachedSymbols = extractSymbols(docText, this.activeLangId);
+    this.scheduleStickyUpdate();
+  }
+
+  private scheduleStickyUpdate() {
+    if (this.stickyRaf !== null) return;
+    this.stickyRaf = requestAnimationFrame(() => {
+      this.stickyRaf = null;
+      this.updateStickyScroll();
+    });
+  }
+
+  private updateStickyScroll() {
+    if (!this.view || !this.config?.editor.stickyScroll || this.cachedSymbols.length === 0) {
+      this.stickyBar.classList.add('hidden');
+      return;
+    }
+
+    const scrollTop = this.view.scrollDOM.scrollTop;
+    if (scrollTop < 12) {
+      this.stickyBar.classList.add('hidden');
+      return;
+    }
+
+    const topBlock = this.view.lineBlockAtHeight(scrollTop + 4);
+    const topLine = this.view.state.doc.lineAt(topBlock.from).number;
+    const scopes = getStickyScopes(this.cachedSymbols, topLine);
+
+    if (scopes.length === 0) {
+      this.stickyBar.classList.add('hidden');
+      return;
+    }
+
+    this.stickyBar.classList.remove('hidden');
+    this.stickyBar.innerHTML = '';
+    for (const sym of scopes) {
+      const badge = getSymbolBadge(sym.kind);
+      const row = document.createElement('button');
+      row.className = 'sticky-scope-row';
+      row.title = `Jump to line ${sym.line}`;
+      row.innerHTML = `<span class="sticky-line-num">${sym.line}</span><span class="tree-badge" style="color:${badge.color}">${badge.label}</span><span class="sticky-scope-name">${sym.name}</span>`;
+      row.addEventListener('click', () => this.goToLine(sym.line, 1));
+      this.stickyBar.appendChild(row);
+    }
   }
 
   public applyConfig(config: EddyConfig, readOnly: boolean) {
@@ -94,14 +167,17 @@ export class EditorPane {
             ? this.callbacks.getAutocompleteExtension(lang.id, config)
             : [],
         ),
+        this.lspComp.reconfigure(
+          this.callbacks.getLspExtension
+            ? this.callbacks.getLspExtension(this.activePath, lang.id, config)
+            : [],
+        ),
       ],
     });
+    this.recomputeSymbols(this.view.state.doc.toString());
   }
 
-  private buildExtensions(languageId: string, config: EddyConfig, readOnly: boolean): Extension[] {
-    const langExt = detectLanguage(`file.${languageId === 'plaintext' ? 'txt' : ''}`);
-    void langExt;
-
+  private buildExtensions(filePath: string, languageId: string, config: EddyConfig, readOnly: boolean): Extension[] {
     return [
       history(),
       drawSelection(),
@@ -152,10 +228,27 @@ export class EditorPane {
           ? this.callbacks.getAutocompleteExtension(languageId, config)
           : [],
       ),
+      this.lspComp.of(
+        this.callbacks.getLspExtension
+          ? this.callbacks.getLspExtension(filePath, languageId, config)
+          : [],
+      ),
+      EditorView.domEventHandlers({
+        scroll: () => {
+          this.scheduleStickyUpdate();
+          return false;
+        },
+        focus: () => {
+          this.callbacks.onFocus?.();
+          return false;
+        },
+      }),
       EditorView.updateListener.of((update) => {
         if (!this.activePath) return;
         if (update.docChanged && !this.suppressChange) {
-          this.callbacks.onContentChange(this.activePath, update.state.doc.toString());
+          const text = update.state.doc.toString();
+          this.callbacks.onContentChange(this.activePath, text);
+          this.recomputeSymbols(text);
         }
         if (update.selectionSet || update.docChanged) {
           const head = update.state.selection.main.head;
@@ -181,11 +274,13 @@ export class EditorPane {
 
     if (!tab) {
       this.activePath = null;
+      this.cachedSymbols = [];
+      this.stickyBar.classList.add('hidden');
       if (this.view) {
         this.view.destroy();
         this.view = null;
       }
-      this.mount.innerHTML = '';
+      this.cmHost.innerHTML = '';
       this.emptyState.classList.remove('hidden');
       return;
     }
@@ -194,22 +289,24 @@ export class EditorPane {
     this.activePath = tab.path;
 
     if (tab.isBinary) {
+      this.stickyBar.classList.add('hidden');
       if (this.view) {
         this.view.destroy();
         this.view = null;
       }
-      this.mount.innerHTML = `<div class="empty-state"><div style="font-size:15px;font-weight:600">Binary File</div><div>${tab.path} (${tab.size.toLocaleString()} bytes) cannot be displayed as text.</div></div>`;
+      this.cmHost.innerHTML = `<div class="empty-state"><div style="font-size:15px;font-weight:600">Binary File</div><div>${tab.path} (${tab.size.toLocaleString()} bytes) cannot be displayed as text.</div></div>`;
       return;
     }
 
     const lang = detectLanguage(tab.path);
+    this.activeLangId = lang.id;
     const cached = this.savedStates.get(tab.path);
     let nextState: EditorState;
 
     if (cached && cached.state.doc.toString() === tab.content) {
       nextState = cached.state;
     } else {
-      const exts = this.buildExtensions(lang.id, config, readOnly);
+      const exts = this.buildExtensions(tab.path, lang.id, config, readOnly);
       nextState = EditorState.create({
         doc: tab.content,
         extensions: exts,
@@ -217,10 +314,10 @@ export class EditorPane {
     }
 
     if (!this.view) {
-      this.mount.innerHTML = '';
+      this.cmHost.innerHTML = '';
       this.view = new EditorView({
         state: nextState,
-        parent: this.mount,
+        parent: this.cmHost,
       });
     } else {
       this.view.setState(nextState);
@@ -255,14 +352,22 @@ export class EditorPane {
             ? this.callbacks.getAutocompleteExtension(lang.id, config)
             : [],
         ),
+        this.lspComp.reconfigure(
+          this.callbacks.getLspExtension
+            ? this.callbacks.getLspExtension(tab.path, lang.id, config)
+            : [],
+        ),
       ],
     });
+
+    this.recomputeSymbols(tab.content);
 
     if (cached) {
       requestAnimationFrame(() => {
         if (!this.view) return;
         this.view.scrollDOM.scrollTop = cached.scrollTop;
         this.view.scrollDOM.scrollLeft = cached.scrollLeft;
+        this.scheduleStickyUpdate();
       });
     }
 

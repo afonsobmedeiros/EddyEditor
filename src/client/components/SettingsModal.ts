@@ -123,6 +123,7 @@ export class SettingsModal {
           <label class="checkbox-row"><input type="checkbox" id="cfg-activeline" ${d.editor.highlightActiveLine ? 'checked' : ''} /> Highlight Active Line</label>
           <label class="checkbox-row"><input type="checkbox" id="cfg-brackets" ${d.editor.bracketMatching ? 'checked' : ''} /> Bracket Matching</label>
           <label class="checkbox-row"><input type="checkbox" id="cfg-previewtabs" ${d.editor.previewTabs ? 'checked' : ''} /> Preview Tabs on Single Click</label>
+          <label class="checkbox-row"><input type="checkbox" id="cfg-stickyscroll" ${d.editor.stickyScroll ? 'checked' : ''} /> Sticky Scroll (Pin Enclosing Class/Function)</label>
           <label class="checkbox-row"><input type="checkbox" id="cfg-readonly" ${d.editor.readOnlyByDefault ? 'checked' : ''} /> Open Files Read-Only by Default</label>
           <label class="checkbox-row"><input type="checkbox" id="cfg-showhidden" ${d.explorer.showHidden ? 'checked' : ''} /> Explorer: Show Hidden Files</label>
           <label class="checkbox-row"><input type="checkbox" id="cfg-gitignore" ${d.explorer.respectGitignore ? 'checked' : ''} /> Explorer: Respect .gitignore</label>
@@ -303,6 +304,7 @@ export class SettingsModal {
       d.editor.highlightActiveLine = Boolean(q<HTMLInputElement>('#cfg-activeline')?.checked);
       d.editor.bracketMatching = Boolean(q<HTMLInputElement>('#cfg-brackets')?.checked);
       d.editor.previewTabs = Boolean(q<HTMLInputElement>('#cfg-previewtabs')?.checked);
+      d.editor.stickyScroll = Boolean(q<HTMLInputElement>('#cfg-stickyscroll')?.checked);
       d.editor.readOnlyByDefault = Boolean(q<HTMLInputElement>('#cfg-readonly')?.checked);
       d.explorer.showHidden = Boolean(q<HTMLInputElement>('#cfg-showhidden')?.checked);
       d.explorer.respectGitignore = Boolean(q<HTMLInputElement>('#cfg-gitignore')?.checked);
