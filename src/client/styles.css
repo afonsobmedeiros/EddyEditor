@@ -1411,6 +1411,10 @@ textarea:focus {
   border-radius: 4px;
 }
 
+.status-pyenv-btn.hidden {
+  display: none;
+}
+
 .status-pyenv-btn:hover {
   background: var(--bg-hover);
   color: var(--fg);

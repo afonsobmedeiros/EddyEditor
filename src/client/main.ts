@@ -147,7 +147,7 @@ function createLayout(): HTMLElement {
           <span id="status-file">No file open</span>
         </div>
         <div class="status-right">
-          <button class="status-pyenv-btn" id="status-python" title="Select Python Virtual Environment / Interpreter">Py: —</button>
+          <button class="status-pyenv-btn hidden" id="status-python" title="Select Python Virtual Environment / Interpreter">Py: —</button>
           <button class="status-lsp-btn" id="status-lsp" title="Click to configure LSP Servers">LSP: Idle</button>
           <span id="status-cursor">Ln 1, Col 1</span>
           <span id="status-indent">Spaces: 4</span>
@@ -661,8 +661,17 @@ async function bootstrapApp() {
     }
   };
 
+  const PYTHON_ENV_LANGUAGES = new Set(['python', 'kivy']);
+
   const updatePythonStatusBar = () => {
     const state = store.get();
+    const active = store.getActiveTab();
+    const usesPythonEnv = Boolean(active && !active.isBinary && PYTHON_ENV_LANGUAGES.has(active.languageId));
+    if (!usesPythonEnv) {
+      statusPythonEl.className = 'status-pyenv-btn hidden';
+      return;
+    }
+
     const env = state.activePythonEnv;
     statusPythonEl.className = 'status-pyenv-btn';
     if (!env) {
