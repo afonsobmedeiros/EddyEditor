@@ -22,16 +22,7 @@ import { discoverPythonEnvironments } from './pythonEnv.js';
 import type { LspHandlerHooks } from './server.js';
 
 export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
-  // C# (.NET) — 2 servers: Microsoft Roslyn LSP + csharp-ls
-  {
-    id: 'roslyn',
-    languageId: 'csharp',
-    name: 'Microsoft Roslyn LSP',
-    command: 'roslyn-language-server',
-    args: ['--stdio', '--logLevel=Warning'],
-    builtIn: true,
-    installHint: 'dotnet tool install -g roslyn-language-server',
-  },
+  // C# (.NET) — 2 servers: csharp-ls (default, full .sln/.slnx/.csproj member completion) + Microsoft Roslyn LSP
   {
     id: 'csharp-ls',
     languageId: 'csharp',
@@ -40,6 +31,15 @@ export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
     args: [],
     builtIn: true,
     installHint: 'dotnet tool install -g csharp-ls',
+  },
+  {
+    id: 'roslyn',
+    languageId: 'csharp',
+    name: 'Microsoft Roslyn LSP',
+    command: 'roslyn-language-server',
+    args: ['--stdio', '--logLevel=Warning'],
+    builtIn: true,
+    installHint: 'dotnet tool install -g roslyn-language-server',
   },
   // Python — 2 servers: Microsoft Pyright + Python LSP (pylsp)
   {
@@ -571,6 +571,10 @@ class LspProcess {
     await this.initializedPromise;
   }
 
+  public hasActiveIndexing(): boolean {
+    return this.activeProgressTokens.size > 0;
+  }
+
   public trackProgress(token: string, kind: string, label = '') {
     if (kind === 'begin' || kind === 'report') {
       // Only gate completion on actual solution/project loading progress (ignore background lint/analyzer tokens)
@@ -998,6 +1002,47 @@ export class LspManager {
           message: msg || 'Indexing...',
         });
       } else if (val.kind === 'end') {
+        if (proc?.hasActiveIndexing()) {
+          return;
+        }
+        // After csharp-ls finishes loading .sln/.slnx, warm up Roslyn's semantic model & CompletionService once in the background
+        // so the user's first `obj.` popup responds in milliseconds instead of waiting for cold Roslyn JIT/MEF compilation!
+        if (languageId === 'csharp' && proc && /load|carreg|project|solution|workspace/i.test(label)) {
+          const firstCsDoc = Array.from(this.openedDocs.values()).find((d) => d.languageId === 'csharp');
+          if (firstCsDoc) {
+            this.broadcast?.({
+              type: 'lsp:status',
+              languageId,
+              serverId: server.id,
+              serverName: server.name,
+              status: 'indexing',
+              message: 'Warming up C# IntelliSense...',
+            });
+            const uri = this.toFileUri(firstCsDoc.path);
+            void proc
+              .request(
+                'textDocument/completion',
+                { textDocument: { uri }, position: { line: 0, character: 0 }, context: { triggerKind: 1 } },
+                20000,
+                false,
+              )
+              .catch(() => null)
+              .finally(() => {
+                if (this.processes.get(languageId) === proc) {
+                  this.broadcast?.({
+                    type: 'lsp:status',
+                    languageId,
+                    serverId: server.id,
+                    serverName: server.name,
+                    status: 'ready',
+                    triggerCharacters: proc.triggerCharacters,
+                    signatureTriggerCharacters: proc.signatureTriggerCharacters,
+                  });
+                }
+              });
+            return;
+          }
+        }
         this.broadcast?.({
           type: 'lsp:status',
           languageId,
@@ -1278,11 +1323,16 @@ export class LspManager {
             const label = String(it.filterText || it.label || '');
             const lower = label.toLowerCase();
             let score = -1;
-            if (lower === prefixLower) score = 300;
-            else if (lower.startsWith(prefixLower)) score = 200;
-            else if (lower.includes(prefixLower)) score = 100;
-            else {
-              // Fast fuzzy subsequence check
+            if (lower === prefixLower) {
+              score = 300;
+            } else if (lower.startsWith(prefixLower)) {
+              score = 220;
+            } else if (matchesCamelCase(label, prefixLower)) {
+              score = 170;
+            } else if (prefixLower.length >= 2 && lower.includes(prefixLower)) {
+              score = 100;
+            } else if (prefixLower.length >= 3) {
+              // Fuzzy subsequence only for 3+ chars to avoid noisy false matches on short prefixes
               let qi = 0;
               for (let i = 0; i < lower.length && qi < prefixLower.length; i++) {
                 if (lower[i] === prefixLower[qi]) qi++;
@@ -1487,6 +1537,18 @@ export class LspManager {
       }
     }
   }
+}
+
+function matchesCamelCase(label: string, prefixLower: string): boolean {
+  if (prefixLower.length < 2) return false;
+  let initials = '';
+  for (let i = 0; i < label.length; i++) {
+    const ch = label[i];
+    if (i === 0 || (ch >= 'A' && ch <= 'Z') || (i > 0 && label[i - 1] === '_')) {
+      initials += ch.toLowerCase();
+    }
+  }
+  return initials.startsWith(prefixLower);
 }
 
 function parseTextEdit(raw: unknown): LspTextEdit | null {

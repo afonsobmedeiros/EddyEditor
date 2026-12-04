@@ -1,4 +1,4 @@
-import { startCompletion } from '@codemirror/autocomplete';
+import { closeCompletion, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   bracketMatching,
@@ -22,6 +22,7 @@ import {
 } from '@codemirror/view';
 import type { EddyConfig } from '../../shared/types.js';
 import { detectLanguage } from '../editor/languages.js';
+import { lspClient } from '../editor/lspClient.js';
 import { extractSymbols, getStickyScopes, getSymbolBadge, type DocumentSymbol } from '../editor/outline.js';
 import { createEditorTheme } from '../editor/themes.js';
 import type { OpenTab } from '../state.js';
@@ -242,7 +243,9 @@ export class EditorPane {
           if (ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey && (ev.code === 'Space' || ev.key === ' ')) {
             ev.preventDefault();
             ev.stopPropagation();
-            startCompletion(view);
+            lspClient.cancelActiveCompletion();
+            closeCompletion(view);
+            window.setTimeout(() => startCompletion(view), 0);
             return true;
           }
           return false;

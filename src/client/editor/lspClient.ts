@@ -68,6 +68,7 @@ class LspClientService {
 
   private completionCache = new Map<string, { items: LspCompletionItem[]; savedAt: number; docText: string }>();
   private activeCompletionReqId: string | null = null;
+  private warmedLangs = new Set<string>();
 
   private statusByLang = new Map<string, LspStatusInfo>();
   private statusListeners = new Set<(langId: string, info: LspStatusInfo) => void>();
@@ -123,9 +124,24 @@ class LspClientService {
 
   public restartServer(languageId: string) {
     this.activatedLangs.delete(languageId);
+    this.warmedLangs.delete(languageId);
     this.openedDocs.clear();
     this.completionCache.clear();
     api.sendWs({ type: 'lsp:restart', languageId });
+  }
+
+  public hasPendingCompletion(): boolean {
+    return Boolean(this.activeCompletionReqId && this.pendingCompletions.has(this.activeCompletionReqId));
+  }
+
+  public cancelActiveCompletion(): void {
+    if (this.activeCompletionReqId && this.pendingCompletions.has(this.activeCompletionReqId)) {
+      const prev = this.pendingCompletions.get(this.activeCompletionReqId)!;
+      window.clearTimeout(prev.timer);
+      this.pendingCompletions.delete(this.activeCompletionReqId);
+      this.activeCompletionReqId = null;
+      prev.resolve({ items: [] });
+    }
   }
 
   public isActivated(languageId: string): boolean {
@@ -260,20 +276,15 @@ class LspClientService {
     }
 
     // Cancel any previous pending completion promise on the client side
-    if (this.activeCompletionReqId && this.pendingCompletions.has(this.activeCompletionReqId)) {
-      const prev = this.pendingCompletions.get(this.activeCompletionReqId)!;
-      window.clearTimeout(prev.timer);
-      this.pendingCompletions.delete(this.activeCompletionReqId);
-      prev.resolve({ items: [] });
-    }
+    this.cancelActiveCompletion();
 
-    const wasReady = this.statusByLang.get(languageId)?.status === 'ready';
+    const isWarmed = this.warmedLangs.has(languageId);
     this.ensureSyncedOnDemand(path, languageId, docText);
     const requestId = this.nextId('cmp');
     this.activeCompletionReqId = requestId;
 
-    // Allow longer timeout on cold start (e.g. first C# .sln/.csproj load), fast timeout once warm
-    const timeoutMs = wasReady ? 5000 : 14000;
+    // Allow longer timeout until the server completes its first semantic query (e.g. cold C# Roslyn compile)
+    const timeoutMs = isWarmed ? 5000 : 15000;
 
     return new Promise((resolve) => {
       const timer = window.setTimeout(() => {
@@ -284,6 +295,9 @@ class LspClientService {
       this.pendingCompletions.set(requestId, {
         resolve: (res) => {
           if (this.activeCompletionReqId === requestId) this.activeCompletionReqId = null;
+          if (res.items.length > 0) {
+            this.warmedLangs.add(languageId);
+          }
           if (!res.isIncomplete && res.items.length > 0) {
             this.completionCache.set(cacheKey, { items: res.items, savedAt: Date.now(), docText });
           }

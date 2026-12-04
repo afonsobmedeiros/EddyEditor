@@ -1,5 +1,6 @@
 import {
   autocompletion,
+  closeCompletion,
   completionKeymap,
   snippet,
   snippetCompletion,
@@ -8,8 +9,9 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import { Prec, type Extension } from '@codemirror/state';
-import { keymap, type EditorView } from '@codemirror/view';
+import { syntaxTree } from '@codemirror/language';
+import { Prec, type EditorState, type Extension } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
 import type { EddyConfig, LspCompletionItem, SnippetItem } from '../../shared/types.js';
 import { lspClient, lspEditToChangeSpec } from './lspClient.js';
 
@@ -412,6 +414,37 @@ function getKivyContextualIds(docText: string): EddyCompletion[] {
   return ids;
 }
 
+function isSuppressedAtPos(state: EditorState, pos: number, languageId: string): boolean {
+  const node = syntaxTree(state).resolveInner(pos, -1);
+  const name = node.name.toLowerCase();
+  // Never auto-popup inside comments
+  if (name.includes('comment')) return true;
+  // Never auto-popup inside strings/numbers (except markup/stylesheet/json where values are structured)
+  if (name.includes('number')) return true;
+  if (
+    name.includes('string') &&
+    languageId !== 'html' &&
+    languageId !== 'css' &&
+    languageId !== 'json' &&
+    languageId !== 'xml'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getAutoTriggerChars(languageId: string, serverTriggers: string[]): string[] {
+  // Keep only high-signal structural triggers during automatic typing (avoid noisy space, quote, parens, braces)
+  const allowed = new Set<string>(['.']);
+  if (languageId === 'css' || languageId === 'kivy') allowed.add(':');
+  if (languageId === 'html' || languageId === 'xml') {
+    allowed.add('<');
+    allowed.add('/');
+  }
+  if (languageId === 'powershell') allowed.add('-');
+  return serverTriggers.filter((ch) => allowed.has(ch));
+}
+
 export function createAutocompleteExtension(
   filePath: string,
   languageId: string,
@@ -426,27 +459,42 @@ export function createAutocompleteExtension(
   }
 
   const useKeywords = langOverride?.keywords ?? true;
-  const minWordLen = Math.max(1, ac.minWordLength || 1);
+  const minWordLen = Math.max(1, ac.minWordLength || 2);
   const maxResults = Math.max(10, ac.maxResults || 40);
   const activateOnTyping = Boolean(ac.activateOnTyping);
   const useLsp = lspClient.isLspEnabled(languageId, config);
 
-  // Manual Ctrl+Space by default (or typing if explicitly enabled in Settings).
-  // Zero LSP processing until explicitly triggered!
   const smartSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
     if (!activateOnTyping && !context.explicit) {
       return null;
     }
 
-    const triggerChars = useLsp ? lspClient.getTriggerCharacters(languageId) : [];
+    // Anti-noise: never auto-popup inside comments, strings, or numeric literals
+    if (!context.explicit && isSuppressedAtPos(context.state, context.pos, languageId)) {
+      return null;
+    }
 
-    // Detect if cursor is right after a non-whitespace LSP trigger character (e.g. '.', ':', '<', '"', '/')
+    const serverTriggers = useLsp ? lspClient.getTriggerCharacters(languageId) : [];
+    const autoTriggers = getAutoTriggerChars(languageId, serverTriggers);
+
     const charBefore = context.pos > 0 ? context.state.doc.sliceString(context.pos - 1, context.pos) : '';
+    const twoBefore = context.pos > 1 ? context.state.doc.sliceString(context.pos - 2, context.pos) : '';
+    // Ignore decimal point after digits (e.g. "3.") so typing floats never pops up member completion
+    const isDecimalDot = charBefore === '.' && /^\d\.$/.test(twoBefore);
+
     const isTriggerChar =
-      useLsp && charBefore.length === 1 && /\S/.test(charBefore) && triggerChars.includes(charBefore);
+      useLsp &&
+      !isDecimalDot &&
+      charBefore.length === 1 &&
+      (context.explicit ? /\S/.test(charBefore) && serverTriggers.includes(charBefore) : autoTriggers.includes(charBefore));
 
     const word = context.matchBefore(/[\w$#:.-]+/);
     const ident = context.matchBefore(/[\w$]+/);
+
+    // Ignore pure numeric tokens on automatic typing
+    if (!context.explicit && ident && /^\d+$/.test(ident.text)) {
+      return null;
+    }
 
     if (!context.explicit && !isTriggerChar) {
       if (!ident || ident.text.length < minWordLen) {
@@ -462,13 +510,16 @@ export function createAutocompleteExtension(
     const options: EddyCompletion[] = [];
     const seenLabels = new Set<string>();
 
-    // 1. Layer 2: Semantic LSP completions (on-demand!)
+    // 1. Layer 2: Semantic LSP completions
     let lspReturnedItems = false;
     if (useLsp && filePath) {
       const lineObj = context.state.doc.lineAt(context.pos);
       const docText = context.state.doc.toString();
       const view = context.view;
-      if (view) {
+
+      // Only display loading badge on explicit Ctrl+Space (never distract while typing!)
+      const showSpinner = context.explicit && !isTriggerChar && Boolean(view);
+      if (showSpinner && view) {
         const status = lspClient.getStatus(languageId);
         const label =
           status?.status === 'ready'
@@ -491,6 +542,8 @@ export function createAutocompleteExtension(
           },
         );
 
+        if (context.aborted) return null;
+
         if (items.length > 0) {
           lspReturnedItems = true;
           items.slice(0, maxResults).forEach((item, idx) => {
@@ -501,12 +554,18 @@ export function createAutocompleteExtension(
           });
         }
       } finally {
-        lspClient.hideLoadingBadge();
+        if (showSpinner) lspClient.hideLoadingBadge();
       }
     }
 
-    // 2. Layer 1: User custom snippets & built-in snippets (skip on member access after '.')
+    // 2. Layer 1: Snippets (strict prefix match when auto-typing; never on member access after '.')
     if (!isTriggerChar) {
+      const matchesPrefix = (label: string) => {
+        if (!prefix) return context.explicit;
+        const lower = label.toLowerCase();
+        return context.explicit ? lower.includes(prefix) : lower.startsWith(prefix);
+      };
+
       const userSnippets = [
         ...(ac.customSnippets?.[languageId] || []),
         ...(ac.customSnippets?.['*'] || []),
@@ -514,7 +573,7 @@ export function createAutocompleteExtension(
       ];
       for (const snip of userSnippets) {
         if (!snip.label || seenLabels.has(`snip:${snip.label}`)) continue;
-        if (!prefix || snip.label.toLowerCase().includes(prefix)) {
+        if (matchesPrefix(snip.label)) {
           seenLabels.add(`snip:${snip.label}`);
           options.push(toSnippetOption(snip));
         }
@@ -522,17 +581,18 @@ export function createAutocompleteExtension(
 
       for (const snip of BUILTIN_SNIPPETS[languageId] || []) {
         if (seenLabels.has(`snip:${snip.label}`)) continue;
-        if (!prefix || snip.label.toLowerCase().includes(prefix)) {
+        if (matchesPrefix(snip.label)) {
           seenLabels.add(`snip:${snip.label}`);
           options.push(toSnippetOption(snip));
         }
       }
 
-      // 3. Language keywords (fallback when LSP did not supply semantic completions)
-      if (useKeywords && !lspReturnedItems) {
+      // 3. Language keywords: ONLY for languages without an active LSP, or on explicit Ctrl+Space when LSP returned nothing
+      const allowKeywords = useKeywords && (!useLsp || (context.explicit && !lspReturnedItems));
+      if (allowKeywords) {
         for (const kw of BUILTIN_KEYWORDS[languageId] || []) {
           if (seenLabels.has(`kw:${kw}`)) continue;
-          if (!prefix || kw.toLowerCase().includes(prefix)) {
+          if (matchesPrefix(kw)) {
             seenLabels.add(`kw:${kw}`);
             options.push({
               label: kw,
@@ -548,7 +608,7 @@ export function createAutocompleteExtension(
       // 4. Contextual Kivy widget IDs
       if (languageId === 'kivy') {
         for (const idOpt of getKivyContextualIds(context.state.doc.toString())) {
-          if (!prefix || idOpt.label.toLowerCase().includes(prefix)) {
+          if (matchesPrefix(idOpt.label)) {
             options.push(idOpt);
           }
         }
@@ -566,10 +626,40 @@ export function createAutocompleteExtension(
     };
   };
 
+  const forceTriggerCompletion = (view: EditorView) => {
+    lspClient.cancelActiveCompletion();
+    closeCompletion(view);
+    // Defer 1 tick so CodeMirror drops any just-resolved previous source from `this.running`
+    window.setTimeout(() => {
+      startCompletion(view);
+    }, 0);
+    return true;
+  };
+
+  // Immediately trigger member completion when typing a structural trigger char (e.g. '.'),
+  // canceling any slower in-flight identifier query so CodeMirror never swallows '.'!
+  const triggerCharWatcher = activateOnTyping && useLsp
+    ? EditorView.updateListener.of((update) => {
+        if (!update.docChanged) return;
+        const isTyping = update.transactions.some((tr) => tr.isUserEvent('input.type'));
+        if (!isTyping) return;
+        const pos = update.state.selection.main.head;
+        if (pos <= 0 || isSuppressedAtPos(update.state, pos, languageId)) return;
+        const charBefore = update.state.doc.sliceString(pos - 1, pos);
+        const twoBefore = pos > 1 ? update.state.doc.sliceString(pos - 2, pos) : '';
+        if (charBefore === '.' && /^\d\.$/.test(twoBefore)) return;
+        const autoTriggers = getAutoTriggerChars(languageId, lspClient.getTriggerCharacters(languageId));
+        if (autoTriggers.includes(charBefore)) {
+          forceTriggerCompletion(update.view);
+        }
+      })
+    : [];
+
   return [
     autocompletion({
       override: [smartSource],
       activateOnTyping,
+      activateOnTypingDelay: 120,
       defaultKeymap: false, // Registered explicitly at Prec.highest below so Ctrl+Space & Enter always win
       maxRenderedOptions: maxResults,
       closeOnBlur: true,
@@ -591,9 +681,10 @@ export function createAutocompleteExtension(
         },
       ],
     }),
+    triggerCharWatcher,
     Prec.highest(
       keymap.of([
-        { key: 'Ctrl-Space', run: startCompletion },
+        { key: 'Ctrl-Space', run: forceTriggerCompletion },
         ...completionKeymap,
       ]),
     ),

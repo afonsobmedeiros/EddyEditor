@@ -228,7 +228,7 @@ export class SettingsModal {
       body.innerHTML = `
         <div class="form-grid">
           <label class="checkbox-row"><input type="checkbox" id="ac-enabled" ${d.autocomplete.enabled ? 'checked' : ''} /> Enable Autocomplete (Keywords, Snippets & LSP)</label>
-          <label class="checkbox-row"><input type="checkbox" id="ac-typing" ${d.autocomplete.activateOnTyping ? 'checked' : ''} /> Trigger Automatically While Typing (unchecked = Ctrl+Space only)</label>
+          <label class="checkbox-row"><input type="checkbox" id="ac-typing" ${d.autocomplete.activateOnTyping ? 'checked' : ''} /> Trigger Automatically While Typing (smart anti-noise filter)</label>
           <label class="checkbox-row full">
             <input type="checkbox" id="ac-autoimport" ${d.autocomplete.autoImportOnAccept ? 'checked' : ''} />
             Auto-Import automatically when accepting LSP completion (when unchecked, use <code>Ctrl+.</code> to choose imports interactively)
