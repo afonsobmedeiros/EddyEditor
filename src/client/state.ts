@@ -1,6 +1,7 @@
 import type {
   DetectedLspServer,
   EddyConfig,
+  PythonEnvironment,
   ShellProfile,
   TerminalSessionInfo,
   WorkspaceBootstrap,
@@ -28,6 +29,8 @@ export interface AppState {
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
   lspServers: DetectedLspServer[];
+  pythonEnvs: PythonEnvironment[];
+  activePythonEnv: PythonEnvironment | null;
   tabs: OpenTab[];
   activeTabPath: string | null;
   splitOpen: boolean;
@@ -49,6 +52,8 @@ class Store {
     shells: [],
     terminals: [],
     lspServers: [],
+    pythonEnvs: [],
+    activePythonEnv: null,
     tabs: [],
     activeTabPath: null,
     splitOpen: false,

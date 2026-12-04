@@ -105,6 +105,22 @@ export interface TerminalConfig {
   customProfiles: CustomShellProfile[];
 }
 
+export interface PythonConfig {
+  /** 'auto' picks best workspace/poetry/system env; otherwise path to python executable or venv directory */
+  interpreterPath: string;
+  /** Inject selected virtual environment into newly created integrated terminals */
+  activateInTerminal: boolean;
+}
+
+export interface PythonEnvironment {
+  id: string;
+  name: string;
+  pythonPath: string;
+  venvDir?: string;
+  version?: string;
+  source: 'workspace' | 'poetry' | 'conda' | 'pipenv' | 'pyenv' | 'system' | 'custom';
+}
+
 export interface ExplorerConfig {
   showHidden: boolean;
   respectGitignore: boolean;
@@ -120,6 +136,7 @@ export interface EddyConfig {
   editor: EditorConfig;
   autocomplete: AutocompleteConfig;
   lsp: LspConfig;
+  python: PythonConfig;
   terminal: TerminalConfig;
   explorer: ExplorerConfig;
 }
@@ -240,6 +257,8 @@ export interface WorkspaceBootstrap {
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
   lspServers: DetectedLspServer[];
+  pythonEnvs: PythonEnvironment[];
+  activePythonEnv: PythonEnvironment | null;
   config: EddyConfig;
   configPaths: {
     global: string;

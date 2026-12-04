@@ -3,6 +3,7 @@ import type {
   EddyConfig,
   FileEntry,
   FileReadResult,
+  PythonEnvironment,
   ShellProfile,
   WorkspaceBootstrap,
   WsClientMessage,
@@ -150,6 +151,36 @@ class EddyApiClient {
 
   public getLspServers(): Promise<{ servers: DetectedLspServer[] }> {
     return this.request('/api/lsp/servers');
+  }
+
+  public getPythonEnvs(): Promise<{
+    environments: PythonEnvironment[];
+    active: PythonEnvironment | null;
+    configuredPath: string;
+  }> {
+    return this.request('/api/python/envs');
+  }
+
+  public selectPythonEnv(payload: {
+    path: string;
+    scope: 'workspace' | 'global';
+    activateInTerminal?: boolean;
+  }): Promise<{
+    config: EddyConfig;
+    environments: PythonEnvironment[];
+    active: PythonEnvironment | null;
+  }> {
+    return this.request('/api/python/select', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public browsePythonEnv(kind: 'file' | 'folder'): Promise<{ path: string | null }> {
+    return this.request('/api/python/browse', {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    });
   }
 
   public connectWs() {

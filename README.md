@@ -24,6 +24,7 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
   - **Interactive Quick Import (`Ctrl+.`) + Configurable Auto-Import**: Press `Ctrl+.` to choose imports/usings (e.g. `using System.Text;`) from a floating tooltip, or enable automatic auto-import on completion accept in Settings.
   - **Signature Help** (`(` / `,` / `Ctrl+Shift+Space`), **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Diagnostics**, and a live **Status Bar** indexing indicator.
   - **Dedicated `LSP Servers` Tab & Per-Language Combobox**: Manage installed LSP paths in an editable table (`+ Add Row`) and switch freely between multiple servers per language (e.g. **Microsoft Roslyn LSP** vs **`csharp-ls`** for C#; **Microsoft Pyright** vs **`pylsp`** for Python).
+  - **Python Virtual Environment Picker (Status Bar)**: Click the bottom status bar Python indicator to auto-discover `.venv` / Poetry / Conda / Pipenv / Pyenv / System environments, type a custom path, or browse your computer natively — automatically syncing Pyright/`pylsp` and new integrated terminals.
 - **Multi-Instance Integrated Terminal**:
   - Docked resizable panel (`Ctrl+'`) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
   - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.

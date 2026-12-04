@@ -59,7 +59,8 @@ C:\Projetos\WebCodeEditor
     │   ├── server.ts               # Localhost-only (127.0.0.1) HTTP + authenticated WS server
     │   ├── fsService.ts            # Path-safe FS CRUD, lazy tree, search, .gitignore, chokidar watcher
     │   ├── shells.ts               # Cross-platform installed shell auto-detection + custom profiles
-    │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer
+    │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer + Python venv injection
+    │   ├── pythonEnv.ts            # Python virtualenv detector (workspace, Poetry, Conda, Pipenv, Pyenv, System) + OS browse dialog
     │   └── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge & installed server auto-detector
     └── client/
         ├── main.ts                 # SPA bootstrap, split layout, shortcuts, component & LSP wiring
@@ -78,7 +79,8 @@ C:\Projetos\WebCodeEditor
             ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder, Open to Side)
             ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
             ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
-            ├── SettingsModal.ts    # 5-tab Settings UI (Editor, Autocomplete/LSP, Browser, Terminal, JSON)
+            ├── SettingsModal.ts    # 6-tab Settings UI (Editor, Autocomplete, LSP Servers, Browser, Terminal, JSON)
+            ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
             └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
 ```
 
@@ -100,6 +102,9 @@ C:\Projetos\WebCodeEditor
 | `GET /api/bootstrap` | Returns `WorkspaceBootstrap` (workspace, config, shells, terminals, detected LSP servers) |
 | `GET /api/browsers` | Returns detected installed browsers on the host |
 | `GET /api/lsp/servers` | Returns detected + recommended language servers on the host |
+| `GET /api/python/envs` | Scans workspace + Poetry/Conda/Pipenv/Pyenv/System for Python environments |
+| `POST /api/python/select` | Validates & saves selected Python interpreter/venv (workspace or global) and hot-reloads Python LSP + terminals |
+| `POST /api/python/browse` | Opens native OS file/folder dialog on host to pick a venv folder or `python.exe` |
 | `GET /api/config` | Returns `{ merged, global, workspace, paths }` |
 | `PUT /api/config` | Saves `{ scope: "global" | "workspace", config }` and hot-reloads FS, Terminal, and LSP hooks |
 | `GET /api/fs/tree?path=<dir>` | Lazy immediate directory listing (folders first, `.gitignore`-filtered) |
@@ -167,6 +172,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-17`** (`fix(lsp): Roslyn .cmd shim unwrapping, workspace/configuration null compliance, and full 5-LSP E2E verification`) — Unwrapped Windows `.dotnet/tools/*.cmd` shims to native `.exe`, fixed `workspace/configuration` `null` responses & `completionItemKind.valueSet`, verified 5 real LSPs end-to-end (Microsoft Roslyn LSP, `csharp-ls`, Microsoft Pyright, `pylsp`, Microsoft CSS LS) + `Ctrl+.` Quick Import, updated `README.md` & `context.md`.
 - [x] **`snapshot-18`** (`perf(lsp): manual Ctrl+Space on-demand LSP, fixed body tooltips, $/cancelRequest, prefix filtering & client cache`) — Switched autocomplete to manual `Ctrl+Space` by default (`activateOnTyping: false`) with zero idle LSP traffic until triggered, fixed `Ctrl+Space` capture (`e.code === 'Space'` + `Prec.highest`), mounted tooltips on `document.body` (`tooltips({ position: 'fixed', parent: document.body })`) to prevent `overflow: hidden` clipping, added `$/cancelRequest` stale-request cancellation, backend prefix filtering/ranking, client completion cache, and live cursor loading spinner (`⏳`).
 - [x] **`snapshot-19`** (`perf(lsp): direct Node.js Pyright unwrap, background pre-warm, and smart project-load indexing gate`) — Unwrapped `pip`'s `pyright-langserver.exe` directly to `node.exe + langserver.index.js` (~10x faster boot), added silent background pre-warm on file open (keeping `Ctrl+Space` manual with zero typing popups), refined `waitIfIndexing` to gate only on actual solution/project loading (`2.5s` cap), and verified visually in real headless Chrome via CDP (Python `2.8s` cold / `<60ms` warm; C# Roslyn `1.5s`, down from `12.9s`).
+- [x] **`snapshot-20`** (`feat(python): add status bar Python virtualenv indicator, auto-discovery picker modal, OS browse, and LSP/terminal sync`) — Added `src/server/pythonEnv.ts` (scans workspace `.venv`/`venv`/`pyvenv.cfg`, Poetry, Conda, Pipenv, Pyenv, System + native OS folder/file picker), REST routes `/api/python/envs`, `/api/python/select`, `/api/python/browse`, clickable status bar badge, `src/client/components/PythonEnvModal.ts`, and automatic sync into Pyright/`pylsp` + newly created integrated terminals.
 
 ---
 

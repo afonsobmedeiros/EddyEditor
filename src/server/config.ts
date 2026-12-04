@@ -45,6 +45,10 @@ export const DEFAULT_CONFIG: EddyConfig = {
   lsp: {
     servers: [],
   },
+  python: {
+    interpreterPath: 'auto',
+    activateInTerminal: true,
+  },
   terminal: {
     defaultShell: 'auto',
     fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",

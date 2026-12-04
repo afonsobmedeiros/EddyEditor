@@ -14,7 +14,8 @@ import type {
   WsServerMessage,
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
-import { getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import { browseForPythonOnHost, discoverPythonEnvironments, resolvePythonInput } from './pythonEnv.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,6 +145,10 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
         }
 
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
+          const pyDiscovery = discoverPythonEnvironments(
+            options.workspaceRoot,
+            currentConfig.python?.interpreterPath || 'auto',
+          );
           const bootstrap: WorkspaceBootstrap = {
             rootPath: options.workspaceRoot,
             workspaceName: path.basename(options.workspaceRoot) || options.workspaceRoot,
@@ -152,10 +157,71 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
             terminals: options.terminalHooks ? options.terminalHooks.listSessions() : [],
             lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
+            pythonEnvs: pyDiscovery.environments,
+            activePythonEnv: pyDiscovery.active,
             config: currentConfig,
             configPaths: getConfigPaths(options.workspaceRoot),
           };
           sendJson(res, 200, bootstrap);
+          return;
+        }
+
+        if (pathname === '/api/python/envs' && req.method === 'GET') {
+          const pyDiscovery = discoverPythonEnvironments(
+            options.workspaceRoot,
+            currentConfig.python?.interpreterPath || 'auto',
+          );
+          sendJson(res, 200, {
+            ...pyDiscovery,
+            configuredPath: currentConfig.python?.interpreterPath || 'auto',
+          });
+          return;
+        }
+
+        if (pathname === '/api/python/browse' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const kind = body.kind === 'folder' ? 'folder' : 'file';
+          const selected = await browseForPythonOnHost(kind, options.workspaceRoot);
+          sendJson(res, 200, { path: selected });
+          return;
+        }
+
+        if (pathname === '/api/python/select' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const scope = body.scope === 'global' ? 'global' : 'workspace';
+          const rawPath = typeof body.path === 'string' ? body.path.trim() : 'auto';
+
+          let finalPath = 'auto';
+          if (rawPath && rawPath !== 'auto') {
+            const validated = resolvePythonInput(rawPath);
+            if (!validated.valid || !validated.pythonPath) {
+              sendJson(res, 400, { error: validated.error || 'Invalid Python path' });
+              return;
+            }
+            finalPath = validated.pythonPath;
+          }
+
+          const paths = getConfigPaths(options.workspaceRoot);
+          const existingScopeCfg = readJsonFileSafe(scope === 'global' ? paths.global : paths.workspace);
+          const nextPythonPatch: Record<string, unknown> = { interpreterPath: finalPath };
+          if (typeof body.activateInTerminal === 'boolean') {
+            nextPythonPatch.activateInTerminal = body.activateInTerminal;
+          }
+
+          const updatedScopeCfg = deepMerge(existingScopeCfg, { python: nextPythonPatch });
+          currentConfig = saveConfig(scope, options.workspaceRoot, updatedScopeCfg);
+          options.fsHooks?.onConfigChanged?.(currentConfig);
+          options.terminalHooks?.onConfigChanged?.(currentConfig);
+          options.lspHooks?.onConfigChanged?.(currentConfig);
+
+          const pyDiscovery = discoverPythonEnvironments(
+            options.workspaceRoot,
+            currentConfig.python?.interpreterPath || 'auto',
+          );
+          sendJson(res, 200, {
+            config: currentConfig,
+            ...pyDiscovery,
+          });
           return;
         }
 

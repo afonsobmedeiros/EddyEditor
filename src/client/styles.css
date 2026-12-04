@@ -1399,6 +1399,93 @@ textarea:focus {
   white-space: pre-wrap;
 }
 
+/* Python Environment Picker Modal & Status Bar */
+.status-pyenv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  padding: 0 6px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.status-pyenv-btn:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.status-pyenv-btn.venv {
+  color: var(--accent);
+}
+
+.pyenv-list {
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pyenv-row {
+  padding: 7px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.1s;
+}
+
+.pyenv-row:hover {
+  background: var(--bg-hover);
+}
+
+.pyenv-row.active {
+  background: var(--bg-active);
+  border-color: rgba(97, 175, 239, 0.35);
+}
+
+.pyenv-row-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pyenv-name {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.pyenv-active-tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.pyenv-path {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pyenv-manual-box {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
 /* Status bar LSP indicator */
 .status-lsp-btn {
   display: inline-flex;

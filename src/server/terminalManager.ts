@@ -10,6 +10,7 @@ import type {
   WsClientMessage,
   WsServerMessage,
 } from '../shared/types.js';
+import { discoverPythonEnvironments } from './pythonEnv.js';
 import type { TerminalHandlerHooks } from './server.js';
 import { detectInstalledShells } from './shells.js';
 
@@ -104,6 +105,21 @@ export class TerminalManager {
     env['TERM'] = 'xterm-256color';
     env['COLORTERM'] = 'truecolor';
     env['EDDY_WORKSPACE'] = this.workspaceRoot;
+
+    // Auto-activate selected Python virtual environment in new terminals when enabled
+    if (this.config.python?.activateInTerminal !== false) {
+      const { active } = discoverPythonEnvironments(
+        this.workspaceRoot,
+        this.config.python?.interpreterPath || 'auto',
+      );
+      if (active?.venvDir) {
+        env['VIRTUAL_ENV'] = active.venvDir;
+        const binDir = path.dirname(active.pythonPath);
+        const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+        env[pathKey] = `${binDir}${path.delimiter}${env[pathKey] || ''}`;
+      }
+    }
+
     if (customProfile?.env) {
       Object.assign(env, customProfile.env);
     }

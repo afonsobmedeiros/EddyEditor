@@ -485,6 +485,12 @@ class LspClientService {
         for (const fn of listeners) fn(msg.diagnostics);
       }
     } else if (msg.type === 'lsp:status') {
+      if (msg.status === 'stopped') {
+        for (const key of Array.from(this.openedDocs)) {
+          if (key.startsWith(`${msg.languageId}:`)) this.openedDocs.delete(key);
+        }
+        this.completionCache.clear();
+      }
       const prev = this.statusByLang.get(msg.languageId);
       const info: LspStatusInfo = {
         languageId: msg.languageId,

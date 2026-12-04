@@ -3,6 +3,7 @@ import type { EddyConfig } from '../shared/types.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
+import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
@@ -130,6 +131,7 @@ function createLayout(): HTMLElement {
           <span id="status-file">No file open</span>
         </div>
         <div class="status-right">
+          <button class="status-pyenv-btn" id="status-python" title="Select Python Virtual Environment / Interpreter">Py: —</button>
           <button class="status-lsp-btn" id="status-lsp" title="Click to configure LSP Servers">LSP: Idle</button>
           <span id="status-cursor">Ln 1, Col 1</span>
           <span id="status-indent">Spaces: 4</span>
@@ -231,6 +233,7 @@ async function bootstrapApp() {
   const statusIndentEl = document.getElementById('status-indent')!;
   const statusLangEl = document.getElementById('status-lang')!;
   const statusLspEl = document.getElementById('status-lsp')!;
+  const statusPythonEl = document.getElementById('status-python')!;
   const btnReadOnly = document.getElementById('btn-readonly')!;
   const btnZen = document.getElementById('btn-zen')!;
   const btnTerminal = document.getElementById('btn-terminal')!;
@@ -606,6 +609,25 @@ async function bootstrapApp() {
     }
   };
 
+  const updatePythonStatusBar = () => {
+    const state = store.get();
+    const env = state.activePythonEnv;
+    statusPythonEl.className = 'status-pyenv-btn';
+    if (!env) {
+      statusPythonEl.textContent = 'Py: Select Env';
+      statusPythonEl.title = 'No Python environment detected. Click to locate or browse.';
+      return;
+    }
+    const ver = env.version ? env.version.split('.').slice(0, 2).join('.') : '';
+    if (env.venvDir) {
+      statusPythonEl.classList.add('venv');
+      statusPythonEl.textContent = ver ? `Py ${ver} (${env.name})` : `Py (${env.name})`;
+    } else {
+      statusPythonEl.textContent = ver ? `Py ${ver} (System)` : `Py (${env.name})`;
+    }
+    statusPythonEl.title = `Python Environment: ${env.pythonPath} (${env.source})\nClick to switch or locate virtual environment`;
+  };
+
   lspClient.onStatusChange(() => updateLspStatusBar());
 
   const renderState = () => {
@@ -717,6 +739,7 @@ async function bootstrapApp() {
     }
 
     updateLspStatusBar();
+    updatePythonStatusBar();
   };
 
   store.subscribe(renderState);
@@ -729,6 +752,16 @@ async function bootstrapApp() {
     const cfg = store.get().config;
     for (const tab of store.get().tabs) {
       if (!tab.isBinary) {
+        lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
+      }
+    }
+  });
+  const pythonEnvModal = new PythonEnvModal(modalBackdrop, (msg) => {
+    notify(msg);
+    // Re-sync open Python tabs with the newly selected environment
+    const cfg = store.get().config;
+    for (const tab of store.get().tabs) {
+      if (!tab.isBinary && tab.languageId === 'python') {
         lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
       }
     }
@@ -749,6 +782,7 @@ async function bootstrapApp() {
     { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
     { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal.open() },
     { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal.open('lsp') },
+    { id: 'python-env', label: 'Python: Select Interpreter / Virtual Environment', run: () => void pythonEnvModal.open() },
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
   ];
 
@@ -791,6 +825,9 @@ async function bootstrapApp() {
   });
   statusLspEl.addEventListener('click', () => {
     void settingsModal.open('lsp');
+  });
+  statusPythonEl.addEventListener('click', () => {
+    void pythonEnvModal.open();
   });
   btnReadOnly.addEventListener('click', () => {
     store.set({ readOnly: !store.get().readOnly });
@@ -926,6 +963,8 @@ async function bootstrapApp() {
       shells: boot.shells,
       terminals: boot.terminals,
       lspServers: boot.lspServers || [],
+      pythonEnvs: boot.pythonEnvs || [],
+      activePythonEnv: boot.activePythonEnv || null,
       readOnly: boot.config.editor.readOnlyByDefault,
       sidebarVisible: savedSession?.sidebarVisible ?? true,
       terminalVisible: savedSession?.terminalVisible ?? false,

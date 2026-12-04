@@ -18,6 +18,7 @@ import type {
   WsClientMessage,
   WsServerMessage,
 } from '../shared/types.js';
+import { discoverPythonEnvironments } from './pythonEnv.js';
 import type { LspHandlerHooks } from './server.js';
 
 export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
@@ -249,7 +250,7 @@ interface WorkspaceProjectContext {
   pythonVenvDir: string | null;
 }
 
-function discoverProjectContext(workspaceRoot: string): WorkspaceProjectContext {
+function discoverProjectContext(workspaceRoot: string, configuredPythonPath = 'auto'): WorkspaceProjectContext {
   const dotnetSolutions: string[] = [];
   const dotnetProjects: string[] = [];
   const skipDirs = new Set(['node_modules', '.git', 'bin', 'obj', '.vs', '__pycache__', '.venv', 'venv', 'dist']);
@@ -279,38 +280,14 @@ function discoverProjectContext(workspaceRoot: string): WorkspaceProjectContext 
 
   scan(workspaceRoot, 0);
 
-  // Detect Python virtualenv in workspace or active environment
-  let pythonExecutable: string | null = null;
-  let pythonVenvDir: string | null = null;
-  const venvCandidates = [
-    path.join(workspaceRoot, '.venv'),
-    path.join(workspaceRoot, 'venv'),
-    path.join(workspaceRoot, 'env'),
-    process.env.VIRTUAL_ENV || '',
-    process.env.CONDA_PREFIX || '',
-  ].filter(Boolean);
-
-  for (const venvDir of venvCandidates) {
-    const pyBin =
-      process.platform === 'win32'
-        ? path.join(venvDir, 'Scripts', 'python.exe')
-        : path.join(venvDir, 'bin', 'python');
-    if (fs.existsSync(pyBin)) {
-      pythonExecutable = pyBin;
-      pythonVenvDir = venvDir;
-      break;
-    }
-  }
-  if (!pythonExecutable) {
-    pythonExecutable = resolveCommandInPath(process.platform === 'win32' ? 'python' : 'python3');
-  }
+  const { active } = discoverPythonEnvironments(workspaceRoot, configuredPythonPath);
 
   return {
     rootPath: workspaceRoot,
     dotnetSolutions,
     dotnetProjects,
-    pythonExecutable,
-    pythonVenvDir,
+    pythonExecutable: active?.pythonPath || null,
+    pythonVenvDir: active?.venvDir || null,
   };
 }
 
@@ -799,7 +776,7 @@ export class LspManager {
 
   constructor(workspaceRoot: string, config: EddyConfig) {
     this.workspaceRoot = path.resolve(workspaceRoot);
-    this.projectCtx = discoverProjectContext(this.workspaceRoot);
+    this.projectCtx = discoverProjectContext(this.workspaceRoot, config.python?.interpreterPath || 'auto');
     this.config = config;
     this.detectedServers = detectInstalledLanguageServers(config.lsp?.servers || []);
   }
@@ -812,6 +789,17 @@ export class LspManager {
     const prevConfig = this.config;
     this.config = config;
     this.detectedServers = detectInstalledLanguageServers(config.lsp?.servers || []);
+
+    const prevPy = prevConfig.python?.interpreterPath || 'auto';
+    const nextPy = config.python?.interpreterPath || 'auto';
+    if (prevPy !== nextPy) {
+      const { active } = discoverPythonEnvironments(this.workspaceRoot, nextPy);
+      this.projectCtx.pythonExecutable = active?.pythonPath || null;
+      this.projectCtx.pythonVenvDir = active?.venvDir || null;
+      if (this.processes.has('python')) {
+        this.stopLanguageServer('python');
+      }
+    }
 
     // Stop/restart any running server whose mode became 'off' or whose selected serverId changed
     for (const [langId, proc] of Array.from(this.processes.entries())) {
