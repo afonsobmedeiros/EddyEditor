@@ -318,6 +318,7 @@ const EXT_TO_LANG: Record<string, string> = {
   // Extras
   md: 'markdown',
   markdown: 'markdown',
+  mdx: 'markdown',
   yml: 'yaml',
   yaml: 'yaml',
   sh: 'shell',

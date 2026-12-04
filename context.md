@@ -17,6 +17,7 @@
   - 4 synchronized themes: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), `eddy-light`.
   - **Sticky Scroll:** lightweight reading bar pinning enclosing class/function/Kivy rule/heading while scrolling (`editor.stickyScroll`).
   - **Side-by-Side Split View (`Ctrl+\`):** dual `EditorPane` instances with draggable divider, secondary open-tab selector, focus tracking, "Open to the Side" tab context action, and live cross-pane sync.
+  - **GitHub Flavored Markdown Preview (`Ctrl+Shift+V` / `Ctrl+Shift+M`):** lazy-loaded `Code | Split | Preview` modes for `.md`/`.markdown`/`.mdx` files with full GFM (tables, task lists, strikethrough, autolinks), GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), syntax-highlighted code blocks with Copy button (`highlight.js`), KaTeX math (`$`/`$$`/`math`), Mermaid diagrams (`mermaid`), footnotes (`[^1]`), `<details>`/`<kbd>`, DOMPurify XSS sanitization, relative workspace images via `/api/fs/raw`, relative `.md` link navigation, proportional scroll sync, and GitHub Dark/Light themes.
   - **Session Persistence:** restores open tabs, active/secondary split files, sidebar, and terminal visibility per workspace root in `localStorage`.
   - Code folding, bracket matching, active-line & selection-match highlights, Read-Only toggle, Zen Reading Mode (`Alt+Z`), live disk reload.
 - **Directory Tree (Explorer):**
@@ -72,12 +73,14 @@ C:\Projetos\WebCodeEditor
         │   ├── themes.ts           # 4 CodeMirror 6 + xterm.js synchronized themes
         │   ├── languages.ts        # 12+ language descriptors including custom Kivy (.kv) mode
         │   ├── outline.ts          # Multi-language symbol extractor for Outline & Sticky Scroll
+        │   ├── markdownRenderer.ts # Lazy GitHub Flavored Markdown renderer (GFM, Alerts, hljs, KaTeX, Mermaid, DOMPurify)
         │   ├── autocomplete.ts     # Layered Layer 1 + Layer 2 (LSP) completion & snippet engine
         │   └── lspClient.ts        # CodeMirror 6 LSP client (hover, F12/Ctrl+Click def, diagnostics)
         └── components/
             ├── FileTree.ts         # Lazy explorer with filter & CRUD context menu
             ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder, Open to Side)
             ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
+            ├── MarkdownPreview.ts  # GitHub Markdown Preview pane (Code/Split/Preview, scroll sync, copy, link nav)
             ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
             ├── SettingsModal.ts    # 6-tab Settings UI (Editor, Autocomplete, LSP Servers, Browser, Terminal, JSON)
             ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
@@ -110,6 +113,7 @@ C:\Projetos\WebCodeEditor
 | `GET /api/fs/tree?path=<dir>` | Lazy immediate directory listing (folders first, `.gitignore`-filtered) |
 | `GET /api/fs/files` | Flat list of workspace files for Quick Open (up to 6,000) |
 | `GET /api/fs/file?path=<file>` | Reads UTF-8 text or detects binary file (8MB limit) |
+| `GET /api/fs/raw?path=<file>` | Streams workspace raw assets (images/SVG/media up to 25MB) for Markdown Preview |
 | `PUT /api/fs/file` | Writes `{ path, content }` |
 | `POST /api/fs/create` | Creates `{ path, type: "file" | "dir", content? }` |
 | `POST /api/fs/rename` | Renames `{ oldPath, newPath }` |
@@ -135,6 +139,8 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+Shift+F` | Search text / regex across workspace |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+\` | Toggle Split Editor View (side-by-side) |
+| `Ctrl+Shift+V` | Toggle GitHub Markdown Preview (full) |
+| `Ctrl+Shift+M` | Toggle GitHub Markdown Side-by-Side Split Preview |
 | `F12` / `Ctrl+Click` | Go to Definition (LSP) |
 | `Ctrl+.` | Quick Fix / Interactive Auto-Import tooltip (LSP) |
 | `Ctrl+Shift+Space` | Signature Help (parameter hints) |
@@ -174,6 +180,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-19`** (`perf(lsp): direct Node.js Pyright unwrap, background pre-warm, and smart project-load indexing gate`) — Unwrapped `pip`'s `pyright-langserver.exe` directly to `node.exe + langserver.index.js` (~10x faster boot), added silent background pre-warm on file open (keeping `Ctrl+Space` manual with zero typing popups), refined `waitIfIndexing` to gate only on actual solution/project loading (`2.5s` cap), and verified visually in real headless Chrome via CDP (Python `2.8s` cold / `<60ms` warm; C# Roslyn `1.5s`, down from `12.9s`).
 - [x] **`snapshot-20`** (`feat(python): add status bar Python virtualenv indicator, auto-discovery picker modal, OS browse, and LSP/terminal sync`) — Added `src/server/pythonEnv.ts` (scans workspace `.venv`/`venv`/`pyvenv.cfg`, Poetry, Conda, Pipenv, Pyenv, System + native OS folder/file picker), REST routes `/api/python/envs`, `/api/python/select`, `/api/python/browse`, clickable status bar badge, `src/client/components/PythonEnvModal.ts`, and automatic sync into Pyright/`pylsp` + newly created integrated terminals.
 - [x] **`snapshot-21`** (`fix(autocomplete): set csharp-ls default for .NET, warm up Roslyn semantic model, and restore smart anti-noise auto-typing`) — Switched default C# LSP from Roslyn to `csharp-ls` (keeping Roslyn selectable in Settings) after diagnosing Roslyn's empty local-member completion on `.slnx`, added post-load Roslyn semantic/completion warm-up & multi-token `$/progress` tracking, canceled stale in-flight identifier queries on structural triggers (`.`) and `Ctrl+Space` so CodeMirror never swallows member access, re-enabled `activateOnTyping: true` with `syntaxTree` anti-noise guards (comments, strings, numbers, decimal dots, camelCase backend ranking, no keyword dump when LSP is active), and verified live in headless Chrome against `MySocial.slnx`.
+- [x] **`snapshot-22`** (`feat(markdown): add GitHub Flavored Markdown Preview with Alerts, Mermaid, KaTeX, hljs, and Split mode`) — Added lazy-loaded GitHub Markdown Preview (`Code | Split | Preview` segmented toggle, `Ctrl+Shift+V` / `Ctrl+Shift+M`) via `src/client/editor/markdownRenderer.ts` and `src/client/components/MarkdownPreview.ts`, supporting GFM tables/task lists/strikethrough, GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), `highlight.js` syntax highlighting + Copy button, KaTeX math (`$`/`$$`), lazy Mermaid SVG diagrams, footnotes, `<details>`/`<kbd>`, DOMPurify XSS sanitization, safe `/api/fs/raw` local workspace images, relative `.md` link navigation, proportional scroll sync, and GitHub Dark/Light styling; verified end-to-end in headless Chrome.
 
 ---
 

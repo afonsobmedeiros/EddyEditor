@@ -23,6 +23,8 @@ export interface OpenTab {
   cursorCol: number;
 }
 
+export type MarkdownViewMode = 'code' | 'split' | 'preview';
+
 export interface AppState {
   bootstrap: WorkspaceBootstrap | null;
   config: EddyConfig | null;
@@ -36,6 +38,7 @@ export interface AppState {
   splitOpen: boolean;
   secondaryTabPath: string | null;
   focusedPane: 'primary' | 'secondary';
+  markdownMode: MarkdownViewMode;
   sidebarVisible: boolean;
   terminalVisible: boolean;
   zenMode: boolean;
@@ -59,6 +62,7 @@ class Store {
     splitOpen: false,
     secondaryTabPath: null,
     focusedPane: 'primary',
+    markdownMode: 'code',
     sidebarVisible: true,
     terminalVisible: false,
     zenMode: false,

@@ -3,6 +3,7 @@ import type { EddyConfig } from '../shared/types.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
+import { MarkdownPreview } from './components/MarkdownPreview.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
@@ -12,7 +13,7 @@ import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
-import { store, type OpenTab } from './state.js';
+import { store, type MarkdownViewMode, type OpenTab } from './state.js';
 
 function createLayout(): HTMLElement {
   const root = document.getElementById('app')!;
@@ -71,6 +72,11 @@ function createLayout(): HTMLElement {
           <div class="breadcrumbs hidden" id="breadcrumbs">
             <div class="breadcrumb-path" id="breadcrumb-path"></div>
             <div class="breadcrumb-actions">
+              <div class="md-mode-group hidden" id="md-mode-group" role="group" aria-label="Markdown view mode">
+                <button type="button" class="md-mode-btn" data-md-mode="code" title="Edit Markdown source">Code</button>
+                <button type="button" class="md-mode-btn" data-md-mode="split" title="Side-by-Side GitHub Preview (Ctrl+Shift+M)">Split</button>
+                <button type="button" class="md-mode-btn" data-md-mode="preview" title="Full GitHub Preview (Ctrl+Shift+V)">Preview</button>
+              </div>
               <span class="pill-tag readonly hidden" id="badge-readonly">READ ONLY</span>
               <span class="pill-tag" id="badge-lang">Plain Text</span>
             </div>
@@ -117,6 +123,16 @@ function createLayout(): HTMLElement {
                   <div>Pick an open tab above or click a file while this pane is focused.</div>
                 </div>
               </div>
+            </div>
+
+            <div class="split-resizer hidden" id="md-split-resizer"></div>
+
+            <div class="editor-pane-slot md-preview-pane hidden" id="pane-md-preview">
+              <div class="secondary-header md-preview-header" id="md-preview-header">
+                <span style="font-size:11px;color:var(--fg-muted);text-transform:uppercase;letter-spacing:0.04em">GitHub Markdown Preview</span>
+                <button class="icon-btn" id="btn-close-md-preview" title="Return to Code (Ctrl+Shift+V)" style="height:22px;padding:0 6px">✕</button>
+              </div>
+              <div class="md-preview-mount" id="md-preview-mount"></div>
             </div>
           </div>
 
@@ -180,11 +196,11 @@ function setupSidebarResizer() {
   });
 }
 
-function setupSplitResizer() {
+function setupSplitResizer(rightPaneId = 'pane-secondary', resizerId = 'split-resizer') {
   const host = document.getElementById('editor-host')!;
   const leftPane = document.getElementById('pane-primary')!;
-  const rightPane = document.getElementById('pane-secondary')!;
-  const resizer = document.getElementById('split-resizer')!;
+  const rightPane = document.getElementById(rightPaneId)!;
+  const resizer = document.getElementById(resizerId)!;
   let dragging = false;
 
   resizer.addEventListener('mousedown', (e) => {
@@ -211,7 +227,8 @@ function setupSplitResizer() {
 async function bootstrapApp() {
   createLayout();
   setupSidebarResizer();
-  setupSplitResizer();
+  setupSplitResizer('pane-secondary', 'split-resizer');
+  setupSplitResizer('pane-md-preview', 'md-split-resizer');
 
   api.initAuthToken();
   if (!api.getToken()) {
@@ -243,6 +260,35 @@ async function bootstrapApp() {
   const paneSecondaryEl = document.getElementById('pane-secondary')!;
   const splitResizerEl = document.getElementById('split-resizer')!;
   const secondarySelectEl = document.getElementById('secondary-file-select') as HTMLSelectElement;
+  const mdModeGroupEl = document.getElementById('md-mode-group')!;
+  const mdSplitResizerEl = document.getElementById('md-split-resizer')!;
+  const paneMdPreviewEl = document.getElementById('pane-md-preview')!;
+  const mdPreviewHeaderEl = document.getElementById('md-preview-header')!;
+
+  const markdownPreview = new MarkdownPreview(document.getElementById('md-preview-mount')!, {
+    onOpenFile: (relPath) => void openFile(relPath, true),
+    onNotify: notify,
+  });
+
+  const setMarkdownMode = (mode: MarkdownViewMode) => {
+    const active = store.getActiveTab();
+    if (!active || active.languageId !== 'markdown' || active.isBinary) {
+      if (mode !== 'code') notify('Open a Markdown (.md) file to use GitHub Preview');
+      store.set({ markdownMode: 'code' });
+      return;
+    }
+    store.set({ markdownMode: mode });
+  };
+
+  const toggleMarkdownPreview = (target: 'preview' | 'split') => {
+    const active = store.getActiveTab();
+    if (!active || active.languageId !== 'markdown' || active.isBinary) {
+      notify('Open a Markdown (.md) file to use GitHub Preview');
+      return;
+    }
+    const next: MarkdownViewMode = store.get().markdownMode === target ? 'code' : target;
+    store.set({ markdownMode: next });
+  };
 
   const terminalPanel = new TerminalPanel(
     document.getElementById('terminal-panel')!,
@@ -311,6 +357,12 @@ async function bootstrapApp() {
       onSaveRequest: (path) => void saveFile(path),
       onFocus: () => {
         if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
+      },
+      onScrollRatio: (path, ratio) => {
+        const s = store.get();
+        if (s.markdownMode === 'split' && s.activeTabPath === path) {
+          markdownPreview.syncScrollRatio(ratio);
+        }
       },
       getAutocompleteExtension: (filePath, langId, cfg) => createAutocompleteExtension(filePath, langId, cfg),
       getLspExtension: (filePath, langId, cfg) =>
@@ -649,11 +701,40 @@ async function bootstrapApp() {
     btnTerminal.classList.toggle('active', state.terminalVisible);
     btnSplit.classList.toggle('active', state.splitOpen);
 
-    editorHostEl.classList.toggle('split-active', state.splitOpen);
-    paneSecondaryEl.classList.toggle('hidden', !state.splitOpen);
-    splitResizerEl.classList.toggle('hidden', !state.splitOpen);
-    panePrimaryEl.classList.toggle('focused', !state.splitOpen || state.focusedPane === 'primary');
-    paneSecondaryEl.classList.toggle('focused', state.splitOpen && state.focusedPane === 'secondary');
+    const active = store.getActiveTab();
+    const isMdActive = Boolean(active && active.languageId === 'markdown' && !active.isBinary);
+    const activeMdMode: MarkdownViewMode = isMdActive ? state.markdownMode : 'code';
+    const showMdPreview = activeMdMode === 'preview' || activeMdMode === 'split';
+    const showCodeSplit = state.splitOpen && !showMdPreview;
+
+    editorHostEl.classList.toggle('split-active', showCodeSplit || activeMdMode === 'split');
+    panePrimaryEl.classList.toggle('hidden', activeMdMode === 'preview');
+    paneSecondaryEl.classList.toggle('hidden', !showCodeSplit);
+    splitResizerEl.classList.toggle('hidden', !showCodeSplit);
+    mdSplitResizerEl.classList.toggle('hidden', activeMdMode !== 'split');
+    paneMdPreviewEl.classList.toggle('hidden', !showMdPreview);
+    mdPreviewHeaderEl.classList.toggle('hidden', activeMdMode !== 'split');
+
+    if (activeMdMode !== 'split' && !showCodeSplit) {
+      panePrimaryEl.style.flex = '';
+      paneSecondaryEl.style.flex = '';
+      paneMdPreviewEl.style.flex = '';
+    }
+
+    panePrimaryEl.classList.toggle('focused', !showCodeSplit || state.focusedPane === 'primary');
+    paneSecondaryEl.classList.toggle('focused', showCodeSplit && state.focusedPane === 'secondary');
+
+    mdModeGroupEl.classList.toggle('hidden', !isMdActive);
+    if (isMdActive) {
+      mdModeGroupEl.querySelectorAll<HTMLButtonElement>('.md-mode-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mdMode === activeMdMode);
+      });
+    }
+
+    if (showMdPreview && active) {
+      const isDark = (config?.editor.theme || 'eddy-dark') !== 'eddy-light';
+      markdownPreview.render(active.path, active.content, isDark);
+    }
 
     // Sync secondary pane file selector dropdown
     secondarySelectEl.innerHTML = '';
@@ -683,7 +764,6 @@ async function bootstrapApp() {
     }
 
     tabBar.render(state.tabs, state.activeTabPath);
-    const active = store.getActiveTab();
     fileTree.setSelected(active?.path ?? state.activeTabPath);
 
     if (active) {
@@ -774,6 +854,8 @@ async function bootstrapApp() {
     { id: 'search', label: 'Search: Find in Workspace', shortcut: 'Ctrl+Shift+F', run: () => void quickOpenModal.open('search') },
     { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.getActiveTab()?.path; if (a) void saveFile(a); } },
     { id: 'split', label: 'View: Toggle Split Editor Side-by-Side', shortcut: 'Ctrl+\\', run: () => toggleSplit() },
+    { id: 'md-preview', label: 'Markdown: Toggle GitHub Preview', shortcut: 'Ctrl+Shift+V', run: () => toggleMarkdownPreview('preview') },
+    { id: 'md-split-preview', label: 'Markdown: Toggle Side-by-Side Preview', shortcut: 'Ctrl+Shift+M', run: () => toggleMarkdownPreview('split') },
     { id: 'new-file', label: 'File: New File...', run: () => void fileTree.promptCreate('file') },
     { id: 'new-dir', label: 'File: New Folder...', run: () => void fileTree.promptCreate('dir') },
     { id: 'sidebar', label: 'View: Toggle Explorer Sidebar', shortcut: 'Ctrl+B', run: () => store.set({ sidebarVisible: !store.get().sidebarVisible }) },
@@ -806,6 +888,15 @@ async function bootstrapApp() {
     void quickOpenModal.open('search');
   });
   btnSplit.addEventListener('click', () => toggleSplit());
+  mdModeGroupEl.querySelectorAll<HTMLButtonElement>('.md-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mdMode as MarkdownViewMode | undefined;
+      if (mode) setMarkdownMode(mode);
+    });
+  });
+  document.getElementById('btn-close-md-preview')!.addEventListener('click', () => {
+    setMarkdownMode('code');
+  });
   document.getElementById('btn-close-split')!.addEventListener('click', () => {
     store.set({ splitOpen: false, focusedPane: 'primary' });
   });
@@ -861,6 +952,18 @@ async function bootstrapApp() {
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       void quickOpenModal.open('search');
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+      const active = store.getActiveTab();
+      if (active && active.languageId === 'markdown' && !active.isBinary) {
+        e.preventDefault();
+        toggleMarkdownPreview('preview');
+      }
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'm') {
+      const active = store.getActiveTab();
+      if (active && active.languageId === 'markdown' && !active.isBinary) {
+        e.preventDefault();
+        toggleMarkdownPreview('split');
+      }
     } else if (mod && e.key === '\\') {
       e.preventDefault();
       toggleSplit();

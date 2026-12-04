@@ -32,6 +32,7 @@ export interface EditorPaneCallbacks {
   onCursorChange: (path: string, line: number, col: number) => void;
   onSaveRequest: (path: string) => void;
   onFocus?: () => void;
+  onScrollRatio?: (path: string, ratio: number) => void;
   getAutocompleteExtension?: (filePath: string, languageId: string, config: EddyConfig) => Extension;
   getLspExtension?: (path: string, languageId: string, config: EddyConfig) => Extension;
 }
@@ -250,8 +251,14 @@ export class EditorPane {
           }
           return false;
         },
-        scroll: () => {
+        scroll: (_ev, view) => {
           this.scheduleStickyUpdate();
+          if (this.activePath && this.callbacks.onScrollRatio) {
+            const maxScroll = view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight;
+            if (maxScroll > 0) {
+              this.callbacks.onScrollRatio(this.activePath, view.scrollDOM.scrollTop / maxScroll);
+            }
+          }
           return false;
         },
         focus: () => {

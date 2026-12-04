@@ -14,6 +14,7 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
   - **4 synchronized themes**: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), and `eddy-light`.
   - **Sticky Scroll** pinning enclosing classes/functions/Kivy rules at the top while scrolling.
   - **Side-by-Side Split View** (`Ctrl+\`) with draggable divider and live cross-pane sync.
+  - **GitHub Flavored Markdown Preview** (`Ctrl+Shift+V` / `Ctrl+Shift+M`): `Code | Split | Preview` modes with GFM tables, task lists, GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), syntax-highlighted code blocks with Copy button, KaTeX math, Mermaid diagrams, footnotes, local workspace images, relative `.md` link navigation, and live scroll sync (lazy-loaded on demand).
   - **Preview Tabs**, Read-Only mode, Zen Reading Mode (`Alt+Z`), code folding, and workspace session persistence.
   - **Quick Navigation**: Quick Open (`Ctrl+P`), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O`), Go to Line (`Ctrl+G`), and Workspace Search (`Ctrl+Shift+F`).
 - **12+ Languages Out of the Box**:
@@ -71,6 +72,8 @@ eddy . --no-open --port 4170
 | `Ctrl+Shift+F` | Search text / regex across workspace |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+\` | Toggle Split Editor View (side-by-side) |
+| `Ctrl+Shift+V` | Toggle GitHub Markdown Preview |
+| `Ctrl+Shift+M` | Toggle Side-by-Side Markdown Split Preview |
 | `F12` / `Ctrl+Click` | Go to Definition (LSP) |
 | `Ctrl+.` | Quick Fix / Interactive Auto-Import (LSP) |
 | `Ctrl+Shift+Space` | Signature Help (parameter hints) |

@@ -90,6 +90,10 @@ class EddyApiClient {
     return this.request(`/api/fs/file?path=${encodeURIComponent(relPath)}`);
   }
 
+  public getRawFileUrl(relPath: string): string {
+    return `/api/fs/raw?path=${encodeURIComponent(relPath)}&token=${encodeURIComponent(this.token)}`;
+  }
+
   public writeFile(relPath: string, content: string): Promise<{ path: string; size: number; mtimeMs: number }> {
     return this.request('/api/fs/file', {
       method: 'PUT',

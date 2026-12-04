@@ -7,8 +7,26 @@ import type { EddyConfig, FileEntry, FileReadResult, WsServerMessage } from '../
 import type { FsHandlerHooks } from './server.js';
 
 const MAX_READ_BYTES = 8 * 1024 * 1024; // 8MB safety limit for editor reading
+const MAX_RAW_ASSET_BYTES = 25 * 1024 * 1024; // 25MB limit for raw preview assets (images/media)
 const MAX_SEARCH_FILE_BYTES = 1 * 1024 * 1024; // 1MB per file during global search
 const MAX_QUICK_OPEN_FILES = 6000;
+
+const RAW_MIME_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.bmp': 'image/bmp',
+  '.avif': 'image/avif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.pdf': 'application/pdf',
+};
 
 function toPosix(relPath: string): string {
   return relPath.split(path.sep).join('/');
@@ -390,6 +408,42 @@ export class FsService {
             }
             const file = this.readFile(relPath);
             sendJson(res, 200, file);
+            return true;
+          }
+
+          if (pathname === '/api/fs/raw' && req.method === 'GET') {
+            const relPath = url.searchParams.get('path');
+            if (!relPath) {
+              sendJson(res, 400, { error: 'Missing query parameter: path' });
+              return true;
+            }
+            const absPath = this.resolveSafePath(relPath);
+            if (!fs.existsSync(absPath)) {
+              sendJson(res, 404, { error: `File not found: ${relPath}` });
+              return true;
+            }
+            const stat = fs.statSync(absPath);
+            if (!stat.isFile()) {
+              sendJson(res, 400, { error: `Not a file: ${relPath}` });
+              return true;
+            }
+            if (stat.size > MAX_RAW_ASSET_BYTES) {
+              sendJson(res, 413, { error: 'Asset exceeds 25MB limit' });
+              return true;
+            }
+            const ext = path.extname(absPath).toLowerCase();
+            const mime = RAW_MIME_TYPES[ext] || 'application/octet-stream';
+            const headers: Record<string, string | number> = {
+              'Content-Type': mime,
+              'Content-Length': stat.size,
+              'Cache-Control': 'no-cache',
+              'X-Content-Type-Options': 'nosniff',
+            };
+            if (ext === '.svg') {
+              headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+            }
+            res.writeHead(200, headers);
+            fs.createReadStream(absPath).pipe(res);
             return true;
           }
 
