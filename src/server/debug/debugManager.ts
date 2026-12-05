@@ -80,6 +80,10 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
   private readonly autoContinueEntry: boolean;
 
   private dap = new DapClient();
+  private activeDap: DapClient = this.dap;
+  private childDaps = new Set<DapClient>();
+  private latestBreakpoints = new Map<string, DebugBreakpoint[]>();
+  private latestExceptions = { uncaught: false, all: false };
   private helperProc: ChildProcessWithoutNullStreams | null = null;
   private activeThreadId = 1;
   private initialEntryHandled = false;
@@ -120,6 +124,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
   }
 
   public async start(breakpointsByPath: Map<string, DebugBreakpoint[]>): Promise<void> {
+    this.latestBreakpoints = new Map(breakpointsByPath);
     let initializedFired = false;
     let resolveInitialized: (() => void) | null = null;
     const initializedPromise = new Promise<void>((resolve) => {
@@ -132,15 +137,17 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     });
 
     this.dap.on('event:output', (body: Record<string, unknown>) => {
+      const rawCat = String(body.category || 'console');
+      if (rawCat === 'telemetry') return; // Filter debugpy internal telemetry ("ptvsddebugpy")
       const text = String(body.output || '');
       if (!text) return;
-      const rawCat = String(body.category || 'console');
       const category =
         rawCat === 'stderr' || rawCat === 'stdout' || rawCat === 'important' ? rawCat : 'console';
       this.emit('output', { category, text });
     });
 
     this.dap.on('event:stopped', (body: Record<string, unknown>) => {
+      this.activeDap = this.dap;
       const threadId = typeof body.threadId === 'number' ? body.threadId : this.activeThreadId;
       this.activeThreadId = threadId;
       const reason = String(body.reason || 'pause');
@@ -161,6 +168,11 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     this.dap.on('event:continued', (body: Record<string, unknown>) => {
       const threadId = typeof body.threadId === 'number' ? body.threadId : this.activeThreadId;
       this.emit('continued', { threadId });
+    });
+
+    // Support Python subprocess debugging (Bottle reloader=True, Flask debug=True, Django/Uvicorn --reload!)
+    this.dap.on('event:debugpyAttach', (body: Record<string, unknown>) => {
+      void this.attachSubprocess(body);
     });
 
     const finishTerminated = (code: number) => {
@@ -284,9 +296,116 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     await launchPromise;
   }
 
-  public async setBreakpoints(absPath: string, bps: DebugBreakpoint[]): Promise<DebugBreakpoint[]> {
+  private async attachSubprocess(body: Record<string, unknown>): Promise<void> {
+    if (this.terminated) return;
+    const connect = body.connect as { host?: string; port?: number } | undefined;
+    if (!connect?.port) return;
+
+    const childDap = new DapClient();
+    this.childDaps.add(childDap);
+
+    const subPid = body.subProcessId ? ` (PID ${body.subProcessId})` : '';
+    this.emit('output', { category: 'console', text: `[debugpy] Attached to subprocess${subPid}\n` });
+
+    let childInitFired = false;
+    let resolveChildInit: (() => void) | null = null;
+    const childInitP = new Promise<void>((r) => {
+      resolveChildInit = r;
+    });
+
+    childDap.on('event:initialized', () => {
+      childInitFired = true;
+      resolveChildInit?.();
+    });
+
+    childDap.on('event:output', (ev: Record<string, unknown>) => {
+      const rawCat = String(ev.category || 'console');
+      // Parent debugpy already pipes child stdout/stderr; only forward important/console diagnostics from child
+      if (rawCat === 'telemetry' || rawCat === 'stdout' || rawCat === 'stderr') return;
+      const text = String(ev.output || '');
+      if (!text) return;
+      this.emit('output', { category: rawCat === 'important' ? 'important' : 'console', text });
+    });
+
+    childDap.on('event:stopped', (ev: Record<string, unknown>) => {
+      this.activeDap = childDap;
+      const threadId = typeof ev.threadId === 'number' ? ev.threadId : this.activeThreadId;
+      this.activeThreadId = threadId;
+      this.emit('stopped', {
+        threadId,
+        reason: String(ev.reason || 'pause'),
+        description: typeof ev.description === 'string' ? ev.description : undefined,
+      });
+    });
+
+    childDap.on('event:continued', (ev: Record<string, unknown>) => {
+      const threadId = typeof ev.threadId === 'number' ? ev.threadId : this.activeThreadId;
+      this.emit('continued', { threadId });
+    });
+
+    childDap.on('event:debugpyAttach', (nested: Record<string, unknown>) => {
+      void this.attachSubprocess(nested);
+    });
+
+    const cleanupChild = () => {
+      this.childDaps.delete(childDap);
+      if (this.activeDap === childDap) this.activeDap = this.dap;
+      childDap.dispose();
+    };
+    childDap.on('event:terminated', cleanupChild);
+    childDap.on('close', cleanupChild);
+
+    try {
+      await childDap.connectTcp(connect.host || '127.0.0.1', connect.port, 30, 100);
+      await childDap.sendRequest('initialize', {
+        clientID: 'eddy',
+        clientName: 'Eddy Editor',
+        adapterID: 'python',
+        pathFormat: 'path',
+        linesStartAt1: true,
+        columnsStartAt1: true,
+        supportsVariableType: true,
+      });
+
+      const attachP = childDap.sendRequest('attach', body, 15000);
+      attachP.catch(() => {});
+
+      if (!childInitFired) {
+        await Promise.race([
+          childInitP,
+          attachP.then(() => undefined).catch(() => undefined),
+          new Promise<void>((r) => setTimeout(r, 3000)),
+        ]);
+      }
+
+      for (const [absPath, bps] of this.latestBreakpoints.entries()) {
+        await this.sendBreakpointsToClient(childDap, absPath, bps).catch(() => {});
+      }
+      if (this.latestExceptions.uncaught || this.latestExceptions.all) {
+        const filters = this.latestExceptions.all
+          ? ['raised', 'all', 'user-unhandled']
+          : ['uncaught', 'user-unhandled'];
+        await childDap.sendRequest('setExceptionBreakpoints', { filters }).catch(() => {});
+      }
+
+      await childDap.sendRequest('configurationDone', {}).catch(() => {});
+      await attachP;
+    } catch (err) {
+      cleanupChild();
+      this.emit('output', {
+        category: 'stderr',
+        text: `[debugpy] Subprocess attach failed: ${(err as Error).message}\n`,
+      });
+    }
+  }
+
+  private async sendBreakpointsToClient(
+    client: DapClient,
+    absPath: string,
+    bps: DebugBreakpoint[],
+  ): Promise<DebugBreakpoint[]> {
     const enabledBps = bps.filter((b) => b.enabled);
-    const body = await this.dap.sendRequest('setBreakpoints', {
+    const body = await client.sendRequest('setBreakpoints', {
       source: { path: absPath, name: path.basename(absPath) },
       breakpoints: enabledBps.map((b) => ({
         line: b.line,
@@ -310,7 +429,17 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     });
   }
 
+  public async setBreakpoints(absPath: string, bps: DebugBreakpoint[]): Promise<DebugBreakpoint[]> {
+    this.latestBreakpoints.set(absPath, bps);
+    const parentRes = await this.sendBreakpointsToClient(this.dap, absPath, bps);
+    for (const child of this.childDaps) {
+      await this.sendBreakpointsToClient(child, absPath, bps).catch(() => {});
+    }
+    return parentRes;
+  }
+
   public async setExceptionBreakpoints(uncaught: boolean, all: boolean): Promise<void> {
+    this.latestExceptions = { uncaught, all };
     const filters: string[] = [];
     if (all) {
       filters.push('raised', 'all', 'user-unhandled');
@@ -318,36 +447,39 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
       filters.push('uncaught', 'user-unhandled');
     }
     await this.dap.sendRequest('setExceptionBreakpoints', { filters }).catch(() => {});
+    for (const child of this.childDaps) {
+      await child.sendRequest('setExceptionBreakpoints', { filters }).catch(() => {});
+    }
   }
 
   public async continue(): Promise<void> {
-    await this.dap.sendRequest('continue', { threadId: this.activeThreadId });
+    await this.activeDap.sendRequest('continue', { threadId: this.activeThreadId });
   }
 
   public async pause(): Promise<void> {
-    await this.dap.sendRequest('pause', { threadId: this.activeThreadId });
+    await this.activeDap.sendRequest('pause', { threadId: this.activeThreadId });
   }
 
   public async next(): Promise<void> {
-    await this.dap.sendRequest('next', { threadId: this.activeThreadId });
+    await this.activeDap.sendRequest('next', { threadId: this.activeThreadId });
   }
 
   public async stepIn(): Promise<void> {
-    await this.dap.sendRequest('stepIn', { threadId: this.activeThreadId });
+    await this.activeDap.sendRequest('stepIn', { threadId: this.activeThreadId });
   }
 
   public async stepOut(): Promise<void> {
-    await this.dap.sendRequest('stepOut', { threadId: this.activeThreadId });
+    await this.activeDap.sendRequest('stepOut', { threadId: this.activeThreadId });
   }
 
   public async getThreads(): Promise<DebugThread[]> {
-    const body = (await this.dap.sendRequest('threads', {}).catch(() => ({}))) as Record<string, unknown>;
+    const body = (await this.activeDap.sendRequest('threads', {}).catch(() => ({}))) as Record<string, unknown>;
     const raw = (body.threads as Array<{ id: number; name?: string }>) || [];
     return raw.map((t) => ({ id: t.id, name: t.name || `Thread #${t.id}` }));
   }
 
   public async getStackFrames(threadId: number): Promise<DebugStackFrame[]> {
-    const body = await this.dap.sendRequest('stackTrace', {
+    const body = await this.activeDap.sendRequest('stackTrace', {
       threadId,
       startFrame: 0,
       levels: 40,
@@ -371,7 +503,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
   }
 
   public async getScopes(frameId: number): Promise<DebugScope[]> {
-    const body = await this.dap.sendRequest('scopes', { frameId });
+    const body = await this.activeDap.sendRequest('scopes', { frameId });
     const raw = (body.scopes as Array<{ name: string; variablesReference: number; expensive?: boolean }>) || [];
     return raw.map((s) => ({
       name: s.name,
@@ -381,7 +513,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
   }
 
   public async getVariables(variablesReference: number): Promise<DebugVariable[]> {
-    const body = await this.dap.sendRequest('variables', { variablesReference });
+    const body = await this.activeDap.sendRequest('variables', { variablesReference });
     const raw = (body.variables as Array<{
       name: string;
       value: string;
@@ -403,7 +535,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     frameId?: number,
     context: 'watch' | 'repl' | 'hover' = 'repl',
   ): Promise<{ result: string; typeName?: string; variablesReference: number }> {
-    const body = await this.dap.sendRequest('evaluate', {
+    const body = await this.activeDap.sendRequest('evaluate', {
       expression,
       ...(frameId !== undefined ? { frameId } : {}),
       context,
@@ -417,8 +549,14 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
 
   public async stop(): Promise<void> {
     this.terminated = true;
+    const terminate = this.launchRequestType === 'launch';
+    for (const child of Array.from(this.childDaps)) {
+      await child.sendRequest('disconnect', { terminateDebuggee: terminate }, 1000).catch(() => {});
+      child.dispose();
+    }
+    this.childDaps.clear();
     await this.dap
-      .sendRequest('disconnect', { terminateDebuggee: this.launchRequestType === 'launch' }, 1500)
+      .sendRequest('disconnect', { terminateDebuggee: terminate }, 1500)
       .catch(() => {});
     this.dap.dispose();
     if (this.helperProc && !this.helperProc.killed) {
@@ -653,7 +791,10 @@ export class DebugManager {
         }
       } else {
         launchArgs.args = expandedArgs;
-        launchArgs.env = profile.env || {};
+        launchArgs.env = {
+          PYDEVD_DISABLE_FILE_VALIDATION: '1',
+          ...(profile.env || {}),
+        };
         launchArgs.console = 'internalConsole';
         launchArgs.redirectOutput = true;
         launchArgs.stopOnEntry = Boolean(profile.stopOnEntry);
@@ -666,7 +807,10 @@ export class DebugManager {
           launchArgs.program = programAbs;
         }
         if (targetPython) {
-          launchArgs.python = [targetPython];
+          launchArgs.python = [targetPython, '-Xfrozen_modules=off'];
+        }
+        if (launchArgs.subProcess === undefined) {
+          launchArgs.subProcess = true;
         }
       }
       session = new DapBackedSession({
