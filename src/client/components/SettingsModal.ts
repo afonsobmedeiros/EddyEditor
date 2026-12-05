@@ -1,4 +1,5 @@
 import type {
+  DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
   LspActivationMode,
@@ -9,11 +10,17 @@ import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { store } from '../state.js';
 
-export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'browser' | 'terminal' | 'json';
+export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'debug' | 'browser' | 'terminal' | 'json';
+
+export interface SettingsModalHooks {
+  renderDebugTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
+  onConfigSaved?: (config: EddyConfig, debugAdapters?: DetectedDebugAdapter[]) => void;
+}
 
 export class SettingsModal {
   private backdrop: HTMLElement;
   private onNotify: (msg: string) => void;
+  private hooks: SettingsModalHooks;
   private activeTab: SettingsTab = 'editor';
   private scope: 'global' | 'workspace' = 'global';
   private draft: EddyConfig | null = null;
@@ -23,9 +30,10 @@ export class SettingsModal {
   private configPaths = { global: '', workspace: '' };
   private rawJsonText = '';
 
-  constructor(backdrop: HTMLElement, onNotify: (msg: string) => void) {
+  constructor(backdrop: HTMLElement, onNotify: (msg: string) => void, hooks: SettingsModalHooks = {}) {
     this.backdrop = backdrop;
     this.onNotify = onNotify;
+    this.hooks = hooks;
   }
 
   public async open(initialTab?: SettingsTab) {
@@ -107,6 +115,7 @@ export class SettingsModal {
           <button class="settings-tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Editor & Reading</button>
           <button class="settings-tab-btn ${this.activeTab === 'autocomplete' ? 'active' : ''}" data-tab="autocomplete">Autocomplete</button>
           <button class="settings-tab-btn ${this.activeTab === 'lsp' ? 'active' : ''}" data-tab="lsp">LSP Servers</button>
+          ${this.hooks.renderDebugTab ? `<button class="settings-tab-btn ${this.activeTab === 'debug' ? 'active' : ''}" data-tab="debug">Debug</button>` : ''}
           <button class="settings-tab-btn ${this.activeTab === 'browser' ? 'active' : ''}" data-tab="browser">Browser (eddy .)</button>
           <button class="settings-tab-btn ${this.activeTab === 'terminal' ? 'active' : ''}" data-tab="terminal">Terminal</button>
           <button class="settings-tab-btn ${this.activeTab === 'json' ? 'active' : ''}" data-tab="json">Raw JSON</button>
@@ -341,6 +350,10 @@ export class SettingsModal {
             this.render();
           }
         });
+      });
+    } else if (this.activeTab === 'debug' && this.hooks.renderDebugTab) {
+      this.hooks.renderDebugTab(body, d, () => {
+        this.rawJsonText = JSON.stringify(d, null, 2);
       });
     } else if (this.activeTab === 'browser') {
       const browserOptions = this.browsers
@@ -594,6 +607,7 @@ export class SettingsModal {
         lspServers: resp.lspServers,
       });
       this.onNotify(`Saved ${this.scope} settings`);
+      this.hooks.onConfigSaved?.(resp.config, resp.debugAdapters);
       this.close();
     } catch (err) {
       this.onNotify(`Failed to save settings: ${(err as Error).message}`);

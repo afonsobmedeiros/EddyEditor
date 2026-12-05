@@ -1,4 +1,5 @@
 import type {
+  DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
   FileEntry,
@@ -142,7 +143,7 @@ class EddyApiClient {
   public saveConfig(
     scope: 'global' | 'workspace',
     config: Record<string, unknown>,
-  ): Promise<{ config: EddyConfig; shells: ShellProfile[]; lspServers: DetectedLspServer[] }> {
+  ): Promise<{ config: EddyConfig; shells: ShellProfile[]; lspServers: DetectedLspServer[]; debugAdapters?: DetectedDebugAdapter[] }> {
     return this.request('/api/config', {
       method: 'PUT',
       body: JSON.stringify({ scope, config }),

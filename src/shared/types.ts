@@ -1,3 +1,12 @@
+import type {
+  DebugConfig,
+  DebugWsClientMessage,
+  DebugWsServerMessage,
+  DetectedDebugAdapter,
+} from './debugTypes.js';
+
+export type * from './debugTypes.js';
+
 export type BrowserMode = 'default' | 'custom' | 'none';
 
 export type ThemeId = 'eddy-dark' | 'monokai' | 'vscode-dark' | 'eddy-light';
@@ -137,6 +146,7 @@ export interface EddyConfig {
   autocomplete: AutocompleteConfig;
   lsp: LspConfig;
   python: PythonConfig;
+  debug: DebugConfig;
   terminal: TerminalConfig;
   explorer: ExplorerConfig;
 }
@@ -257,6 +267,7 @@ export interface WorkspaceBootstrap {
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
   lspServers: DetectedLspServer[];
+  debugAdapters?: DetectedDebugAdapter[];
   pythonEnvs: PythonEnvironment[];
   activePythonEnv: PythonEnvironment | null;
   config: EddyConfig;
@@ -285,7 +296,8 @@ export type WsClientMessage =
   | { type: 'lsp:definition'; requestId: string; languageId: string; path: string; line: number; character: number }
   | { type: 'lsp:signatureHelp'; requestId: string; languageId: string; path: string; line: number; character: number; triggerCharacter?: string }
   | { type: 'lsp:codeAction'; requestId: string; languageId: string; path: string; startLine: number; startChar: number; endLine: number; endChar: number }
-  | { type: 'lsp:codeActionResolve'; requestId: string; languageId: string; actionId: string };
+  | { type: 'lsp:codeActionResolve'; requestId: string; languageId: string; actionId: string }
+  | DebugWsClientMessage;
 
 export type WsServerMessage =
   | { type: 'terminal:created'; requestId?: string; session: TerminalSessionInfo }
@@ -312,4 +324,5 @@ export type WsServerMessage =
       message?: string;
       triggerCharacters?: string[];
       signatureTriggerCharacters?: string[];
-    };
+    }
+  | DebugWsServerMessage;

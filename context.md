@@ -36,6 +36,11 @@
   - Quick Open (`Ctrl+P` + `:line` shortcut), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O` via `src/client/editor/outline.ts`), Go to Line (`Ctrl+G`), Workspace Search (`Ctrl+Shift+F`).
 - **Multi-Instance Integrated Terminal:**
   - Docked resizable bottom panel (`@xterm/xterm` + `@lydell/node-pty` / ConPTY on Windows), auto-detecting installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, supporting multiple concurrent terminal tabs, rename, kill, clear, maximize, scrollback replay, and Ctrl+C/Ctrl+V ergonomics.
+- **Isolated Plug-and-Play Debug Plugin (`src/server/debug/` + `src/client/debug/`):**
+  - **100% Isolated & Easily Removable:** Self-contained backend + frontend plugin wired through 1 optional hook in `cli.ts`/`server.ts` and 1 `mountDebugFeature()` call in `main.ts`, plus a runtime master kill-switch (`debug.enabled` in Settings → `Debug`).
+  - **Plug & Play (Zero-Config `F5`):** Auto-detects and launches **Python** (`debugpy` using the active venv), **JavaScript & TypeScript** (built-in native Node.js Inspector CDP bridge), **C# / .NET** (`netcoredbg` with automatic `.csproj` discovery + `dotnet build` → `.dll` resolution), and **Ruby** (`rdbg` DAP over TCP).
+  - **Visual Studio-Style Configurability:** Multi-profile **Launch Profiles Modal** + `.eddy/launch.json` (program/module/dll, CLI args, `cwd`, `env` & `.env`, `preLaunchTask`, `launch`/`attach` port & PID, `stopOnEntry`, `justMyCode`, adapter override) + editable **Debug Adapters** table in Settings (`+ Add Row`).
+  - **Full Debugging UX:** Clickable CodeMirror breakpoint gutter (`F9`, right-click conditional breakpoints), paused-line highlight, hover variable evaluation, **Run & Debug Sidebar (`Ctrl+Shift+D`)** (Variables tree, Watch, Call Stack, Breakpoints, Exceptions), floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`/`Shift+F5`), and docked **Debug Console & REPL**.
 
 ---
 
@@ -52,7 +57,8 @@ C:\Projetos\WebCodeEditor
 ├── index.html                      # SPA entry HTML
 └── src/
     ├── shared/
-    │   └── types.ts                # Shared config, FS, shell, terminal, LSP & WS protocol contracts
+    │   ├── types.ts                # Shared config, FS, shell, terminal, LSP & WS protocol contracts
+    │   └── debugTypes.ts           # Isolated Debug & DAP protocol contracts
     ├── server/
     │   ├── cli.ts                  # `eddy` CLI argument parser, server boot, browser launch
     │   ├── config.ts               # Deep-merge global (~/.eddy/config.json) + workspace (.eddy/config.json)
@@ -62,7 +68,8 @@ C:\Projetos\WebCodeEditor
     │   ├── shells.ts               # Cross-platform installed shell auto-detection + custom profiles
     │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer + Python venv injection
     │   ├── pythonEnv.ts            # Python virtualenv detector (workspace, Poetry, Conda, Pipenv, Pyenv, System) + OS browse dialog
-    │   └── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge & installed server auto-detector
+    │   ├── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge & installed server auto-detector
+    │   └── debug/                  # Isolated backend Debug plugin (index, adapters, dapClient, nodeDapBridge, launchProfiles, debugManager)
     └── client/
         ├── main.ts                 # SPA bootstrap, split layout, shortcuts, component & LSP wiring
         ├── api.ts                  # Authenticated fetch wrapper + auto-reconnecting WS client
@@ -76,15 +83,16 @@ C:\Projetos\WebCodeEditor
         │   ├── markdownRenderer.ts # Lazy GitHub Flavored Markdown renderer (GFM, Alerts, hljs, KaTeX, Mermaid, DOMPurify)
         │   ├── autocomplete.ts     # Layered Layer 1 + Layer 2 (LSP) completion & snippet engine
         │   └── lspClient.ts        # CodeMirror 6 LSP client (hover, F12/Ctrl+Click def, diagnostics)
-        └── components/
-            ├── FileTree.ts         # Lazy explorer with filter & CRUD context menu
-            ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder, Open to Side)
-            ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
-            ├── MarkdownPreview.ts  # GitHub Markdown Preview pane (Code/Split/Preview, scroll sync, copy, link nav)
-            ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
-            ├── SettingsModal.ts    # 6-tab Settings UI (Editor, Autocomplete, LSP Servers, Browser, Terminal, JSON)
-            ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
-            └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
+        ├── components/
+        │   ├── FileTree.ts         # Lazy explorer with filter & CRUD context menu
+        │   ├── TabBar.ts           # Internal tabs (preview, dirty dot, drag-reorder, Open to Side)
+        │   ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
+        │   ├── MarkdownPreview.ts  # GitHub Markdown Preview pane (Code/Split/Preview, scroll sync, copy, link nav)
+        │   ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
+        │   ├── SettingsModal.ts    # 7-tab Settings UI (Editor, Autocomplete, LSP Servers, Debug, Browser, Terminal, JSON)
+        │   ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
+        │   └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
+        └── debug/                  # Isolated frontend Debug plugin (index, debugStore, debugClient, debugExtension, Sidebar, Toolbar, Console, LaunchProfileModal, DebugSettingsTab, debug.css)
 ```
 
 ---
@@ -105,6 +113,10 @@ C:\Projetos\WebCodeEditor
 | `GET /api/bootstrap` | Returns `WorkspaceBootstrap` (workspace, config, shells, terminals, detected LSP servers) |
 | `GET /api/browsers` | Returns detected installed browsers on the host |
 | `GET /api/lsp/servers` | Returns detected + recommended language servers on the host |
+| `GET /api/debug/adapters` | Returns detected + configured DAP debug adapters (Python, JS/TS, C#, Ruby, custom) |
+| `GET /api/debug/profiles` | Loads workspace `.eddy/launch.json` debug launch profiles |
+| `PUT /api/debug/profiles` | Saves visual/JSON launch profiles to `.eddy/launch.json` |
+| `GET /api/debug/state` | Returns current active debug session snapshot |
 | `GET /api/python/envs` | Scans workspace + Poetry/Conda/Pipenv/Pyenv/System for Python environments |
 | `POST /api/python/select` | Validates & saves selected Python interpreter/venv (workspace or global) and hot-reloads Python LSP + terminals |
 | `POST /api/python/browse` | Opens native OS file/folder dialog on host to pick a venv folder or `python.exe` |
@@ -125,6 +137,8 @@ C:\Projetos\WebCodeEditor
 - **Terminal (Server → Client):** `terminal:created`, `terminal:buffer`, `terminal:output`, `terminal:exit`, `terminal:list`, `terminal:error`
 - **LSP (Client → Server):** `lsp:open`, `lsp:change`, `lsp:save`, `lsp:close`, `lsp:restart`, `lsp:completion`, `lsp:completionResolve`, `lsp:hover`, `lsp:definition`, `lsp:signatureHelp`, `lsp:codeAction`, `lsp:codeActionResolve`
 - **LSP (Server → Client):** `lsp:completionResult`, `lsp:completionResolveResult`, `lsp:hoverResult`, `lsp:definitionResult`, `lsp:signatureHelpResult`, `lsp:codeActionResult`, `lsp:codeActionResolveResult`, `lsp:diagnostics`, `lsp:status`
+- **Debug (Client → Server):** `debug:start`, `debug:stop`, `debug:restart`, `debug:continue`, `debug:pause`, `debug:next`, `debug:stepIn`, `debug:stepOut`, `debug:setBreakpoints`, `debug:setExceptionBreakpoints`, `debug:selectFrame`, `debug:scopes`, `debug:variables`, `debug:evaluate`
+- **Debug (Server → Client):** `debug:state`, `debug:output`, `debug:breakpointsUpdated`, `debug:scopesResult`, `debug:variablesResult`, `debug:evaluateResult`, `debug:error`
 - **Filesystem (Server → Client):** `fs:change`
 
 ---
@@ -149,6 +163,11 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
+| `Ctrl+Shift+D` | Toggle Run & Debug sidebar |
+| `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
+| `Ctrl+Shift+F5` | Restart Debug session |
+| `F9` | Toggle Breakpoint on current line (right-click gutter for condition) |
+| `F10` / `F11` / `Shift+F11` | Step Over · Step Into · Step Out |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active editor tab |
 | `Ctrl+,` | Open Settings modal |
@@ -182,6 +201,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-21`** (`fix(autocomplete): set csharp-ls default for .NET, warm up Roslyn semantic model, and restore smart anti-noise auto-typing`) — Switched default C# LSP from Roslyn to `csharp-ls` (keeping Roslyn selectable in Settings) after diagnosing Roslyn's empty local-member completion on `.slnx`, added post-load Roslyn semantic/completion warm-up & multi-token `$/progress` tracking, canceled stale in-flight identifier queries on structural triggers (`.`) and `Ctrl+Space` so CodeMirror never swallows member access, re-enabled `activateOnTyping: true` with `syntaxTree` anti-noise guards (comments, strings, numbers, decimal dots, camelCase backend ranking, no keyword dump when LSP is active), and verified live in headless Chrome against `MySocial.slnx`.
 - [x] **`snapshot-22`** (`feat(markdown): add GitHub Flavored Markdown Preview with Alerts, Mermaid, KaTeX, hljs, and Split mode`) — Added lazy-loaded GitHub Markdown Preview (`Code | Split | Preview` segmented toggle, `Ctrl+Shift+V` / `Ctrl+Shift+M`) via `src/client/editor/markdownRenderer.ts` and `src/client/components/MarkdownPreview.ts`, supporting GFM tables/task lists/strikethrough, GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), `highlight.js` syntax highlighting + Copy button, KaTeX math (`$`/`$$`), lazy Mermaid SVG diagrams, footnotes, `<details>`/`<kbd>`, DOMPurify XSS sanitization, safe `/api/fs/raw` local workspace images, relative `.md` link navigation, proportional scroll sync, and GitHub Dark/Light styling; verified end-to-end in headless Chrome.
 - [x] **`snapshot-23`** (`fix(ui): show status bar Python virtual environment indicator only for Python/Kivy files`) — Hid `#status-python` in the status bar unless the active file uses a Python environment (`python` / `kivy`), keeping the Command Palette action available anytime.
+- [x] **`snapshot-24`** (`feat(debug): add isolated plug-and-play DAP Debug plugin for Python, JS/TS, C#, and Ruby with Visual Studio launch profiles`) — Built a 100% isolated, removable Debug plugin (`src/shared/debugTypes.ts`, `src/server/debug/`, `src/client/debug/`) with master `debug.enabled` kill-switch, native DAP client (stdio/TCP), built-in zero-dep Node.js Inspector CDP bridge (JS/TS), zero-config Plug & Play support for Python (`debugpy` + active venv), JavaScript/TypeScript, C# (`netcoredbg` + auto `dotnet build`), and Ruby (`rdbg` + syntax highlighting), Visual Studio-style Launch Profiles modal (`.eddy/launch.json`), editable Debug Adapters table in Settings, clickable breakpoint gutter (`F9`/conditional), paused-line highlight, hover variable evaluation, Run & Debug sidebar (`Variables`/`Watch`/`Call Stack`/`Breakpoints`), floating toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + REPL; verified end-to-end across all 4 languages + headless Chrome UI.
 
 ---
 

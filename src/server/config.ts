@@ -49,6 +49,15 @@ export const DEFAULT_CONFIG: EddyConfig = {
     interpreterPath: 'auto',
     activateInTerminal: true,
   },
+  debug: {
+    enabled: true,
+    openConsoleOnStart: true,
+    hoverEvaluation: true,
+    justMyCode: true,
+    breakOnUncaughtExceptions: true,
+    breakOnAllExceptions: false,
+    adapters: [],
+  },
   terminal: {
     defaultShell: 'auto',
     fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",

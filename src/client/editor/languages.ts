@@ -11,6 +11,7 @@ import { yaml } from '@codemirror/lang-yaml';
 import { StreamLanguage, type StringStream } from '@codemirror/language';
 import { csharp } from '@codemirror/legacy-modes/mode/clike';
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell';
+import { ruby } from '@codemirror/legacy-modes/mode/ruby';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
 import type { Extension } from '@codemirror/state';
@@ -127,6 +128,7 @@ const kivyLanguage = StreamLanguage.define<{ inString: string | null }>({
 
 const csharpLanguage = StreamLanguage.define(csharp);
 const powershellLanguage = StreamLanguage.define(powerShell);
+const rubyLanguage = StreamLanguage.define(ruby);
 const shellLanguage = StreamLanguage.define(shell);
 const tomlLanguage = StreamLanguage.define(toml);
 
@@ -152,6 +154,13 @@ const LANGUAGES: Record<string, LanguageDescriptor> = {
     badge: 'PY',
     color: '#4b8bbe',
     extension: () => python(),
+  },
+  ruby: {
+    id: 'ruby',
+    label: 'Ruby',
+    badge: 'RB',
+    color: '#cc342d',
+    extension: () => rubyLanguage,
   },
   javascript: {
     id: 'javascript',
@@ -268,6 +277,10 @@ const EXT_TO_LANG: Record<string, string> = {
   py: 'python',
   pyw: 'python',
   pyi: 'python',
+  // Ruby
+  rb: 'ruby',
+  rake: 'ruby',
+  gemspec: 'ruby',
   // JavaScript
   js: 'javascript',
   mjs: 'javascript',

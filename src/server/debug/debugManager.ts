@@ -1,0 +1,1000 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import type {
+  DebugBreakpoint,
+  DebugLaunchProfile,
+  DebugScope,
+  DebugSessionSnapshot,
+  DebugStackFrame,
+  DebugThread,
+  DebugVariable,
+  DebugWsClientMessage,
+  DebugWsServerMessage,
+  DetectedDebugAdapter,
+} from '../../shared/debugTypes.js';
+import type { EddyConfig } from '../../shared/types.js';
+import {
+  detectDebugAdapters,
+  findRubyExecutable,
+  resolvePythonForDebugpy,
+} from './adapters.js';
+import { DapClient, type DapRequest } from './dapClient.js';
+import {
+  buildAutoPlugAndPlayProfile,
+  discoverExecutableCsproj,
+  expandVariables,
+  loadEnvFile,
+  loadLaunchProfiles,
+  resolveBuiltDotnetDll,
+  saveLaunchProfiles,
+} from './launchProfiles.js';
+import { NodeInspectorSession, type DebugSessionAdapter } from './nodeDapBridge.js';
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function runShellCommand(
+  cmd: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  onOutput: (category: 'stdout' | 'stderr', text: string) => void,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const isWin = process.platform === 'win32';
+    const child = isWin
+      ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', cmd], { cwd, env, windowsHide: true })
+      : spawn('/bin/sh', ['-c', cmd], { cwd, env });
+
+    child.stdout.on('data', (d: Buffer) => onOutput('stdout', d.toString('utf8')));
+    child.stderr.on('data', (d: Buffer) => onOutput('stderr', d.toString('utf8')));
+    child.on('error', reject);
+    child.on('exit', (code) => resolve(code ?? 1));
+  });
+}
+
+/**
+ * Generic DAP-backed session wrapping DapClient (used by debugpy, netcoredbg, rdbg, and custom DAP adapters).
+ */
+class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
+  private readonly workspaceRoot: string;
+  private readonly adapter: DetectedDebugAdapter;
+  private readonly adapterID: string;
+  private readonly launchRequestType: 'launch' | 'attach';
+  private readonly launchArgs: Record<string, unknown>;
+  private readonly cwd: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly tcpSpawn?: { command: string; args: string[]; port: number };
+  private readonly attachTcp?: { host: string; port: number };
+  private readonly autoContinueEntry: boolean;
+
+  private dap = new DapClient();
+  private helperProc: ChildProcessWithoutNullStreams | null = null;
+  private activeThreadId = 1;
+  private initialEntryHandled = false;
+  private terminated = false;
+
+  constructor(opts: {
+    workspaceRoot: string;
+    adapter: DetectedDebugAdapter;
+    adapterID: string;
+    launchRequestType: 'launch' | 'attach';
+    launchArgs: Record<string, unknown>;
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    tcpSpawn?: { command: string; args: string[]; port: number };
+    attachTcp?: { host: string; port: number };
+    autoContinueEntry?: boolean;
+  }) {
+    super();
+    this.workspaceRoot = opts.workspaceRoot;
+    this.adapter = opts.adapter;
+    this.adapterID = opts.adapterID;
+    this.launchRequestType = opts.launchRequestType;
+    this.launchArgs = opts.launchArgs;
+    this.cwd = opts.cwd;
+    this.env = opts.env;
+    this.tcpSpawn = opts.tcpSpawn;
+    this.attachTcp = opts.attachTcp;
+    this.autoContinueEntry = Boolean(opts.autoContinueEntry);
+  }
+
+  private toRelPosix(absPath?: string): string | undefined {
+    if (!absPath) return undefined;
+    const rel = path.relative(this.workspaceRoot, absPath);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return rel.split(path.sep).join('/');
+    }
+    return absPath;
+  }
+
+  public async start(breakpointsByPath: Map<string, DebugBreakpoint[]>): Promise<void> {
+    let initializedFired = false;
+    let resolveInitialized: (() => void) | null = null;
+    const initializedPromise = new Promise<void>((resolve) => {
+      resolveInitialized = resolve;
+    });
+
+    this.dap.on('event:initialized', () => {
+      initializedFired = true;
+      resolveInitialized?.();
+    });
+
+    this.dap.on('event:output', (body: Record<string, unknown>) => {
+      const text = String(body.output || '');
+      if (!text) return;
+      const rawCat = String(body.category || 'console');
+      const category =
+        rawCat === 'stderr' || rawCat === 'stdout' || rawCat === 'important' ? rawCat : 'console';
+      this.emit('output', { category, text });
+    });
+
+    this.dap.on('event:stopped', (body: Record<string, unknown>) => {
+      const threadId = typeof body.threadId === 'number' ? body.threadId : this.activeThreadId;
+      this.activeThreadId = threadId;
+      const reason = String(body.reason || 'pause');
+      if (this.autoContinueEntry && !this.initialEntryHandled) {
+        this.initialEntryHandled = true;
+        if (reason !== 'breakpoint') {
+          void this.dap.sendRequest('continue', { threadId }).catch(() => {});
+          return;
+        }
+      }
+      this.emit('stopped', {
+        threadId,
+        reason,
+        description: typeof body.description === 'string' ? body.description : undefined,
+      });
+    });
+
+    this.dap.on('event:continued', (body: Record<string, unknown>) => {
+      const threadId = typeof body.threadId === 'number' ? body.threadId : this.activeThreadId;
+      this.emit('continued', { threadId });
+    });
+
+    const finishTerminated = (code: number) => {
+      if (this.terminated) return;
+      this.terminated = true;
+      // If a helper process (e.g. Ruby rdbg) is piping stdout, allow a brief drain before closing the session
+      if (this.helperProc && this.helperProc.exitCode === null) {
+        let done = false;
+        const emitNow = (c: number) => {
+          if (done) return;
+          done = true;
+          this.emit('terminated', c);
+        };
+        const timer = setTimeout(() => emitNow(code), 200);
+        this.helperProc.once('close', (c) => {
+          clearTimeout(timer);
+          emitNow(c ?? code);
+        });
+      } else {
+        setTimeout(() => this.emit('terminated', code), 40);
+      }
+    };
+
+    this.dap.on('event:terminated', () => finishTerminated(0));
+
+    this.dap.on('event:exited', (body: Record<string, unknown>) => {
+      const code = typeof body.exitCode === 'number' ? body.exitCode : 0;
+      finishTerminated(code);
+    });
+
+    this.dap.on('stderr', (text: string) => {
+      this.emit('output', { category: 'stderr', text });
+    });
+
+    this.dap.on('close', (code: number) => finishTerminated(code ?? 0));
+
+    this.dap.on('dapReverseRequest', (req: DapRequest) => {
+      // Reply cleanly to optional reverse requests so adapters never stall
+      this.dap.sendResponse(req, false, undefined, `Unsupported reverse request: ${req.command}`);
+    });
+
+    // Start transport
+    if (this.tcpSpawn) {
+      const { command, args, port } = this.tcpSpawn;
+      const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+      if (isWinBatch) {
+        this.helperProc = spawn(
+          process.env.COMSPEC || 'cmd.exe',
+          ['/d', '/s', '/c', `"${command}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`],
+          { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: true, windowsHide: true },
+        );
+      } else {
+        this.helperProc = spawn(command, args, {
+          cwd: this.cwd,
+          env: this.env,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true,
+        });
+      }
+      this.helperProc.stdout.on('data', (d: Buffer) => {
+        this.emit('output', { category: 'stdout', text: d.toString('utf8') });
+      });
+      this.helperProc.stderr.on('data', (d: Buffer) => {
+        const txt = d.toString('utf8');
+        if (!/DEBUGGER: Debugger can attach via/i.test(txt)) {
+          this.emit('output', { category: 'stderr', text: txt });
+        }
+      });
+      this.helperProc.on('exit', (code) => {
+        if (!this.terminated) {
+          this.terminated = true;
+          this.emit('terminated', code ?? 0);
+        }
+      });
+
+      await this.dap.connectTcp('127.0.0.1', port, 40, 150);
+    } else if (this.attachTcp) {
+      await this.dap.connectTcp(this.attachTcp.host, this.attachTcp.port, 20, 150);
+    } else {
+      const cmd = this.adapter.resolvedPath || this.adapter.command;
+      this.dap.startStdio(cmd, this.adapter.args, this.cwd, this.env);
+    }
+
+    // DAP Handshake Step 1: initialize
+    await this.dap.sendRequest('initialize', {
+      clientID: 'eddy',
+      clientName: 'Eddy Editor',
+      adapterID: this.adapterID,
+      pathFormat: 'path',
+      linesStartAt1: true,
+      columnsStartAt1: true,
+      supportsVariableType: true,
+      supportsVariablePaging: false,
+      supportsRunInTerminalRequest: false,
+      locale: 'en-US',
+    });
+
+    // DAP Handshake Step 2: send launch/attach (do NOT await yet — debugpy sends 'initialized' while launch is in-flight!)
+    const launchPromise = this.dap.sendRequest(this.launchRequestType, this.launchArgs, 20000);
+    // Avoid unhandled rejection if initialized times out first
+    launchPromise.catch(() => {});
+
+    // Wait for initialized event (or short timeout if adapter doesn't emit it before launch completes)
+    if (!initializedFired) {
+      await Promise.race([
+        initializedPromise,
+        launchPromise.then(() => undefined).catch(() => undefined),
+        new Promise<void>((r) => setTimeout(r, 4000)),
+      ]);
+    }
+
+    // DAP Handshake Step 3: send all breakpoints before configurationDone
+    for (const [absPath, bps] of breakpointsByPath.entries()) {
+      await this.setBreakpoints(absPath, bps).catch(() => {});
+    }
+
+    // DAP Handshake Step 4: configurationDone
+    await this.dap.sendRequest('configurationDone', {}).catch(() => {});
+
+    // Wait for launch/attach to finish
+    await launchPromise;
+  }
+
+  public async setBreakpoints(absPath: string, bps: DebugBreakpoint[]): Promise<DebugBreakpoint[]> {
+    const enabledBps = bps.filter((b) => b.enabled);
+    const body = await this.dap.sendRequest('setBreakpoints', {
+      source: { path: absPath, name: path.basename(absPath) },
+      breakpoints: enabledBps.map((b) => ({
+        line: b.line,
+        ...(b.condition ? { condition: b.condition } : {}),
+        ...(b.hitCondition ? { hitCondition: b.hitCondition } : {}),
+        ...(b.logMessage ? { logMessage: b.logMessage } : {}),
+      })),
+    });
+
+    const rawRes = (body.breakpoints as Array<{ verified?: boolean; line?: number; message?: string }>) || [];
+    let resIdx = 0;
+    return bps.map((bp) => {
+      if (!bp.enabled) return { ...bp, verified: false };
+      const info = rawRes[resIdx++];
+      return {
+        ...bp,
+        verified: Boolean(info?.verified ?? true),
+        line: typeof info?.line === 'number' && info.line > 0 ? info.line : bp.line,
+        message: info?.message,
+      };
+    });
+  }
+
+  public async setExceptionBreakpoints(uncaught: boolean, all: boolean): Promise<void> {
+    const filters: string[] = [];
+    if (all) {
+      filters.push('raised', 'all', 'user-unhandled');
+    } else if (uncaught) {
+      filters.push('uncaught', 'user-unhandled');
+    }
+    await this.dap.sendRequest('setExceptionBreakpoints', { filters }).catch(() => {});
+  }
+
+  public async continue(): Promise<void> {
+    await this.dap.sendRequest('continue', { threadId: this.activeThreadId });
+  }
+
+  public async pause(): Promise<void> {
+    await this.dap.sendRequest('pause', { threadId: this.activeThreadId });
+  }
+
+  public async next(): Promise<void> {
+    await this.dap.sendRequest('next', { threadId: this.activeThreadId });
+  }
+
+  public async stepIn(): Promise<void> {
+    await this.dap.sendRequest('stepIn', { threadId: this.activeThreadId });
+  }
+
+  public async stepOut(): Promise<void> {
+    await this.dap.sendRequest('stepOut', { threadId: this.activeThreadId });
+  }
+
+  public async getThreads(): Promise<DebugThread[]> {
+    const body = (await this.dap.sendRequest('threads', {}).catch(() => ({}))) as Record<string, unknown>;
+    const raw = (body.threads as Array<{ id: number; name?: string }>) || [];
+    return raw.map((t) => ({ id: t.id, name: t.name || `Thread #${t.id}` }));
+  }
+
+  public async getStackFrames(threadId: number): Promise<DebugStackFrame[]> {
+    const body = await this.dap.sendRequest('stackTrace', {
+      threadId,
+      startFrame: 0,
+      levels: 40,
+    });
+    const raw = (body.stackFrames as Array<{
+      id: number;
+      name?: string;
+      line?: number;
+      column?: number;
+      source?: { path?: string; name?: string };
+    }>) || [];
+
+    return raw.map((f) => ({
+      id: f.id,
+      name: f.name || '(frame)',
+      path: this.toRelPosix(f.source?.path),
+      sourceName: f.source?.name || (f.source?.path ? path.basename(f.source.path) : undefined),
+      line: f.line || 1,
+      column: f.column || 1,
+    }));
+  }
+
+  public async getScopes(frameId: number): Promise<DebugScope[]> {
+    const body = await this.dap.sendRequest('scopes', { frameId });
+    const raw = (body.scopes as Array<{ name: string; variablesReference: number; expensive?: boolean }>) || [];
+    return raw.map((s) => ({
+      name: s.name,
+      variablesReference: s.variablesReference || 0,
+      expensive: Boolean(s.expensive),
+    }));
+  }
+
+  public async getVariables(variablesReference: number): Promise<DebugVariable[]> {
+    const body = await this.dap.sendRequest('variables', { variablesReference });
+    const raw = (body.variables as Array<{
+      name: string;
+      value: string;
+      type?: string;
+      variablesReference?: number;
+      evaluateName?: string;
+    }>) || [];
+    return raw.slice(0, 150).map((v) => ({
+      name: v.name,
+      value: String(v.value ?? ''),
+      type: v.type,
+      variablesReference: v.variablesReference || 0,
+      evaluateName: v.evaluateName,
+    }));
+  }
+
+  public async evaluate(
+    expression: string,
+    frameId?: number,
+    context: 'watch' | 'repl' | 'hover' = 'repl',
+  ): Promise<{ result: string; typeName?: string; variablesReference: number }> {
+    const body = await this.dap.sendRequest('evaluate', {
+      expression,
+      ...(frameId !== undefined ? { frameId } : {}),
+      context,
+    });
+    return {
+      result: String(body.result ?? ''),
+      typeName: typeof body.type === 'string' ? body.type : undefined,
+      variablesReference: typeof body.variablesReference === 'number' ? body.variablesReference : 0,
+    };
+  }
+
+  public async stop(): Promise<void> {
+    this.terminated = true;
+    await this.dap
+      .sendRequest('disconnect', { terminateDebuggee: true }, 1500)
+      .catch(() => {});
+    this.dap.dispose();
+    if (this.helperProc && !this.helperProc.killed) {
+      try {
+        this.helperProc.kill();
+      } catch {
+        // ignore
+      }
+    }
+    this.helperProc = null;
+  }
+}
+
+export class DebugManager {
+  private readonly workspaceRoot: string;
+  private config: EddyConfig;
+  private broadcast: ((msg: DebugWsServerMessage) => void) | null = null;
+  private activeSession: (DebugSessionAdapter & EventEmitter) | null = null;
+  private lastLaunchProfile: DebugLaunchProfile | null = null;
+  private lastActiveFile: string | undefined;
+  private breakpointsByAbsPath = new Map<string, DebugBreakpoint[]>();
+  private snapshot: DebugSessionSnapshot = {
+    state: 'idle',
+    threads: [],
+    stackFrames: [],
+  };
+
+  constructor(workspaceRoot: string, config: EddyConfig) {
+    this.workspaceRoot = path.resolve(workspaceRoot);
+    this.config = config;
+  }
+
+  public attachBroadcast(fn: (msg: DebugWsServerMessage) => void) {
+    this.broadcast = fn;
+  }
+
+  public updateConfig(config: EddyConfig) {
+    const wasEnabled = this.config.debug?.enabled !== false;
+    this.config = config;
+    if (wasEnabled && config.debug?.enabled === false) {
+      void this.stopSession();
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.config.debug?.enabled !== false;
+  }
+
+  public getDetectedAdapters(): DetectedDebugAdapter[] {
+    return detectDebugAdapters(
+      this.workspaceRoot,
+      this.config.debug?.adapters || [],
+      this.config.python?.interpreterPath || 'auto',
+    );
+  }
+
+  public getProfiles(): DebugLaunchProfile[] {
+    return loadLaunchProfiles(this.workspaceRoot);
+  }
+
+  public saveProfiles(profiles: DebugLaunchProfile[]): DebugLaunchProfile[] {
+    return saveLaunchProfiles(this.workspaceRoot, profiles);
+  }
+
+  public getSnapshot(): DebugSessionSnapshot {
+    return this.snapshot;
+  }
+
+  private emitState(patch: Partial<DebugSessionSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...patch };
+    this.broadcast?.({ type: 'debug:state', snapshot: this.snapshot });
+  }
+
+  private emitOutput(category: 'console' | 'stdout' | 'stderr' | 'important', text: string) {
+    this.broadcast?.({ type: 'debug:output', category, text });
+  }
+
+  private resolveAbsPath(relOrAbs: string): string {
+    return path.isAbsolute(relOrAbs) ? path.normalize(relOrAbs) : path.resolve(this.workspaceRoot, relOrAbs);
+  }
+
+  private toRelPosix(absPath: string): string {
+    const rel = path.relative(this.workspaceRoot, absPath);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return rel.split(path.sep).join('/');
+    }
+    return absPath;
+  }
+
+  private resolveAdapterForProfile(profile: DebugLaunchProfile): DetectedDebugAdapter | null {
+    const detected = this.getDetectedAdapters();
+    if (profile.adapterId) {
+      const exact = detected.find((a) => a.id === profile.adapterId);
+      if (exact) return exact;
+    }
+    const lang = profile.type === 'typescript' ? 'typescript' : profile.type;
+    return (
+      detected.find((a) => a.languageId === lang && a.detected) ||
+      detected.find((a) => a.languageId === lang) ||
+      null
+    );
+  }
+
+  public async startSession(
+    requestedProfile: DebugLaunchProfile | undefined,
+    activeFileRel: string | undefined,
+    initialBreakpoints: DebugBreakpoint[] = [],
+  ): Promise<void> {
+    if (!this.isEnabled()) {
+      throw new Error('Debug module is disabled in Settings.');
+    }
+
+    await this.stopSession();
+
+    // Update breakpoint store from client
+    this.breakpointsByAbsPath.clear();
+    for (const bp of initialBreakpoints) {
+      const abs = this.resolveAbsPath(bp.path);
+      const list = this.breakpointsByAbsPath.get(abs) || [];
+      list.push(bp);
+      this.breakpointsByAbsPath.set(abs, list);
+    }
+
+    // Resolve Plug & Play auto-profile if none selected or type === 'auto'
+    let profile = requestedProfile;
+    if (!profile || profile.type === 'auto') {
+      const auto = buildAutoPlugAndPlayProfile(this.workspaceRoot, activeFileRel);
+      if (!auto) {
+        throw new Error(
+          'Could not auto-detect a debuggable file or project. Open a .py, .js, .ts, .cs, or .rb file, or create a Launch Profile.',
+        );
+      }
+      profile = auto;
+    }
+
+    this.lastLaunchProfile = profile;
+    this.lastActiveFile = activeFileRel;
+
+    const activeFileAbs = activeFileRel ? this.resolveAbsPath(activeFileRel) : undefined;
+    const adapter = this.resolveAdapterForProfile(profile);
+    if (!adapter) {
+      throw new Error(`No debug adapter registered for "${profile.type}". Configure one in Settings -> Debug.`);
+    }
+    if (!adapter.detected) {
+      throw new Error(
+        `Debug adapter "${adapter.name}" is not installed or not found. ${adapter.installHint || ''}`.trim(),
+      );
+    }
+
+    const sessionId = `dbg-${Date.now()}`;
+    this.emitState({
+      state: 'starting',
+      sessionId,
+      profileName: profile.name,
+      languageId: profile.type,
+      adapterName: adapter.name,
+      threads: [],
+      stackFrames: [],
+      pausedLocation: undefined,
+      errorMessage: undefined,
+    });
+    this.emitOutput('important', `▶ Starting Debug: ${profile.name} (${adapter.name})\n`);
+
+    // Resolve cwd, envFile, env, args, program
+    const cwd = profile.cwd
+      ? expandVariables(profile.cwd, this.workspaceRoot, activeFileAbs)
+      : activeFileAbs
+        ? path.dirname(activeFileAbs)
+        : this.workspaceRoot;
+
+    const mergedEnv: NodeJS.ProcessEnv = { ...process.env };
+    if (profile.envFile) {
+      const envAbs = this.resolveAbsPath(expandVariables(profile.envFile, this.workspaceRoot, activeFileAbs));
+      Object.assign(mergedEnv, loadEnvFile(envAbs));
+    }
+    if (profile.env) {
+      for (const [k, v] of Object.entries(profile.env)) {
+        mergedEnv[k] = expandVariables(String(v), this.workspaceRoot, activeFileAbs);
+      }
+    }
+
+    const expandedArgs = (profile.args || []).map((a) => expandVariables(a, this.workspaceRoot, activeFileAbs));
+    let programAbs = profile.program
+      ? this.resolveAbsPath(expandVariables(profile.program, this.workspaceRoot, activeFileAbs))
+      : activeFileAbs || '';
+
+    // Execute explicit preLaunchTask if configured
+    if (profile.preLaunchTask?.trim()) {
+      const taskCmd = expandVariables(profile.preLaunchTask, this.workspaceRoot, activeFileAbs);
+      this.emitOutput('console', `$ ${taskCmd}\n`);
+      const code = await runShellCommand(taskCmd, cwd, mergedEnv, (cat, text) => this.emitOutput(cat, text));
+      if (code !== 0) {
+        throw new Error(`preLaunchTask failed with exit code ${code}`);
+      }
+    }
+
+    const justMyCode = profile.justMyCode ?? this.config.debug?.justMyCode ?? true;
+    let session: (DebugSessionAdapter & EventEmitter) | null = null;
+
+    // 1. Native Node.js Inspector Bridge (JavaScript / TypeScript)
+    if (adapter.transport === 'builtin-node') {
+      if (!programAbs || !fs.existsSync(programAbs)) {
+        throw new Error(`JavaScript/TypeScript file not found: ${programAbs || '(none)'}`);
+      }
+      session = new NodeInspectorSession({
+        workspaceRoot: this.workspaceRoot,
+        programAbs,
+        args: expandedArgs,
+        cwd,
+        env: mergedEnv,
+        stopOnEntry: profile.stopOnEntry,
+        nodeExecutable: adapter.resolvedPath || process.execPath,
+      });
+    }
+    // 2. Python (debugpy)
+    else if (profile.type === 'python') {
+      const { targetPython } = resolvePythonForDebugpy(
+        this.workspaceRoot,
+        this.config.python?.interpreterPath || 'auto',
+      );
+      const launchArgs: Record<string, unknown> = {
+        cwd,
+        args: expandedArgs,
+        env: profile.env || {},
+        console: 'internalConsole',
+        redirectOutput: true,
+        justMyCode,
+        stopOnEntry: Boolean(profile.stopOnEntry),
+        ...(profile.extraArgs || {}),
+      };
+      if (profile.request === 'attach') {
+        launchArgs.connect = { host: profile.host || '127.0.0.1', port: profile.port || 5678 };
+      } else {
+        if (profile.module) {
+          launchArgs.module = profile.module;
+        } else {
+          if (!programAbs || !fs.existsSync(programAbs)) {
+            throw new Error(`Python script not found: ${programAbs || '(none)'}`);
+          }
+          launchArgs.program = programAbs;
+        }
+        if (targetPython) {
+          launchArgs.python = [targetPython];
+        }
+      }
+      session = new DapBackedSession({
+        workspaceRoot: this.workspaceRoot,
+        adapter,
+        adapterID: 'python',
+        launchRequestType: profile.request,
+        launchArgs,
+        cwd,
+        env: mergedEnv,
+      });
+    }
+    // 3. C# (.NET via netcoredbg)
+    else if (profile.type === 'csharp') {
+      let dllPath = programAbs;
+      if (profile.request === 'launch') {
+        if (!dllPath || !dllPath.toLowerCase().endsWith('.dll')) {
+          const csprojAbs = profile.module
+            ? this.resolveAbsPath(expandVariables(profile.module, this.workspaceRoot, activeFileAbs))
+            : discoverExecutableCsproj(this.workspaceRoot, activeFileAbs);
+          if (!csprojAbs || !fs.existsSync(csprojAbs)) {
+            throw new Error(
+              'Could not locate an executable .csproj to build/debug. Specify "program" (.dll) or "module" (.csproj) in a Launch Profile.',
+            );
+          }
+          this.emitOutput('console', `Building ${path.basename(csprojAbs)} (Debug)...\n`);
+          const buildCode = await runShellCommand(
+            `dotnet build "${csprojAbs}" -c Debug --nologo`,
+            path.dirname(csprojAbs),
+            mergedEnv,
+            (cat, text) => this.emitOutput(cat, text),
+          );
+          if (buildCode !== 0) {
+            throw new Error(`dotnet build failed with exit code ${buildCode}`);
+          }
+          const builtDll = resolveBuiltDotnetDll(csprojAbs);
+          if (!builtDll) {
+            throw new Error(`Build succeeded but output .dll was not found under ${path.dirname(csprojAbs)}\\bin\\Debug`);
+          }
+          dllPath = builtDll;
+          this.emitOutput('console', `Resolved .NET binary: ${dllPath}\n`);
+        }
+      }
+
+      const launchArgs: Record<string, unknown> =
+        profile.request === 'attach'
+          ? { processId: profile.processId, ...(profile.extraArgs || {}) }
+          : {
+              program: dllPath,
+              args: expandedArgs,
+              cwd: profile.cwd ? cwd : path.dirname(dllPath),
+              env: profile.env || {},
+              console: 'internalConsole',
+              stopAtEntry: Boolean(profile.stopOnEntry),
+              justMyCode,
+              ...(profile.extraArgs || {}),
+            };
+
+      session = new DapBackedSession({
+        workspaceRoot: this.workspaceRoot,
+        adapter,
+        adapterID: 'coreclr',
+        launchRequestType: profile.request,
+        launchArgs,
+        cwd: profile.cwd ? cwd : path.dirname(dllPath || this.workspaceRoot),
+        env: mergedEnv,
+      });
+    }
+    // 4. Ruby (rdbg DAP over TCP)
+    else if (profile.type === 'ruby') {
+      if (profile.request === 'attach') {
+        session = new DapBackedSession({
+          workspaceRoot: this.workspaceRoot,
+          adapter,
+          adapterID: 'rdbg',
+          launchRequestType: 'attach',
+          launchArgs: { ...(profile.extraArgs || {}) },
+          cwd,
+          env: mergedEnv,
+          attachTcp: { host: profile.host || '127.0.0.1', port: profile.port || 12345 },
+        });
+      } else {
+        if (!programAbs || !fs.existsSync(programAbs)) {
+          throw new Error(`Ruby script not found: ${programAbs || '(none)'}`);
+        }
+        const port = await getFreePort();
+        const rdbgBin = adapter.resolvedPath || adapter.command;
+        const rubyExe = findRubyExecutable();
+        // Ensure Ruby's bin directory is on PATH so rdbg.bat resolves ruby.exe cleanly
+        if (rubyExe) {
+          const rubyDir = path.dirname(rubyExe);
+          mergedEnv.PATH = `${rubyDir}${path.delimiter}${mergedEnv.PATH || ''}`;
+        }
+        // Use --open (NOT --open=vscode) so rdbg auto-detects DAP via Content-Length without trying to spawn VS Code!
+        const rdbgArgs = [
+          '--open',
+          '--host=127.0.0.1',
+          `--port=${port}`,
+          '--',
+          programAbs,
+          ...expandedArgs,
+        ];
+
+        session = new DapBackedSession({
+          workspaceRoot: this.workspaceRoot,
+          adapter,
+          adapterID: 'rdbg',
+          launchRequestType: 'attach',
+          launchArgs: {
+            localfs: true,
+            ...(profile.stopOnEntry ? {} : { stopOnEntry: false }),
+            ...(profile.extraArgs || {}),
+          },
+          cwd,
+          env: mergedEnv,
+          tcpSpawn: { command: rdbgBin, args: rdbgArgs, port },
+          autoContinueEntry: !profile.stopOnEntry,
+        });
+      }
+    }
+    // 5. Generic custom DAP adapter (any language user adds in Debug Adapters table!)
+    else {
+      const launchArgs: Record<string, unknown> = {
+        program: programAbs,
+        args: expandedArgs,
+        cwd,
+        env: profile.env || {},
+        stopOnEntry: Boolean(profile.stopOnEntry),
+        ...(profile.extraArgs || {}),
+      };
+      session = new DapBackedSession({
+        workspaceRoot: this.workspaceRoot,
+        adapter,
+        adapterID: profile.type,
+        launchRequestType: profile.request,
+        launchArgs,
+        cwd,
+        env: mergedEnv,
+        ...(adapter.transport === 'tcp' && profile.port
+          ? { attachTcp: { host: profile.host || '127.0.0.1', port: profile.port } }
+          : {}),
+      });
+    }
+
+    this.activeSession = session;
+
+    session.on('output', ({ category, text }: { category: 'console' | 'stdout' | 'stderr' | 'important'; text: string }) => {
+      this.emitOutput(category, text);
+    });
+
+    session.on('stopped', async (ev: { threadId: number; reason?: string; description?: string; frames?: DebugStackFrame[] }) => {
+      if (this.activeSession !== session) return;
+      try {
+        const threads = await session!.getThreads().catch(() => [{ id: ev.threadId, name: `Thread #${ev.threadId}` }]);
+        const frames = ev.frames && ev.frames.length > 0
+          ? ev.frames
+          : await session!.getStackFrames(ev.threadId).catch(() => []);
+        const top = frames[0];
+        this.emitState({
+          state: 'paused',
+          activeThreadId: ev.threadId,
+          activeFrameId: top?.id,
+          threads,
+          stackFrames: frames,
+          pausedLocation: top?.path
+            ? {
+                path: top.path,
+                line: top.line,
+                column: top.column,
+                reason: ev.reason,
+                description: ev.description,
+              }
+            : undefined,
+        });
+      } catch (err) {
+        this.emitOutput('stderr', `Failed to read stack trace: ${(err as Error).message}\n`);
+      }
+    });
+
+    session.on('continued', () => {
+      if (this.activeSession !== session) return;
+      this.emitState({
+        state: 'running',
+        pausedLocation: undefined,
+        stackFrames: [],
+        activeFrameId: undefined,
+      });
+    });
+
+    session.on('terminated', (code: number) => {
+      if (this.activeSession !== session) return;
+      this.activeSession = null;
+      this.emitOutput('important', `■ Debug session ended (exit code ${code ?? 0})\n`);
+      this.emitState({
+        state: 'idle',
+        pausedLocation: undefined,
+        threads: [],
+        stackFrames: [],
+        activeFrameId: undefined,
+      });
+    });
+
+    try {
+      await session.start(this.breakpointsByAbsPath);
+      if (this.config.debug?.breakOnUncaughtExceptions || this.config.debug?.breakOnAllExceptions) {
+        await session
+          .setExceptionBreakpoints(
+            Boolean(this.config.debug?.breakOnUncaughtExceptions),
+            Boolean(this.config.debug?.breakOnAllExceptions),
+          )
+          .catch(() => {});
+      }
+      if (this.activeSession === session && this.snapshot.state === 'starting') {
+        this.emitState({ state: 'running' });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.emitOutput('stderr', `Debug launch failed: ${msg}\n`);
+      await session.stop().catch(() => {});
+      if (this.activeSession === session) this.activeSession = null;
+      this.emitState({
+        state: 'error',
+        errorMessage: msg,
+        pausedLocation: undefined,
+        threads: [],
+        stackFrames: [],
+      });
+      throw err;
+    }
+  }
+
+  public async stopSession(): Promise<void> {
+    const sess = this.activeSession;
+    this.activeSession = null;
+    if (sess) {
+      await sess.stop().catch(() => {});
+      this.emitOutput('important', '■ Debug session stopped\n');
+    }
+    if (this.snapshot.state !== 'idle') {
+      this.emitState({
+        state: 'idle',
+        pausedLocation: undefined,
+        threads: [],
+        stackFrames: [],
+        activeFrameId: undefined,
+        errorMessage: undefined,
+      });
+    }
+  }
+
+  public async handleWsMessage(
+    msg: DebugWsClientMessage,
+    send: (payload: DebugWsServerMessage) => void,
+  ): Promise<void> {
+    try {
+      if (msg.type === 'debug:start') {
+        await this.startSession(msg.profile, msg.activeFile, msg.breakpoints || []);
+      } else if (msg.type === 'debug:stop') {
+        await this.stopSession();
+      } else if (msg.type === 'debug:restart') {
+        await this.startSession(
+          this.lastLaunchProfile || undefined,
+          msg.activeFile || this.lastActiveFile,
+          msg.breakpoints || Array.from(this.breakpointsByAbsPath.values()).flat(),
+        );
+      } else if (msg.type === 'debug:continue') {
+        await this.activeSession?.continue();
+      } else if (msg.type === 'debug:pause') {
+        await this.activeSession?.pause();
+      } else if (msg.type === 'debug:next') {
+        await this.activeSession?.next();
+      } else if (msg.type === 'debug:stepIn') {
+        await this.activeSession?.stepIn();
+      } else if (msg.type === 'debug:stepOut') {
+        await this.activeSession?.stepOut();
+      } else if (msg.type === 'debug:setBreakpoints') {
+        const abs = this.resolveAbsPath(msg.path);
+        this.breakpointsByAbsPath.set(abs, msg.breakpoints);
+        if (this.activeSession) {
+          const verified = await this.activeSession.setBreakpoints(abs, msg.breakpoints);
+          send({ type: 'debug:breakpointsUpdated', path: this.toRelPosix(abs), breakpoints: verified });
+        }
+      } else if (msg.type === 'debug:setExceptionBreakpoints') {
+        await this.activeSession?.setExceptionBreakpoints(msg.uncaught, msg.all);
+      } else if (msg.type === 'debug:selectFrame') {
+        const frame = this.snapshot.stackFrames.find((f) => f.id === msg.frameId);
+        if (frame) {
+          this.emitState({
+            activeFrameId: frame.id,
+            pausedLocation: frame.path
+              ? { path: frame.path, line: frame.line, column: frame.column, reason: this.snapshot.pausedLocation?.reason }
+              : this.snapshot.pausedLocation,
+          });
+        }
+      } else if (msg.type === 'debug:scopes') {
+        const scopes = this.activeSession ? await this.activeSession.getScopes(msg.frameId) : [];
+        send({ type: 'debug:scopesResult', requestId: msg.requestId, scopes });
+      } else if (msg.type === 'debug:variables') {
+        const variables = this.activeSession ? await this.activeSession.getVariables(msg.variablesReference) : [];
+        send({
+          type: 'debug:variablesResult',
+          requestId: msg.requestId,
+          variablesReference: msg.variablesReference,
+          variables,
+        });
+      } else if (msg.type === 'debug:evaluate') {
+        if (!this.activeSession) {
+          send({ type: 'debug:evaluateResult', requestId: msg.requestId, error: 'No active debug session' });
+          return;
+        }
+        try {
+          const res = await this.activeSession.evaluate(msg.expression, msg.frameId, msg.context || 'repl');
+          send({
+            type: 'debug:evaluateResult',
+            requestId: msg.requestId,
+            result: res.result,
+            typeName: res.typeName,
+            variablesReference: res.variablesReference,
+          });
+        } catch (err) {
+          send({
+            type: 'debug:evaluateResult',
+            requestId: msg.requestId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } catch (err) {
+      send({
+        type: 'debug:error',
+        requestId: 'requestId' in msg ? msg.requestId : undefined,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}

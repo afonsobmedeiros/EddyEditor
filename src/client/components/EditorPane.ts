@@ -35,6 +35,7 @@ export interface EditorPaneCallbacks {
   onScrollRatio?: (path: string, ratio: number) => void;
   getAutocompleteExtension?: (filePath: string, languageId: string, config: EddyConfig) => Extension;
   getLspExtension?: (path: string, languageId: string, config: EddyConfig) => Extension;
+  getDebugExtension?: (filePath: string, config: EddyConfig) => Extension;
 }
 
 export class EditorPane {
@@ -64,6 +65,7 @@ export class EditorPane {
   private indentComp = new Compartment();
   private autocompleteComp = new Compartment();
   private lspComp = new Compartment();
+  private debugComp = new Compartment();
 
   // Preserve scroll/cursor/undo state per open file path
   private savedStates = new Map<string, { state: EditorState; scrollTop: number; scrollLeft: number }>();
@@ -84,6 +86,11 @@ export class EditorPane {
 
   public getActivePath(): string | null {
     return this.activePath;
+  }
+
+  public getCurrentLine(): number {
+    if (!this.view) return 1;
+    return this.view.state.doc.lineAt(this.view.state.selection.main.head).number;
   }
 
   private recomputeSymbols(docText: string) {
@@ -176,6 +183,11 @@ export class EditorPane {
             ? this.callbacks.getLspExtension(this.activePath, lang.id, config)
             : [],
         ),
+        this.debugComp.reconfigure(
+          this.callbacks.getDebugExtension
+            ? this.callbacks.getDebugExtension(this.activePath, config)
+            : [],
+        ),
       ],
     });
     this.recomputeSymbols(this.view.state.doc.toString());
@@ -236,6 +248,11 @@ export class EditorPane {
       this.lspComp.of(
         this.callbacks.getLspExtension
           ? this.callbacks.getLspExtension(filePath, languageId, config)
+          : [],
+      ),
+      this.debugComp.of(
+        this.callbacks.getDebugExtension
+          ? this.callbacks.getDebugExtension(filePath, config)
           : [],
       ),
       EditorView.domEventHandlers({

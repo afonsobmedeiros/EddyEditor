@@ -1,0 +1,419 @@
+import type { DebugLaunchProfile } from '../../shared/debugTypes.js';
+import { debugClient } from './debugClient.js';
+import { debugStore } from './debugStore.js';
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const PROFILE_TEMPLATES: Record<string, () => DebugLaunchProfile> = {
+  python: () => ({
+    id: `py-${Date.now()}`,
+    name: 'Python: Launch Script',
+    type: 'python',
+    request: 'launch',
+    program: '${file}',
+    cwd: '${workspaceFolder}',
+    args: [],
+    env: {},
+    justMyCode: true,
+    stopOnEntry: false,
+  }),
+  csharp: () => ({
+    id: `cs-${Date.now()}`,
+    name: '.NET / C#: Build & Launch',
+    type: 'csharp',
+    request: 'launch',
+    module: '',
+    program: '',
+    cwd: '${workspaceFolder}',
+    args: [],
+    env: { ASPNETCORE_ENVIRONMENT: 'Development' },
+    justMyCode: true,
+    stopOnEntry: false,
+  }),
+  javascript: () => ({
+    id: `js-${Date.now()}`,
+    name: 'Node.js: Launch JS / TS',
+    type: 'javascript',
+    request: 'launch',
+    program: '${file}',
+    cwd: '${workspaceFolder}',
+    args: [],
+    env: {},
+    stopOnEntry: false,
+  }),
+  ruby: () => ({
+    id: `rb-${Date.now()}`,
+    name: 'Ruby: Launch Script (rdbg)',
+    type: 'ruby',
+    request: 'launch',
+    program: '${file}',
+    cwd: '${workspaceFolder}',
+    args: [],
+    env: {},
+    stopOnEntry: false,
+  }),
+  attach: () => ({
+    id: `att-${Date.now()}`,
+    name: 'Attach: Python Remote (5678)',
+    type: 'python',
+    request: 'attach',
+    host: '127.0.0.1',
+    port: 5678,
+  }),
+};
+
+/**
+ * Visual Studio-style Launch Profiles configurator (.eddy/launch.json).
+ * Supports both visual property forms AND raw JSON editing.
+ */
+export class LaunchProfileModal {
+  private backdrop: HTMLElement;
+  private onNotify: (msg: string) => void;
+  private draft: DebugLaunchProfile[] = [];
+  private selectedId: string | null = null;
+  private viewTab: 'form' | 'json' = 'form';
+  private rawJsonText = '';
+  private launchJsonPath = '';
+
+  constructor(backdrop: HTMLElement, onNotify: (msg: string) => void) {
+    this.backdrop = backdrop;
+    this.onNotify = onNotify;
+  }
+
+  public async open() {
+    const res = await debugClient.loadProfiles().catch(() => ({
+      profiles: debugStore.get().profiles,
+      launchJsonPath: debugStore.get().launchJsonPath,
+    }));
+    this.draft = JSON.parse(JSON.stringify(res.profiles || [])) as DebugLaunchProfile[];
+    this.launchJsonPath = res.launchJsonPath || '.eddy/launch.json';
+    this.selectedId = this.draft[0]?.id || null;
+    this.viewTab = 'form';
+    this.rawJsonText = JSON.stringify({ version: '0.2.0', configurations: this.draft }, null, 2);
+    this.render();
+    this.backdrop.classList.remove('hidden');
+  }
+
+  public close() {
+    this.backdrop.classList.add('hidden');
+    this.backdrop.innerHTML = '';
+  }
+
+  private getSelected(): DebugLaunchProfile | null {
+    return this.draft.find((p) => p.id === this.selectedId) || null;
+  }
+
+  private captureFormToSelected() {
+    const cur = this.getSelected();
+    if (!cur || this.viewTab !== 'form') return;
+    const modal = this.backdrop.querySelector('.dbg-profiles-modal');
+    if (!modal) return;
+
+    const val = (id: string) => (modal.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`#${id}`)?.value ?? '').trim();
+    const chk = (id: string) => Boolean(modal.querySelector<HTMLInputElement>(`#${id}`)?.checked);
+
+    cur.name = val('lp-name') || cur.name;
+    cur.type = val('lp-type') || cur.type;
+    cur.request = val('lp-request') === 'attach' ? 'attach' : 'launch';
+    cur.program = val('lp-program') || undefined;
+    cur.module = val('lp-module') || undefined;
+    cur.cwd = val('lp-cwd') || undefined;
+    cur.envFile = val('lp-envfile') || undefined;
+    cur.preLaunchTask = val('lp-prelaunch') || undefined;
+    cur.adapterId = val('lp-adapter') || undefined;
+    cur.stopOnEntry = chk('lp-stop-entry');
+    cur.justMyCode = chk('lp-jmc');
+
+    const argsRaw = val('lp-args');
+    cur.args = argsRaw ? argsRaw.split(/\s+/).filter(Boolean) : [];
+
+    const envLines = (modal.querySelector<HTMLTextAreaElement>('#lp-env')?.value || '').split(/\r?\n/);
+    const envObj: Record<string, string> = {};
+    for (const line of envLines) {
+      const idx = line.indexOf('=');
+      if (idx > 0) {
+        const k = line.slice(0, idx).trim();
+        const v = line.slice(idx + 1).trim();
+        if (k) envObj[k] = v;
+      }
+    }
+    cur.env = Object.keys(envObj).length > 0 ? envObj : undefined;
+
+    cur.host = val('lp-host') || undefined;
+    const portNum = Number(val('lp-port'));
+    cur.port = Number.isFinite(portNum) && portNum > 0 ? portNum : undefined;
+    const pidNum = Number(val('lp-pid'));
+    cur.processId = Number.isFinite(pidNum) && pidNum > 0 ? pidNum : undefined;
+  }
+
+  private render() {
+    const selected = this.getSelected();
+    const adapters = debugStore.get().adapters;
+
+    const listHtml =
+      this.draft.length === 0
+        ? '<div class="dbg-empty" style="padding:12px">No custom profiles yet.<br>Use a template below to create one, or keep using Plug & Play!</div>'
+        : this.draft
+            .map(
+              (p) =>
+                `<div class="dbg-lp-item ${p.id === this.selectedId ? 'active' : ''}" data-lp-id="${escapeHtml(p.id)}">` +
+                `<div class="dbg-lp-item-name">${escapeHtml(p.name)}</div>` +
+                `<div class="dbg-lp-item-meta">${escapeHtml(p.type)} · ${escapeHtml(p.request)}</div>` +
+                `</div>`,
+            )
+            .join('');
+
+    let rightPaneHtml = '';
+    if (this.viewTab === 'json') {
+      rightPaneHtml = `
+        <div class="dbg-lp-json-wrap">
+          <p class="settings-hint">Direct Visual Studio / VS Code compatible <code>.eddy/launch.json</code> configuration:</p>
+          <textarea id="lp-raw-json" class="raw-json-area" spellcheck="false">${escapeHtml(this.rawJsonText)}</textarea>
+        </div>
+      `;
+    } else if (!selected) {
+      rightPaneHtml = `
+        <div class="dbg-empty" style="padding:28px">
+          Select a profile on the left or click a template button to create a Visual Studio-style launch configuration.<br/><br/>
+          Variables supported: <code>\${workspaceFolder}</code>, <code>\${file}</code>, <code>\${fileDirname}</code>, <code>\${fileBasename}</code>.
+        </div>
+      `;
+    } else {
+      const envText = selected.env
+        ? Object.entries(selected.env)
+            .map(([k, v]) => `${k}=${v}`)
+            .join('\n')
+        : '';
+      const adapterOpts = [
+        `<option value="">Auto (Best detected for ${escapeHtml(selected.type)})</option>`,
+        ...adapters.map(
+          (a) =>
+            `<option value="${escapeHtml(a.id)}" ${selected.adapterId === a.id ? 'selected' : ''}>${escapeHtml(a.name)} (${escapeHtml(a.languageId)})${a.detected ? '' : ' [Not installed]'}</option>`,
+        ),
+      ].join('');
+
+      rightPaneHtml = `
+        <div class="dbg-lp-form">
+          <div class="dbg-lp-grid">
+            <label>Profile Name<input type="text" id="lp-name" value="${escapeHtml(selected.name)}" /></label>
+            <label>Language / Type
+              <select id="lp-type">
+                ${['python', 'csharp', 'javascript', 'typescript', 'ruby'].map((t) => `<option value="${t}" ${selected.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+              </select>
+            </label>
+            <label>Request Mode
+              <select id="lp-request">
+                <option value="launch" ${selected.request === 'launch' ? 'selected' : ''}>Launch</option>
+                <option value="attach" ${selected.request === 'attach' ? 'selected' : ''}>Attach</option>
+              </select>
+            </label>
+            <label>Debug Adapter Override
+              <select id="lp-adapter">${adapterOpts}</select>
+            </label>
+          </div>
+
+          <div class="dbg-lp-grid">
+            <label>Program / Script / DLL
+              <input type="text" id="lp-program" value="${escapeHtml(selected.program || '')}" placeholder="\${file} or Api/bin/Debug/net10.0/Api.dll" />
+            </label>
+            <label>Module (Python -m) or .csproj (.NET)
+              <input type="text" id="lp-module" value="${escapeHtml(selected.module || '')}" placeholder="e.g. pytest or Api/Api.csproj" />
+            </label>
+          </div>
+
+          <div class="dbg-lp-grid">
+            <label>CLI Arguments (space-separated)
+              <input type="text" id="lp-args" value="${escapeHtml((selected.args || []).join(' '))}" placeholder="--port 8080 --verbose" />
+            </label>
+            <label>Working Directory (cwd)
+              <input type="text" id="lp-cwd" value="${escapeHtml(selected.cwd || '')}" placeholder="\${workspaceFolder}" />
+            </label>
+          </div>
+
+          <div class="dbg-lp-grid">
+            <label>Pre-Launch Task (Shell command before start)
+              <input type="text" id="lp-prelaunch" value="${escapeHtml(selected.preLaunchTask || '')}" placeholder="e.g. dotnet build or npm run build" />
+            </label>
+            <label>.env File Path
+              <input type="text" id="lp-envfile" value="${escapeHtml(selected.envFile || '')}" placeholder=".env" />
+            </label>
+          </div>
+
+          <div class="dbg-lp-grid three">
+            <label>Attach Host
+              <input type="text" id="lp-host" value="${escapeHtml(selected.host || '')}" placeholder="127.0.0.1" />
+            </label>
+            <label>Attach Port
+              <input type="number" id="lp-port" value="${selected.port ?? ''}" placeholder="5678" />
+            </label>
+            <label>Attach Process ID (PID)
+              <input type="number" id="lp-pid" value="${selected.processId ?? ''}" placeholder="12345" />
+            </label>
+          </div>
+
+          <label class="dbg-lp-full">Environment Variables (one KEY=VALUE per line)
+            <textarea id="lp-env" rows="3" spellcheck="false" placeholder="ASPNETCORE_ENVIRONMENT=Development&#10;DEBUG=1">${escapeHtml(envText)}</textarea>
+          </label>
+
+          <div class="dbg-lp-checks">
+            <label><input type="checkbox" id="lp-stop-entry" ${selected.stopOnEntry ? 'checked' : ''} /> Stop on Entry</label>
+            <label><input type="checkbox" id="lp-jmc" ${selected.justMyCode !== false ? 'checked' : ''} /> Just My Code</label>
+          </div>
+
+          <div class="dbg-lp-item-actions">
+            <button type="button" class="btn-secondary" id="lp-dup">Duplicate</button>
+            <button type="button" class="btn-secondary" id="lp-del" style="color:var(--danger)">Delete Profile</button>
+          </div>
+        </div>
+      `;
+    }
+
+    this.backdrop.innerHTML = `
+      <div class="modal dbg-profiles-modal" style="width:min(920px, 95vw);height:min(680px, 90vh)">
+        <div class="modal-header">
+          <div>
+            <strong>Debug Launch Profiles</strong>
+            <span class="settings-hint" style="margin-left:10px">${escapeHtml(this.launchJsonPath)}</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="md-mode-group">
+              <button type="button" class="md-mode-btn ${this.viewTab === 'form' ? 'active' : ''}" id="lp-tab-form">Visual Editor</button>
+              <button type="button" class="md-mode-btn ${this.viewTab === 'json' ? 'active' : ''}" id="lp-tab-json">launch.json</button>
+            </div>
+            <button type="button" class="icon-btn" id="lp-close">✕</button>
+          </div>
+        </div>
+
+        <div class="dbg-lp-body">
+          <aside class="dbg-lp-list-col">
+            <div class="dbg-lp-list">${listHtml}</div>
+            <div class="dbg-lp-templates">
+              <div class="dbg-lp-tpl-title">+ Add Profile Template</div>
+              <div class="dbg-lp-tpl-btns">
+                <button type="button" class="btn-secondary" data-tpl="python">+ Python</button>
+                <button type="button" class="btn-secondary" data-tpl="csharp">+ C# / .NET</button>
+                <button type="button" class="btn-secondary" data-tpl="javascript">+ JS / TS</button>
+                <button type="button" class="btn-secondary" data-tpl="ruby">+ Ruby</button>
+                <button type="button" class="btn-secondary" data-tpl="attach">+ Attach</button>
+              </div>
+            </div>
+          </aside>
+          <div class="dbg-lp-editor-col">${rightPaneHtml}</div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="lp-cancel">Cancel</button>
+          <button type="button" class="btn-primary" id="lp-save">Save Profiles</button>
+        </div>
+      </div>
+    `;
+
+    this.bindEvents();
+  }
+
+  private bindEvents() {
+    this.backdrop.querySelector('#lp-close')?.addEventListener('click', () => this.close());
+    this.backdrop.querySelector('#lp-cancel')?.addEventListener('click', () => this.close());
+
+    this.backdrop.querySelector('#lp-tab-form')?.addEventListener('click', () => {
+      if (this.viewTab === 'json') {
+        try {
+          const parsed = JSON.parse(this.backdrop.querySelector<HTMLTextAreaElement>('#lp-raw-json')?.value || '{}');
+          const list = Array.isArray(parsed) ? parsed : parsed.configurations;
+          if (!Array.isArray(list)) throw new Error('Expected "configurations" array');
+          this.draft = list;
+          if (!this.draft.some((p) => p.id === this.selectedId)) {
+            this.selectedId = this.draft[0]?.id || null;
+          }
+        } catch (err) {
+          this.onNotify(`Invalid launch.json: ${(err as Error).message}`);
+          return;
+        }
+      }
+      this.viewTab = 'form';
+      this.render();
+    });
+
+    this.backdrop.querySelector('#lp-tab-json')?.addEventListener('click', () => {
+      this.captureFormToSelected();
+      this.rawJsonText = JSON.stringify({ version: '0.2.0', configurations: this.draft }, null, 2);
+      this.viewTab = 'json';
+      this.render();
+    });
+
+    this.backdrop.querySelectorAll<HTMLElement>('[data-lp-id]').forEach((row) => {
+      row.addEventListener('click', () => {
+        this.captureFormToSelected();
+        this.selectedId = row.dataset.lpId || null;
+        this.render();
+      });
+    });
+
+    this.backdrop.querySelectorAll<HTMLButtonElement>('[data-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.captureFormToSelected();
+        const factory = PROFILE_TEMPLATES[btn.dataset.tpl || 'python'];
+        if (!factory) return;
+        const next = factory();
+        this.draft.push(next);
+        this.selectedId = next.id;
+        this.viewTab = 'form';
+        this.render();
+      });
+    });
+
+    this.backdrop.querySelector('#lp-dup')?.addEventListener('click', () => {
+      this.captureFormToSelected();
+      const cur = this.getSelected();
+      if (!cur) return;
+      const copy: DebugLaunchProfile = {
+        ...JSON.parse(JSON.stringify(cur)),
+        id: `prof-${Date.now()}`,
+        name: `${cur.name} (Copy)`,
+      };
+      this.draft.push(copy);
+      this.selectedId = copy.id;
+      this.render();
+    });
+
+    this.backdrop.querySelector('#lp-del')?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      this.draft = this.draft.filter((p) => p.id !== this.selectedId);
+      this.selectedId = this.draft[0]?.id || null;
+      this.render();
+    });
+
+    this.backdrop.querySelector('#lp-save')?.addEventListener('click', async () => {
+      if (this.viewTab === 'json') {
+        try {
+          const parsed = JSON.parse(this.backdrop.querySelector<HTMLTextAreaElement>('#lp-raw-json')?.value || '{}');
+          const list = Array.isArray(parsed) ? parsed : parsed.configurations;
+          if (!Array.isArray(list)) throw new Error('Expected "configurations" array');
+          this.draft = list;
+        } catch (err) {
+          this.onNotify(`Invalid launch.json: ${(err as Error).message}`);
+          return;
+        }
+      } else {
+        this.captureFormToSelected();
+      }
+
+      try {
+        const res = await debugClient.saveProfiles(this.draft);
+        if (this.selectedId && res.profiles.some((p) => p.id === this.selectedId)) {
+          debugStore.set({ selectedProfileId: this.selectedId }, true);
+        }
+        this.onNotify(`Saved ${res.profiles.length} debug profile(s) to .eddy/launch.json`);
+        this.close();
+      } catch (err) {
+        this.onNotify(`Failed to save profiles: ${(err as Error).message}`);
+      }
+    });
+  }
+}

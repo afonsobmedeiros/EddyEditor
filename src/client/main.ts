@@ -6,9 +6,10 @@ import { FileTree } from './components/FileTree.js';
 import { MarkdownPreview } from './components/MarkdownPreview.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
-import { SettingsModal } from './components/SettingsModal.js';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
+import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
@@ -344,6 +345,8 @@ async function bootstrapApp() {
     }
   };
 
+  let debugFeature: DebugFeatureHandle | null = null;
+
   const editorPane = new EditorPane(
     document.getElementById('editor-mount')!,
     document.getElementById('empty-state')!,
@@ -373,6 +376,7 @@ async function bootstrapApp() {
           (loc) => void openFile(loc.path, true, loc.line, loc.column),
           notify,
         ),
+      getDebugExtension: (filePath, cfg) => (debugFeature ? debugFeature.getEditorExtension(filePath, cfg) : []),
     },
   );
 
@@ -399,6 +403,7 @@ async function bootstrapApp() {
           (loc) => void openFile(loc.path, true, loc.line, loc.column),
           notify,
         ),
+      getDebugExtension: (filePath, cfg) => (debugFeature ? debugFeature.getEditorExtension(filePath, cfg) : []),
     },
   );
 
@@ -834,17 +839,37 @@ async function bootstrapApp() {
   store.subscribe(renderState);
 
   const modalBackdrop = document.getElementById('modal-backdrop')!;
-  const settingsModal = new SettingsModal(modalBackdrop, (msg) => {
-    notify(msg);
-    void fileTree.refresh('');
-    // Notify newly enabled LSP servers about already open tabs
-    const cfg = store.get().config;
-    for (const tab of store.get().tabs) {
-      if (!tab.isBinary) {
-        lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
-      }
-    }
+
+  debugFeature = mountDebugFeature({
+    getActiveFile: () => store.getActiveTab()?.path,
+    getActiveCursorLine: () => getFocusedEditorPane().getCurrentLine(),
+    getConfig: () => store.get().config,
+    isSidebarVisible: () => store.get().sidebarVisible,
+    setSidebarVisible: (visible) => store.set({ sidebarVisible: visible }),
+    openFileAtLine: (filePath, line, col) => void openFile(filePath, true, line, col || 1),
+    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
+    notify,
+    modalBackdrop,
   });
+
+  const settingsModal = new SettingsModal(
+    modalBackdrop,
+    (msg) => {
+      notify(msg);
+      void fileTree.refresh('');
+      // Notify newly enabled LSP servers about already open tabs
+      const cfg = store.get().config;
+      for (const tab of store.get().tabs) {
+        if (!tab.isBinary) {
+          lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
+        }
+      }
+    },
+    {
+      renderDebugTab: debugFeature.renderSettingsTab,
+      onConfigSaved: (cfg, adapters) => debugFeature?.onConfigChanged(cfg, adapters),
+    },
+  );
   const pythonEnvModal = new PythonEnvModal(modalBackdrop, (msg) => {
     notify(msg);
     // Re-sync open Python tabs with the newly selected environment
@@ -875,6 +900,7 @@ async function bootstrapApp() {
     { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal.open('lsp') },
     { id: 'python-env', label: 'Python: Select Interpreter / Virtual Environment', run: () => void pythonEnvModal.open() },
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
+    ...(debugFeature ? debugFeature.getPaletteCommands() : []),
   ];
 
   const quickOpenModal = new QuickOpenModal(modalBackdrop, {
@@ -1014,6 +1040,11 @@ async function bootstrapApp() {
       return;
     }
 
+    if (msg.type.startsWith('debug:')) {
+      debugFeature?.handleWsMessage(msg as import('../shared/types.js').DebugWsServerMessage);
+      return;
+    }
+
     if (msg.type.startsWith('terminal:')) {
       terminalPanel.handleWsMessage(msg);
       if (msg.type === 'terminal:list') {
@@ -1082,6 +1113,7 @@ async function bootstrapApp() {
       terminalVisible: savedSession?.terminalVisible ?? false,
     });
 
+    debugFeature?.onBootstrap(boot.rootPath, boot.config, boot.debugAdapters || []);
     api.connectWs();
     await fileTree.refresh('');
 

@@ -29,6 +29,11 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
 - **Multi-Instance Integrated Terminal**:
   - Docked resizable panel (`Ctrl+'`) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
   - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.
+- **Isolated Plug-and-Play Debug Plugin (`F5` / `Ctrl+Shift+D`)**:
+  - **Plug & Play out of the box** for **Python** (`debugpy` using selected venv), **JavaScript & TypeScript** (built-in native Node.js Inspector bridge), **C# / .NET** (`netcoredbg` with automatic `dotnet build`), and **Ruby** (`rdbg`).
+  - **Visual Studio-style Configurability**: Visual Launch Profiles editor + `.eddy/launch.json` (args, env/`.env`, `cwd`, `preLaunchTask`, `launch`/`attach` port & PID, `stopOnEntry`, `justMyCode`), plus an editable **Debug Adapters** table in Settings.
+  - **Complete Debugging UX**: Breakpoint gutter (`F9` + right-click conditional breakpoints), paused-line highlight, hover variable inspection, Run & Debug sidebar (`Variables`, `Watch`, `Call Stack`, `Breakpoints`), floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + interactive REPL.
+  - **100% Isolated & Easily Removable**: Master kill-switch (`debug.enabled` in Settings) disables everything instantly, and all code lives cleanly inside `src/server/debug/` + `src/client/debug/`.
 
 ---
 
@@ -81,6 +86,10 @@ eddy . --no-open --port 4170
 | `Ctrl+S` | Save current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
+| `Ctrl+Shift+D` | Toggle Run & Debug sidebar |
+| `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
+| `F9` | Toggle Breakpoint on current line |
+| `F10` / `F11` / `Shift+F11` | Step Over · Step Into · Step Out |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active tab |
 | `Ctrl+,` | Open Settings (Editor, Autocomplete/LSP, Browser, Terminal, Raw JSON) |
