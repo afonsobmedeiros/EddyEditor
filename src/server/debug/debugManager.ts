@@ -137,6 +137,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     });
 
     this.dap.on('event:output', (body: Record<string, unknown>) => {
+      if (this.terminated) return;
       const rawCat = String(body.category || 'console');
       if (rawCat === 'telemetry') return; // Filter debugpy internal telemetry ("ptvsddebugpy")
       const text = String(body.output || '');
@@ -204,6 +205,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     });
 
     this.dap.on('stderr', (text: string) => {
+      if (this.terminated) return;
       this.emit('output', { category: 'stderr', text });
     });
 
@@ -319,6 +321,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     });
 
     childDap.on('event:output', (ev: Record<string, unknown>) => {
+      if (this.terminated) return;
       const rawCat = String(ev.category || 'console');
       // Parent debugpy already pipes child stdout/stderr; only forward important/console diagnostics from child
       if (rawCat === 'telemetry' || rawCat === 'stdout' || rawCat === 'stderr') return;
