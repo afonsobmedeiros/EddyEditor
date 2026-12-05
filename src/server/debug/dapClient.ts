@@ -1,6 +1,53 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
+
+export function killProcessTree(proc: ChildProcessWithoutNullStreams | null): Promise<void> {
+  if (!proc) return Promise.resolve();
+  const pid = proc.pid;
+  if (proc.exitCode !== null || !pid) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    proc.once('exit', finish);
+    try {
+      proc.kill();
+    } catch {
+      // ignore
+    }
+
+    const forceTimer = setTimeout(() => {
+      if (settled || proc.exitCode !== null) {
+        finish();
+        return;
+      }
+      if (process.platform === 'win32') {
+        execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {
+          setTimeout(finish, 80);
+        });
+      } else {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        setTimeout(finish, 80);
+      }
+    }, 250);
+
+    // Safety cap so stop() never hangs
+    setTimeout(() => {
+      clearTimeout(forceTimer);
+      finish();
+    }, 2000);
+  });
+}
 
 export interface DapMessage {
   seq: number;
@@ -235,12 +282,25 @@ export class DapClient extends EventEmitter {
     }
     this.socket = null;
     if (this.proc) {
-      try {
-        this.proc.kill();
-      } catch {
-        // ignore
-      }
+      const p = this.proc;
       this.proc = null;
+      void killProcessTree(p);
+    }
+  }
+
+  public async disposeAsync(): Promise<void> {
+    this.closed = true;
+    this.rejectAll(new Error('Debug session disposed'));
+    try {
+      this.socket?.destroy();
+    } catch {
+      // ignore
+    }
+    this.socket = null;
+    if (this.proc) {
+      const p = this.proc;
+      this.proc = null;
+      await killProcessTree(p);
     }
   }
 }

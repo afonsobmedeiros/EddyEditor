@@ -21,7 +21,7 @@ import {
   findRubyExecutable,
   resolvePythonForDebugpy,
 } from './adapters.js';
-import { DapClient, type DapRequest } from './dapClient.js';
+import { DapClient, killProcessTree, type DapRequest } from './dapClient.js';
 import {
   buildAutoPlugAndPlayProfile,
   discoverExecutableCsproj,
@@ -555,21 +555,18 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     const terminate = this.launchRequestType === 'launch';
     for (const child of Array.from(this.childDaps)) {
       await child.sendRequest('disconnect', { terminateDebuggee: terminate }, 1000).catch(() => {});
-      child.dispose();
+      await child.disposeAsync();
     }
     this.childDaps.clear();
     await this.dap
-      .sendRequest('disconnect', { terminateDebuggee: terminate }, 1500)
+      .sendRequest('disconnect', { terminateDebuggee: terminate }, 1200)
       .catch(() => {});
-    this.dap.dispose();
-    if (this.helperProc && !this.helperProc.killed) {
-      try {
-        this.helperProc.kill();
-      } catch {
-        // ignore
-      }
+    await this.dap.disposeAsync();
+    if (this.helperProc) {
+      const hp = this.helperProc;
+      this.helperProc = null;
+      await killProcessTree(hp);
     }
-    this.helperProc = null;
   }
 }
 

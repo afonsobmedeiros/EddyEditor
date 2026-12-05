@@ -9,6 +9,7 @@ import type {
   DebugThread,
   DebugVariable,
 } from '../../shared/debugTypes.js';
+import { killProcessTree } from './dapClient.js';
 
 interface CdpCallFrame {
   callFrameId: string;
@@ -518,13 +519,10 @@ export class NodeInspectorSession extends EventEmitter implements DebugSessionAd
       // ignore
     }
     this.ws = null;
-    if (this.proc && !this.proc.killed) {
-      try {
-        this.proc.kill();
-      } catch {
-        // ignore
-      }
+    if (this.proc) {
+      const p = this.proc;
+      this.proc = null;
+      await killProcessTree(p);
     }
-    this.proc = null;
   }
 }
