@@ -11,7 +11,7 @@ export const DEFAULT_CONFIG: EddyConfig = {
   browser: {
     mode: 'default',
     customExecutable: '',
-    appMode: false,
+    appMode: true,
     userDataDir: '',
     extraArgs: [],
   },

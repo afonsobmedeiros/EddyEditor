@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build-stage/
+release/
 .eddy/
 *.log
 .DS_Store

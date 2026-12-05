@@ -9,6 +9,9 @@ import { FsService } from './fsService.js';
 import { LspManager } from './lspManager.js';
 import { startEddyServer } from './server.js';
 import { TerminalManager } from './terminalManager.js';
+import { startTrayIcon } from './tray.js';
+
+const EDDY_VERSION = '0.1.0-beta.1';
 
 interface ParsedArgs {
   target: string;
@@ -18,6 +21,7 @@ interface ParsedArgs {
   appMode?: boolean;
   userDataDir?: string;
   noOpen: boolean;
+  noTray: boolean;
   help: boolean;
   version: boolean;
 }
@@ -26,6 +30,7 @@ function parseCliArgs(argv: string[]): ParsedArgs {
   const result: ParsedArgs = {
     target: '.',
     noOpen: false,
+    noTray: false,
     help: false,
     version: false,
   };
@@ -33,12 +38,21 @@ function parseCliArgs(argv: string[]): ParsedArgs {
   let positionalSet = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '-h' || arg === '--help') {
+    const modeMatch = arg.match(/^(?:--)?mode=(app|browser)$/i);
+    if (modeMatch) {
+      result.appMode = modeMatch[1].toLowerCase() === 'app';
+    } else if (arg === '--mode' && argv[i + 1]) {
+      const val = argv[++i].toLowerCase();
+      if (val === 'app') result.appMode = true;
+      else if (val === 'browser') result.appMode = false;
+    } else if (arg === '-h' || arg === '--help') {
       result.help = true;
     } else if (arg === '-v' || arg === '--version') {
       result.version = true;
     } else if (arg === '--no-open') {
       result.noOpen = true;
+    } else if (arg === '--no-tray') {
+      result.noTray = true;
     } else if (arg === '--app') {
       result.appMode = true;
     } else if (arg === '--no-app') {
@@ -70,24 +84,29 @@ function parseCliArgs(argv: string[]): ParsedArgs {
 
 function printHelp() {
   console.log(`
-Eddy — Lightweight, reading-focused web code editor
+Eddy v${EDDY_VERSION} — Lightweight, reading-focused web code editor
 
 Usage:
-  eddy [directory|file] [options]
+  eddy [directory|file] [mode=app|mode=browser] [options]
 
 Examples:
-  eddy .                              Open current directory in configured browser
+  eddy .                              Open current directory in dedicated App window (default)
+  eddy . mode=app                     Explicitly open in dedicated App window
+  eddy . mode=browser                 Open in a regular browser tab
   eddy ./src/index.ts                 Open workspace with file focused
-  eddy . --browser chrome --app       Ignore default browser, open Chrome in app window
+  eddy . --browser chrome             Launch using Chrome in App mode
   eddy . --no-open --port 4170        Start local server without opening a browser
 
 Options:
+  mode=app | mode=browser    Launch mode (default: mode=app)
+  --mode <app|browser>       Same as mode=app / mode=browser
+  --app / --no-app           Alias for mode=app / mode=browser
   --port <number>            Port to listen on (default: auto)
   --browser <mode|name>      default | custom | none | chrome | edge | brave | firefox
   --browser-exe <path>       Custom browser executable path (implies --browser custom)
-  --app / --no-app           Open Chromium browser in dedicated --app window
   --user-data-dir <path>     Isolated browser profile directory
   --no-open                  Do not launch a browser automatically
+  --no-tray                  Disable system tray icon on Windows
   -v, --version              Show version
   -h, --help                 Show this help
 `.trim());
@@ -102,7 +121,7 @@ async function main() {
   }
 
   if (args.version) {
-    console.log('eddy 0.1.0');
+    console.log(`eddy ${EDDY_VERSION}`);
     process.exit(0);
   }
 
@@ -145,8 +164,41 @@ async function main() {
   lspManager.attachBroadcast(instance.broadcast);
   debugPlugin.attachBroadcast(instance.broadcast);
 
+  let shuttingDown = false;
+  let trayHandle: ReturnType<typeof startTrayIcon> | null = null;
+
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log('\n[eddy] Shutting down...');
+    if (trayHandle) {
+      await trayHandle.dispose();
+    }
+    await instance.close();
+    process.exit(0);
+  };
+
+  if (!args.noTray && process.platform === 'win32') {
+    trayHandle = startTrayIcon({
+      workspaceName: path.basename(workspaceRoot) || workspaceRoot,
+      url: instance.url,
+      onOpenApp: () => {
+        openInBrowser(instance.url, { ...config.browser, appMode: true });
+      },
+      onOpenBrowser: () => {
+        openInBrowser(instance.url, { ...config.browser, appMode: false });
+      },
+      onQuit: () => {
+        void shutdown();
+      },
+    });
+  }
+
+  const launchModeLabel = config.browser.appMode ? 'app' : 'browser';
+  console.log(`[eddy] Version   : ${EDDY_VERSION}`);
   console.log(`[eddy] Workspace : ${workspaceRoot}`);
   console.log(`[eddy] Local URL : ${instance.url}`);
+  console.log(`[eddy] Mode      : ${launchModeLabel}`);
 
   if (!args.noOpen && config.server.openOnStart) {
     const launch = openInBrowser(instance.url, config.browser);
@@ -155,16 +207,18 @@ async function main() {
     console.log('[eddy] Browser   : skipped (--no-open or openOnStart=false)');
   }
 
-  console.log('[eddy] Press Ctrl+C to stop.');
+  if (trayHandle?.active) {
+    console.log('[eddy] Tray      : active in Windows notification area');
+  }
 
-  const shutdown = async () => {
-    console.log('\n[eddy] Shutting down...');
-    await instance.close();
-    process.exit(0);
-  };
+  console.log('[eddy] Press Ctrl+C to stop (or right-click tray icon -> Quit Eddy).');
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => {
+    void shutdown();
+  });
+  process.on('SIGTERM', () => {
+    void shutdown();
+  });
 }
 
 main().catch((err) => {

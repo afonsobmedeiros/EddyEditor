@@ -1,0 +1,26 @@
+{
+  "name": "Eddy Code Editor",
+  "short_name": "Eddy",
+  "description": "Lightweight, reading-first web code editor launched from your CLI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#111620",
+  "icons": [
+    {
+      "src": "/eddy-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/eddy-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/eddy.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

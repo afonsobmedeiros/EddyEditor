@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Eddy — Editor de Código Leve via CLI</title>
+    <meta
+      name="description"
+      content="Eddy é um editor de código leve, personalizável e focado em leitura, iniciado via terminal com modo App, LSP, Preview Markdown GFM, Terminal Integrado e Debug Plug & Play."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.1.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="#instalacao">Instalação</a>
+          <a href="#cli">CLI</a>
+          <a href="#editor">Editor</a>
+          <a href="#lsp">LSP</a>
+          <a href="#debug">Debug</a>
+          <a href="#atalhos">Atalhos</a>
+          <a href="#configuracao">Configuração</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn" id="theme-toggle" type="button" title="Alternar tema claro/escuro">
+            Tema Claro
+          </button>
+          <a
+            class="icon-btn"
+            href="https://github.com/afonsobmedeiros/EddyEditor"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <img class="hero-logo" src="./assets/eddy.svg" alt="Eddy Logo" />
+        <div class="hero-eyebrow">
+          <span class="hero-dot"></span>
+          <span>Primeira versão Beta pública — Windows x64</span>
+        </div>
+        <h1>Editor de código leve, focado em leitura e lançado pelo terminal.</h1>
+        <p class="hero-sub">
+          Abra qualquer diretório com <code>eddy .</code> em uma janela dedicada de aplicativo, com
+          ícone na bandeja, autocomplete multi-LSP, preview Markdown estilo GitHub, terminal
+          integrado e depurador plug &amp; play.
+        </p>
+
+        <div class="hero-cta">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest/download/Eddy-0.1.0-beta.1-Setup.exe"
+          >
+            Baixar Eddy Beta (Windows .exe)
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/afonsobmedeiros/EddyEditor/releases/tag/v0.1.0-beta.1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Notas da Release
+          </a>
+        </div>
+
+        <div class="hero-terminal" aria-label="Exemplo de comando">
+          <span class="prompt">$</span>
+          <span>eddy .</span>
+        </div>
+
+        <p class="hero-meta">
+          Instalador standalone (Node.js embutido) &bull; Adiciona <code>eddy</code> ao PATH &bull; Sem atalho na área de trabalho
+        </p>
+      </section>
+
+      <section class="highlights" aria-label="Destaques do Eddy">
+        <article class="card">
+          <h3>Modo App por Padrão + Bandeja</h3>
+          <p>
+            <code>eddy .</code> abre diretamente em janela dedicada sem barras de navegador, com
+            ícone ativo na bandeja do Windows. Use <code>mode=browser</code> quando preferir uma aba comum.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Focado em Leitura e Velocidade</h3>
+          <p>
+            Construído com CodeMirror 6, Sticky Scroll, abas de pré-visualização, modo somente
+            leitura, busca global e sincronização em tempo real com o disco.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Multi-LSP &amp; Autocomplete</h3>
+          <p>
+            Suporte nativo a 13 servidores LSP (C#, Python, JS/TS, HTML, CSS, JSON, SQL, Java, XML,
+            PowerShell) com fallback local inteligente e snippets customizáveis.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Markdown Preview (GFM)</h3>
+          <p>
+            Modos <code>Code</code>, <code>Split</code> e <code>Preview</code> com tabelas, checklists,
+            GitHub Alerts, fórmulas KaTeX, diagramas Mermaid e imagens locais do workspace.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Debug Plug &amp; Play (DAP)</h3>
+          <p>
+            Depuração integrada para Python, JavaScript/TypeScript, C#/.NET e Ruby com breakpoints,
+            Watch, Call Stack, Console REPL e chave geral para desligar o módulo se não usar.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Terminal Multi-Instância</h3>
+          <p>
+            Terminais reais (<code>node-pty</code> + <code>xterm.js</code>) com múltiplas sessões,
+            suporte a PowerShell, CMD, Git Bash, WSL e ativação automática de <code>venv</code> Python.
+          </p>
+        </article>
+      </section>
+
+      <div class="docs-shell">
+        <aside class="toc" aria-label="Índice da documentação">
+          <p class="toc-title">Documentação</p>
+          <ul>
+            <li><a href="#instalacao">1. Instalação</a></li>
+            <li><a href="#cli">2. Linha de Comando (CLI)</a></li>
+            <li><a href="#bandeja">3. Bandeja do Sistema</a></li>
+            <li><a href="#editor">4. Editor &amp; Leitura</a></li>
+            <li><a href="#markdown">5. Markdown Preview (GFM)</a></li>
+            <li><a href="#lsp">6. Autocomplete &amp; LSP</a></li>
+            <li><a href="#python">7. Ambientes Python</a></li>
+            <li><a href="#debug">8. Depuração (DAP)</a></li>
+            <li><a href="#terminal">9. Terminal Integrado</a></li>
+            <li><a href="#atalhos">10. Atalhos de Teclado</a></li>
+            <li><a href="#configuracao">11. Configuração</a></li>
+            <li><a href="#beta">12. Status Beta &amp; Feedback</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <!-- 1. Instalação -->
+          <section class="doc-section" id="instalacao">
+            <h2>1. Instalação</h2>
+            <h3>Windows — Instalador Oficial (Recomendado)</h3>
+            <ol>
+              <li>
+                Baixe o instalador
+                <a
+                  href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest/download/Eddy-0.1.0-beta.1-Setup.exe"
+                  ><code>Eddy-0.1.0-beta.1-Setup.exe</code></a
+                >.
+              </li>
+              <li>
+                Execute o assistente — não exige privilégios de administrador (instala em
+                <code>%LOCALAPPDATA%\Programs\Eddy</code>).
+              </li>
+              <li>
+                Mantenha marcada a opção <strong>Adicionar o comando "eddy" ao PATH do usuário</strong>.
+                Nenhum atalho será criado na Área de Trabalho.
+              </li>
+              <li>Abra um novo terminal e teste:</li>
+            </ol>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>PowerShell / CMD / Git Bash</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>eddy --version
+cd C:\seu-projeto
+eddy .</code></pre>
+            </div>
+
+            <div class="callout">
+              <strong>Zero dependências externas:</strong> O instalador do Windows já inclui o
+              runtime Node.js compatível com o módulo nativo de terminal (<code>node-pty</code>).
+              Você só precisa ter um navegador baseado em Chromium (Chrome, Edge, Brave ou Vivaldi)
+              para o modo App.
+            </div>
+
+            <h3>Instalação via Código-Fonte (Windows / Linux / macOS)</h3>
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Shell</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>git clone https://github.com/afonsobmedeiros/EddyEditor.git
+cd EddyEditor
+npm install
+npm run build
+npm link</code></pre>
+            </div>
+          </section>
+
+          <!-- 2. CLI -->
+          <section class="doc-section" id="cli">
+            <h2>2. Linha de Comando (CLI)</h2>
+            <p>
+              O Eddy foi projetado para nascer diretamente do diretório onde você já está trabalhando.
+              Por padrão, o comando abre o editor em <strong>modo App</strong> (<code>mode=app</code>),
+              como uma janela limpa e dedicada.
+            </p>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Uso básico</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code># Abre a pasta atual em modo App (padrão)
+eddy .
+
+# Modo App explícito
+eddy . mode=app
+
+# Abre em uma aba normal do navegador padrão
+eddy . mode=browser
+
+# Abre o workspace já focando um arquivo específico
+eddy ./src/index.ts
+
+# Escolhe um navegador específico (ignora o padrão do sistema)
+eddy . --browser chrome
+eddy . --browser edge mode=browser
+
+# Sobe apenas o servidor local sem abrir janela
+eddy . --no-open --port 4170</code></pre>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Opção</th>
+                    <th>Descrição</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>mode=app</code> / <code>--mode app</code></td>
+                    <td>Abre o Eddy em janela dedicada de aplicativo via Chromium <code>--app</code> (padrão).</td>
+                  </tr>
+                  <tr>
+                    <td><code>mode=browser</code> / <code>--mode browser</code></td>
+                    <td>Abre o Eddy em uma aba comum do navegador.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--app</code> / <code>--no-app</code></td>
+                    <td>Aliases equivalentes a <code>mode=app</code> e <code>mode=browser</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--port &lt;número&gt;</code></td>
+                    <td>Define a porta TCP local (padrão: porta aleatória disponível em <code>127.0.0.1</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>--browser &lt;valor&gt;</code></td>
+                    <td><code>default</code>, <code>custom</code>, <code>none</code> ou atalhos: <code>chrome</code>, <code>edge</code>, <code>brave</code>, <code>firefox</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--browser-exe &lt;caminho&gt;</code></td>
+                    <td>Caminho completo para o executável de um navegador personalizado.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--user-data-dir &lt;pasta&gt;</code></td>
+                    <td>Usa um diretório de perfil isolado no navegador.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--no-open</code></td>
+                    <td>Inicia o servidor local sem abrir janela automaticamente.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--no-tray</code></td>
+                    <td>Desativa o ícone na bandeja do sistema (Windows).</td>
+                  </tr>
+                  <tr>
+                    <td><code>-v</code> / <code>--version</code></td>
+                    <td>Exibe a versão instalada do Eddy.</td>
+                  </tr>
+                  <tr>
+                    <td><code>-h</code> / <code>--help</code></td>
+                    <td>Exibe o resumo de ajuda na linha de comando.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 3. Bandeja -->
+          <section class="doc-section" id="bandeja">
+            <h2>3. Bandeja do Sistema (Windows)</h2>
+            <p>
+              Enquanto o servidor local do Eddy estiver em execução no Windows, o ícone oficial do
+              Eddy permanece visível na área de notificação (bandeja do sistema), exibindo o nome do
+              workspace ativo no tooltip.
+            </p>
+            <ul>
+              <li><strong>Duplo clique no ícone:</strong> abre (ou reabre) a janela do Eddy em modo App.</li>
+              <li><strong>Clique direito &rarr; Open Eddy (App):</strong> abre o workspace em janela App.</li>
+              <li><strong>Clique direito &rarr; Open in Browser:</strong> abre o mesmo workspace em uma aba normal do navegador.</li>
+              <li><strong>Clique direito &rarr; Copy Local URL:</strong> copia a URL local autenticada para a área de transferência.</li>
+              <li><strong>Clique direito &rarr; Quit Eddy:</strong> encerra o servidor, finaliza sessões de terminal/LSP/debug e remove o ícone da bandeja imediatamente.</li>
+            </ul>
+            <p>
+              Ao encerrar o processo via <kbd>Ctrl</kbd>+<kbd>C</kbd> no terminal, o ícone também é
+              removido automaticamente sem deixar ícones fantasmas.
+            </p>
+          </section>
+
+          <!-- 4. Editor -->
+          <section class="doc-section" id="editor">
+            <h2>4. Editor &amp; Experiência de Leitura</h2>
+            <p>
+              O editor utiliza <strong>CodeMirror 6</strong> com foco total em nitidez tipográfica e
+              baixo consumo de memória:
+            </p>
+            <ul>
+              <li>
+                <strong>Temas nativos:</strong> <code>eddy-dark</code> (Zed), <code>monokai</code>
+                (Sublime), <code>vscode-dark</code> (VS Dark+) e <code>eddy-light</code>, com
+                suporte a fonte, tamanho, entrelinha, tabulação, quebra de linha e réguas de indentação configuráveis.
+              </li>
+              <li>
+                <strong>Split Editor &amp; Modo Zen:</strong> divida a tela lado a lado
+                (<kbd>Ctrl</kbd>+<kbd>\</kbd>) com sincronização em tempo real ou entre em modo Zen
+                (<kbd>Alt</kbd>+<kbd>Z</kbd>) para leitura sem distrações.
+              </li>
+              <li>
+                <strong>Sticky Scroll:</strong> mantém o cabeçalho da classe/função atual fixo no topo
+                durante a rolagem de arquivos extensos.
+              </li>
+              <li>
+                <strong>Abas de Preview (Preview Tabs):</strong> um clique simples no Explorer abre o
+                arquivo em aba temporária (itálico) para leitura rápida; duplo clique ou edição fixa a aba.
+              </li>
+              <li>
+                <strong>Modo Somente Leitura (Read-Only):</strong> trave edições acidentais na barra
+                superior ou defina <code>readOnlyByDefault: true</code> para sessões de auditoria de código.
+              </li>
+              <li>
+                <strong>Árvore de Arquivos em Tempo Real:</strong> criação, renomeação, exclusão de
+                arquivos/pastas, respeito ao <code>.gitignore</code> e atualização automática via <code>chokidar</code>.
+              </li>
+              <li>
+                <strong>Linguagens com Syntax Highlighting:</strong> TypeScript, JavaScript, JSX/TSX,
+                Python, Kivy (<code>.kv</code>), C#, Ruby, Java, HTML, CSS, SQL, JSON, XML, YAML,
+                Markdown, PowerShell, Shell, C/C++, Rust, Go, PHP e mais.
+              </li>
+            </ul>
+          </section>
+
+          <!-- 5. Markdown -->
+          <section class="doc-section" id="markdown">
+            <h2>5. Markdown Preview (GFM)</h2>
+            <p>
+              Ao abrir qualquer arquivo <code>.md</code> ou <code>.markdown</code>, a barra do editor
+              exibe o alternador <strong>Code | Split | Preview</strong> (também acessível via
+              <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> e <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).
+            </p>
+            <ul>
+              <li><strong>GitHub Flavored Markdown:</strong> tabelas, listas de tarefas, texto riscado, autolinks e footnotes.</li>
+              <li><strong>GitHub Alerts:</strong> blocos <code>[!NOTE]</code>, <code>[!TIP]</code>, <code>[!IMPORTANT]</code>, <code>[!WARNING]</code> e <code>[!CAUTION]</code>.</li>
+              <li><strong>Blocos de Código:</strong> coloração via <code>highlight.js</code> com botão <em>Copiar</em> em cada bloco.</li>
+              <li><strong>Matemática e Diagramas:</strong> renderização de fórmulas LaTeX com <strong>KaTeX</strong> e diagramas <strong>Mermaid</strong> carregados sob demanda (lazy-load).</li>
+              <li><strong>Imagens Locais:</strong> caminhos relativos como <code>./docs/banner.png</code> são servidos diretamente do seu workspace.</li>
+            </ul>
+          </section>
+
+          <!-- 6. LSP -->
+          <section class="doc-section" id="lsp">
+            <h2>6. Autocomplete &amp; Servidores LSP</h2>
+            <p>
+              O Eddy combina uma engine de autocomplete local (palavras do documento, palavras-chave
+              e snippets) com um gerenciador <strong>Multi-LSP</strong> real via JSON-RPC sobre
+              WebSocket.
+            </p>
+            <ul>
+              <li><strong>Modos por linguagem:</strong> <code>auto</code> (usa o LSP se instalado, senão fallback local), <code>on</code> ou <code>off</code>.</li>
+              <li><strong>Recursos LSP:</strong> Autocomplete contextual, Hover com assinatura/documentação, Diagnósticos inline (erros/avisos) e Go-to-Definition.</li>
+              <li><strong>Catálogo pré-configurado:</strong> <code>csharp-ls</code> (padrão para C#), Roslyn, <code>pyright-langserver</code>, <code>pylsp</code>, <code>typescript-language-server</code>, HTML/CSS/JSON LS, SQL LS, Eclipse JDT.LS, LemMinX (XML) e PowerShell Editor Services.</li>
+              <li><strong>Servidores customizados:</strong> cadastre qualquer binário LSP compatível com stdio diretamente em <em>Configurações &rarr; LSP Servers</em>.</li>
+            </ul>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Exemplos de instalação de servidores LSP populares</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code># C# / .NET
+dotnet tool install -g csharp-ls
+
+# Python
+pip install pyright
+
+# TypeScript / JavaScript
+npm i -g typescript typescript-language-server
+
+# HTML / CSS / JSON
+npm i -g vscode-langservers-extracted</code></pre>
+            </div>
+          </section>
+
+          <!-- 7. Python -->
+          <section class="doc-section" id="python">
+            <h2>7. Ambientes Python</h2>
+            <p>
+              Ao abrir um arquivo Python (<code>.py</code>) ou Kivy (<code>.kv</code>), a barra de
+              status exibe o seletor de interpretador Python:
+            </p>
+            <ul>
+              <li>Auto-detecção de <code>.venv</code>, <code>venv</code>, <code>env</code>, ambientes Conda, Poetry e interpretadores globais do sistema.</li>
+              <li>Seletor interativo para escolher ou navegar por qualquer pasta/executável Python no host.</li>
+              <li>Ativação automática do ambiente virtual escolhido nas novas abas do terminal integrado, no LSP (Pyright) e no Depurador (<code>debugpy</code>).</li>
+            </ul>
+          </section>
+
+          <!-- 8. Debug -->
+          <section class="doc-section" id="debug">
+            <h2>8. Depuração Plug &amp; Play (DAP)</h2>
+            <p>
+              O módulo de Debug do Eddy é 100% isolado e baseado no <strong>Debug Adapter Protocol (DAP)</strong>.
+              Alterne entre a árvore de arquivos e o painel de depuração usando o botão
+              <strong>Explorer | Debug</strong> no canto inferior esquerdo da barra lateral.
+            </p>
+
+            <h3>Linguagens Suportadas</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Linguagem</th>
+                    <th>Adapter</th>
+                    <th>Modos</th>
+                    <th>Requisito</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Python</strong></td>
+                    <td><code>debugpy</code></td>
+                    <td>Launch, Attach TCP, Subprocessos (Bottle/Flask/Django reloader)</td>
+                    <td><code>pip install debugpy</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>JavaScript / TypeScript</strong></td>
+                    <td>Node.js Inspector CDP (nativo no Eddy)</td>
+                    <td>Launch (Node / <code>tsx</code>) e Attach</td>
+                    <td>Nenhum pacote externo</td>
+                  </tr>
+                  <tr>
+                    <td><strong>C# / .NET</strong></td>
+                    <td><code>netcoredbg</code></td>
+                    <td>Auto <code>dotnet build</code> + Launch e Attach por PID</td>
+                    <td><code>netcoredbg</code> no PATH ou <code>~/.eddy/tools/netcoredbg/</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Ruby</strong></td>
+                    <td><code>rdbg</code> (gem <code>debug</code>)</td>
+                    <td>Launch</td>
+                    <td><code>gem install debug</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Recursos da Sessão de Debug</h3>
+            <ul>
+              <li><strong>Breakpoints:</strong> clique na margem esquerda (gutter) para adicionar ou remover pontos de parada.</li>
+              <li><strong>Toolbar flutuante:</strong> Continue (<kbd>F5</kbd>), Pause (<kbd>F6</kbd>), Step Over (<kbd>F10</kbd>), Step Into (<kbd>F11</kbd>), Step Out (<kbd>Shift</kbd>+<kbd>F11</kbd>), Restart (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>) e Stop (<kbd>Shift</kbd>+<kbd>F5</kbd>).</li>
+              <li><strong>Painéis dedicados:</strong> Variables (árvore expansível), Watch Expressions, Call Stack, Breakpoints e Debug Console com REPL interativo.</li>
+              <li><strong>Perfis de Execução (<code>.eddy/launch.json</code>):</strong> crie e edite perfis estilo Visual Studio com suporte a variáveis como <code>${workspaceFolder}</code>, <code>${file}</code>, <code>${fileDirname}</code>, <code>${python}</code> e <code>${dotnetAssembly}</code>.</li>
+              <li><strong>Desativação total (Kill-Switch):</strong> caso queira usar o Eddy apenas para leitura/edição, desative <code>debug.enabled</code> em <em>Configurações &rarr; Debug</em> para ocultar toda a interface de depuração sem carregar o módulo.</li>
+            </ul>
+          </section>
+
+          <!-- 9. Terminal -->
+          <section class="doc-section" id="terminal">
+            <h2>9. Terminal Integrado</h2>
+            <p>
+              Abra ou recolha o painel de terminal com <kbd>Ctrl</kbd>+<kbd>'</kbd>. Você pode criar
+              múltiplas instâncias simultâneas no mesmo workspace e alternar entre elas via abas:
+            </p>
+            <ul>
+              <li>Detecção automática de PowerShell 7 (<code>pwsh</code>), Windows PowerShell, Command Prompt (CMD), Git Bash e WSL (no Windows), ou <code>zsh</code> / <code>bash</code> (Linux/macOS).</li>
+              <li>Suporte a perfis de shell customizados na configuração.</li>
+              <li>Links clicáveis na saída do terminal e redimensionamento automático sincronizado com o PTY.</li>
+            </ul>
+          </section>
+
+          <!-- 10. Atalhos -->
+          <section class="doc-section" id="atalhos">
+            <h2>10. Atalhos de Teclado</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Atalho</th>
+                    <th>Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>P</kbd></td>
+                    <td>Quick Open — busca rápida de arquivos (ou <code>:N</code> para ir à linha N)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></td>
+                    <td>Command Palette</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></td>
+                    <td>Go to Symbol (Outline do arquivo atual)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></td>
+                    <td>Busca global de texto / regex em todo o workspace</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>G</kbd></td>
+                    <td>Ir para linha (Go to Line)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>\</kbd></td>
+                    <td>Alternar Split Editor (leitura lado a lado)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>S</kbd></td>
+                    <td>Salvar arquivo atual</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Alt</kbd> + <kbd>W</kbd></td>
+                    <td>Fechar aba atual</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Alt</kbd> + <kbd>Z</kbd></td>
+                    <td>Alternar modo Zen de leitura</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>B</kbd></td>
+                    <td>Mostrar / ocultar barra lateral (Explorer / Debug)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>'</kbd></td>
+                    <td>Mostrar / ocultar terminal integrado</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td>
+                    <td>Alternar painel Run &amp; Debug</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Space</kbd></td>
+                    <td>Disparar autocomplete (LSP + local)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>F12</kbd> / <kbd>Ctrl</kbd> + Clique</td>
+                    <td>Ir para definição (Go to Definition via LSP)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>.</kbd></td>
+                    <td>Quick Fix / Auto-Import interativo (LSP)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></td>
+                    <td>Signature Help (dicas de parâmetros)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></td>
+                    <td>Alternar Preview de Markdown</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></td>
+                    <td>Alternar Split (Código + Preview) de Markdown</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>,</kbd></td>
+                    <td>Abrir Configurações</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>F5</kbd> / <kbd>Shift</kbd> + <kbd>F5</kbd></td>
+                    <td>Iniciar ou Continuar Debug / Parar Debug</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F5</kbd></td>
+                    <td>Reiniciar sessão de Debug</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>F9</kbd></td>
+                    <td>Alternar Breakpoint na linha atual</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>F10</kbd> / <kbd>F11</kbd> / <kbd>Shift</kbd> + <kbd>F11</kbd></td>
+                    <td>Step Over / Step Into / Step Out</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 11. Configuração -->
+          <section class="doc-section" id="configuracao">
+            <h2>11. Configuração</h2>
+            <p>
+              Todas as opções podem ser editadas pela interface gráfica (<kbd>Ctrl</kbd>+<kbd>,</kbd>)
+              ou diretamente nos arquivos JSON:
+            </p>
+            <ul>
+              <li><strong>Global (todos os projetos):</strong> <code>~/.eddy/config.json</code></li>
+              <li><strong>Workspace (sobrescreve a global):</strong> <code>&lt;projeto&gt;/.eddy/config.json</code></li>
+            </ul>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>~/.eddy/config.json (exemplo)</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>{
+  "server": {
+    "port": 0,
+    "openOnStart": true
+  },
+  "browser": {
+    "mode": "default",
+    "customExecutable": "",
+    "appMode": true,
+    "userDataDir": "",
+    "extraArgs": []
+  },
+  "editor": {
+    "theme": "eddy-dark",
+    "fontSize": 14,
+    "lineHeight": 1.6,
+    "tabSize": 4,
+    "wordWrap": false,
+    "stickyScroll": true,
+    "previewTabs": true,
+    "readOnlyByDefault": false
+  },
+  "autocomplete": {
+    "enabled": true,
+    "activateOnTyping": true,
+    "defaultLspMode": "auto"
+  },
+  "debug": {
+    "enabled": true,
+    "openConsoleOnStart": true,
+    "justMyCode": true
+  }
+}</code></pre>
+            </div>
+          </section>
+
+          <!-- 12. Beta -->
+          <section class="doc-section" id="beta">
+            <h2>12. Status Beta &amp; Feedback</h2>
+            <div class="callout callout-warn">
+              <strong>Versão v0.1.0-beta.1:</strong> Esta é a primeira release beta pública do Eddy.
+              O núcleo do editor, modo App, bandeja do sistema, LSP (C#/Python) e depuração inicial
+              já estão operacionais, enquanto testes aprofundados em linguagens adicionais (como
+              Ruby, JavaScript/TypeScript e Java) seguem em evolução contínua.
+            </div>
+            <p>
+              Encontrou algum problema ou tem uma sugestão? Abra uma issue no repositório oficial:
+              <a
+                href="https://github.com/afonsobmedeiros/EddyEditor/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                >github.com/afonsobmedeiros/EddyEditor/issues</a
+              >.
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <p>
+        Eddy v0.1.0-beta.1 &bull;
+        <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer"
+          >Repositório GitHub</a
+        >
+        &bull;
+        <a
+          href="https://github.com/afonsobmedeiros/EddyEditor/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Releases</a
+        >
+      </p>
+    </footer>
+
+    <script>
+      (function () {
+        const root = document.documentElement;
+        const toggleBtn = document.getElementById('theme-toggle');
+        const saved = localStorage.getItem('eddy-docs-theme');
+        if (saved === 'light') {
+          root.setAttribute('data-theme', 'light');
+          toggleBtn.textContent = 'Tema Escuro';
+        }
+
+        toggleBtn.addEventListener('click', () => {
+          const isLight = root.getAttribute('data-theme') === 'light';
+          if (isLight) {
+            root.removeAttribute('data-theme');
+            localStorage.setItem('eddy-docs-theme', 'dark');
+            toggleBtn.textContent = 'Tema Claro';
+          } else {
+            root.setAttribute('data-theme', 'light');
+            localStorage.setItem('eddy-docs-theme', 'light');
+            toggleBtn.textContent = 'Tema Escuro';
+          }
+        });
+
+        document.querySelectorAll('.copy-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const code = btn.closest('.code-block')?.querySelector('pre code')?.textContent || '';
+            try {
+              await navigator.clipboard.writeText(code);
+              const prev = btn.textContent;
+              btn.textContent = 'Copiado!';
+              setTimeout(() => (btn.textContent = prev), 1400);
+            } catch {
+              btn.textContent = 'Erro';
+            }
+          });
+        });
+
+        const links = Array.from(document.querySelectorAll('.toc a'));
+        const sections = links
+          .map((a) => document.querySelector(a.getAttribute('href')))
+          .filter(Boolean);
+
+        const updateActive = () => {
+          const y = window.scrollY + 120;
+          let current = sections[0];
+          for (const sec of sections) {
+            if (sec.offsetTop <= y) current = sec;
+          }
+          links.forEach((a) => {
+            a.classList.toggle('active', current && a.getAttribute('href') === '#' + current.id);
+          });
+        };
+
+        window.addEventListener('scroll', updateActive, { passive: true });
+        updateActive();
+      })();
+    </script>
+  </body>
+</html>

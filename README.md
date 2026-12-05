@@ -2,14 +2,16 @@
 
 > A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy .`).
 
+**[Documentação & Landing Page (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Download Windows Installer (`v0.1.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)**
+
 Inspired by the speed of **Sublime Text**, the clean typography and reading focus of **Zed**, and the familiar ergonomics of **VS Code** — without the heavy Electron footprint.
 
 ---
 
 ## Highlights
 
-- **One-Command Launch (`eddy .`)**: Starts a localhost-only (`127.0.0.1`) server with an ephemeral session token and opens your configured browser.
-- **Configurable Browser Mode**: Use your OS default/current browser **or** ignore it and launch a specific executable (`chrome`, `edge`, `brave`, `firefox`, or custom path) with optional `--app` dedicated window mode and isolated `userDataDir`.
+- **One-Command Launch (`eddy .`)**: Starts a localhost-only (`127.0.0.1`) server with an ephemeral session token and opens directly in dedicated **App window mode** (`mode=app`, default) with a **Windows System Tray icon**. Pass `mode=browser` anytime to open in a regular browser tab.
+- **Configurable Browser Mode**: Use your OS Chromium browser in `--app` mode by default, switch to `mode=browser`, or target a specific executable (`chrome`, `edge`, `brave`, `firefox`, or custom path) with isolated `userDataDir`.
 - **Reading-First CodeMirror 6 Engine (~380 kB gzipped)**:
   - **4 synchronized themes**: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), and `eddy-light`.
   - **Sticky Scroll** pinning enclosing classes/functions/Kivy rules at the top while scrolling.
@@ -39,11 +41,21 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
 
 ## Installation & Usage
 
+### Windows Installer (Recommended — Standalone)
+
+Download **`Eddy-0.1.0-beta.1-Setup.exe`** from the [GitHub Releases](https://github.com/afonsobmedeiros/EddyEditor/releases/latest) page:
+- Bundles Node.js runtime (no external Node installation required).
+- Option to add `eddy` to your user `PATH` (enabled by default).
+- Does **not** create a Desktop shortcut.
+- Shows the Eddy icon in the Windows notification area (system tray) while running.
+
+### From Source (Windows / Linux / macOS)
+
 Requires **Node.js 20+**.
 
 ```bash
-git clone <your-repo-url>
-cd WebCodeEditor
+git clone https://github.com/afonsobmedeiros/EddyEditor.git
+cd EddyEditor
 npm install
 npm run build
 npm link
@@ -52,14 +64,20 @@ npm link
 Then run `eddy` from any project directory:
 
 ```bash
-# Open the current directory in your configured browser
+# Open the current directory in App window mode (default)
 eddy .
+
+# Explicitly open in App mode
+eddy . mode=app
+
+# Open in a regular browser tab
+eddy . mode=browser
 
 # Open a specific file directly
 eddy ./src/index.ts
 
-# Ignore default browser and open Chrome as a clean app window (no browser tabs/toolbar)
-eddy . --browser chrome --app
+# Ignore default browser and open Chrome in App mode
+eddy . --browser chrome
 
 # Start server without opening a browser
 eddy . --no-open --port 4170
