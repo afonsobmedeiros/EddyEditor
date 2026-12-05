@@ -179,13 +179,23 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     const finishTerminated = (code: number) => {
       if (this.terminated) return;
       this.terminated = true;
+      const cleanupAndEmit = (c: number) => {
+        // Ensure DAP adapter (especially netcoredbg.exe on Windows!) exits & releases .pdb/.dll locks immediately on program crash/exit!
+        for (const child of Array.from(this.childDaps)) {
+          child.dispose();
+        }
+        this.childDaps.clear();
+        void this.dap.disposeAsync().finally(() => {
+          this.emit('terminated', c);
+        });
+      };
       // If a helper process (e.g. Ruby rdbg) is piping stdout, allow a brief drain before closing the session
       if (this.helperProc && this.helperProc.exitCode === null) {
         let done = false;
         const emitNow = (c: number) => {
           if (done) return;
           done = true;
-          this.emit('terminated', c);
+          cleanupAndEmit(c);
         };
         const timer = setTimeout(() => emitNow(code), 200);
         this.helperProc.once('close', (c) => {
@@ -193,7 +203,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
           emitNow(c ?? code);
         });
       } else {
-        setTimeout(() => this.emit('terminated', code), 40);
+        setTimeout(() => cleanupAndEmit(code), 40);
       }
     };
 
