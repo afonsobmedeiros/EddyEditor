@@ -20,6 +20,12 @@ function escapeHtml(s: string): string {
 export class DebugSidebar {
   private root: HTMLElement;
   private cb: DebugSidebarCallbacks;
+  private collapsed: Record<string, boolean> = {
+    variables: false,
+    watch: false,
+    stack: false,
+    breakpoints: false,
+  };
 
   constructor(container: HTMLElement, callbacks: DebugSidebarCallbacks) {
     this.root = container;
@@ -171,36 +177,41 @@ export class DebugSidebar {
       </div>
 
       <div class="dbg-sections">
-        <section class="dbg-section">
-          <div class="dbg-section-title">Variables</div>
-          <div class="dbg-section-body">${varsBody}</div>
-        </section>
-
-        <section class="dbg-section">
-          <div class="dbg-section-title">
-            <span>Watch</span>
+        <section class="dbg-section ${this.collapsed.variables ? 'collapsed' : ''}">
+          <div class="dbg-section-title" data-toggle-sec="variables">
+            <span><span class="dbg-sec-caret">${this.collapsed.variables ? '▸' : '▾'}</span> Variables</span>
           </div>
-          <div class="dbg-watch-add">
-            <input type="text" id="dbg-watch-input" placeholder="Add watch expression + Enter..." />
+          ${this.collapsed.variables ? '' : `<div class="dbg-section-body">${varsBody}</div>`}
+        </section>
+
+        <section class="dbg-section ${this.collapsed.watch ? 'collapsed' : ''}">
+          <div class="dbg-section-title" data-toggle-sec="watch">
+            <span><span class="dbg-sec-caret">${this.collapsed.watch ? '▸' : '▾'}</span> Watch (${state.watchItems.length})</span>
           </div>
-          <div class="dbg-section-body">${watchRows}</div>
+          ${
+            this.collapsed.watch
+              ? ''
+              : `<div class="dbg-watch-add"><input type="text" id="dbg-watch-input" placeholder="Add watch expression + Enter..." /></div><div class="dbg-section-body">${watchRows}</div>`
+          }
         </section>
 
-        <section class="dbg-section">
-          <div class="dbg-section-title">Call Stack</div>
-          <div class="dbg-section-body">${stackRows}</div>
+        <section class="dbg-section ${this.collapsed.stack ? 'collapsed' : ''}">
+          <div class="dbg-section-title" data-toggle-sec="stack">
+            <span><span class="dbg-sec-caret">${this.collapsed.stack ? '▸' : '▾'}</span> Call Stack (${state.snapshot.stackFrames.length})</span>
+          </div>
+          ${this.collapsed.stack ? '' : `<div class="dbg-section-body">${stackRows}</div>`}
         </section>
 
-        <section class="dbg-section">
-          <div class="dbg-section-title">
-            <span>Breakpoints (${state.breakpoints.length})</span>
+        <section class="dbg-section ${this.collapsed.breakpoints ? 'collapsed' : ''}">
+          <div class="dbg-section-title" data-toggle-sec="breakpoints">
+            <span><span class="dbg-sec-caret">${this.collapsed.breakpoints ? '▸' : '▾'}</span> Breakpoints (${state.breakpoints.length})</span>
             ${state.breakpoints.length > 0 ? '<button type="button" class="dbg-link-btn" id="dbg-clear-bps">Clear All</button>' : ''}
           </div>
-          <div class="dbg-exc-row">
-            <label><input type="checkbox" id="dbg-exc-uncaught" ${state.breakOnUncaught ? 'checked' : ''} /> Uncaught Exceptions</label>
-            <label><input type="checkbox" id="dbg-exc-all" ${state.breakOnAll ? 'checked' : ''} /> All Exceptions</label>
-          </div>
-          <div class="dbg-section-body">${bpRows}</div>
+          ${
+            this.collapsed.breakpoints
+              ? ''
+              : `<div class="dbg-exc-row"><label><input type="checkbox" id="dbg-exc-uncaught" ${state.breakOnUncaught ? 'checked' : ''} /> Uncaught Exceptions</label><label><input type="checkbox" id="dbg-exc-all" ${state.breakOnAll ? 'checked' : ''} /> All Exceptions</label></div><div class="dbg-section-body">${bpRows}</div>`
+          }
         </section>
       </div>
     `;
@@ -226,6 +237,16 @@ export class DebugSidebar {
     this.root.querySelector('#dbg-btn-settings')?.addEventListener('click', () => this.cb.onOpenDebugSettings());
     this.root.querySelector('#dbg-btn-console')?.addEventListener('click', () => {
       debugStore.set({ consoleOpen: !debugStore.get().consoleOpen });
+    });
+
+    // Collapsible sections so user can dedicate full sidebar height to Variables / Call Stack / etc.
+    this.root.querySelectorAll<HTMLElement>('[data-toggle-sec]').forEach((hdr) => {
+      hdr.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement)?.closest('button')) return;
+        const key = hdr.dataset.toggleSec!;
+        this.collapsed[key] = !this.collapsed[key];
+        this.render(debugStore.get());
+      });
     });
 
     // Expand/collapse scopes & variables

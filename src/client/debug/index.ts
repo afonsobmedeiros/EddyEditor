@@ -43,31 +43,33 @@ export interface DebugFeatureHandle {
  */
 export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
   const sidebarEl = document.getElementById('sidebar')!;
-  const sidebarHeaderTitle = sidebarEl.querySelector<HTMLElement>('.sidebar-header > span');
-  const sidebarActionsEl = sidebarEl.querySelector<HTMLElement>('.sidebar-actions');
+  const sidebarHeaderEl = sidebarEl.querySelector<HTMLElement>('.sidebar-header');
   const sidebarFilterEl = sidebarEl.querySelector<HTMLElement>('.sidebar-filter');
   const treeContainerEl = document.getElementById('tree-container')!;
-  const topbarRightEl = document.querySelector<HTMLElement>('.topbar-right')!;
   const editorHostEl = document.getElementById('editor-host')!;
   const mainColEl = document.querySelector<HTMLElement>('.main-column')!;
-
-  // Inject isolated "Debug" toggle button into topbar (hidden cleanly when debug.enabled === false)
-  const btnDebug = document.createElement('button');
-  btnDebug.className = 'icon-btn';
-  btnDebug.id = 'btn-debug';
-  btnDebug.title = 'Toggle Run & Debug Panel (Ctrl+Shift+D) · F5 to Start';
-  btnDebug.textContent = 'Debug';
-  const btnSplit = document.getElementById('btn-split');
-  if (btnSplit) {
-    topbarRightEl.insertBefore(btnDebug, btnSplit);
-  } else {
-    topbarRightEl.prepend(btnDebug);
-  }
 
   // Inject isolated sidebar view container alongside Explorer tree
   const dbgSidebarMount = document.createElement('div');
   dbgSidebarMount.id = 'dbg-sidebar-mount';
   sidebarEl.appendChild(dbgSidebarMount);
+
+  // Inject bottom-left text view switcher ("Explorer" | "Debug") pinned to the bottom of the sidebar
+  const viewSwitcher = document.createElement('div');
+  viewSwitcher.className = 'dbg-sidebar-switcher';
+  viewSwitcher.id = 'dbg-sidebar-switcher';
+  viewSwitcher.innerHTML = `
+    <button type="button" class="dbg-switch-btn active" id="btn-view-explorer" title="Show File Explorer (Ctrl+Shift+E)">Explorer</button>
+    <button type="button" class="dbg-switch-btn" id="btn-view-debug" title="Show Run & Debug (Ctrl+Shift+D)">
+      <span>Debug</span>
+      <span class="dbg-switch-dot hidden" id="dbg-switch-dot"></span>
+    </button>
+  `;
+  sidebarEl.appendChild(viewSwitcher);
+
+  const btnExplorerView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-explorer')!;
+  const btnDebugView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-debug')!;
+  const dbgSwitchDot = viewSwitcher.querySelector<HTMLElement>('#dbg-switch-dot')!;
 
   const profileModal = new LaunchProfileModal(host.modalBackdrop, host.notify);
 
@@ -88,12 +90,18 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
 
   const syncSidebarChrome = () => {
     const st = debugStore.get();
-    btnDebug.classList.toggle('hidden', !st.enabled);
-    btnDebug.classList.toggle('active', st.enabled && st.sidebarActive);
+    viewSwitcher.classList.toggle('hidden', !st.enabled);
 
     const showingDebug = st.enabled && st.sidebarActive;
-    if (sidebarHeaderTitle) sidebarHeaderTitle.textContent = showingDebug ? 'Run & Debug' : 'Explorer';
-    sidebarActionsEl?.classList.toggle('hidden', showingDebug);
+    btnExplorerView.classList.toggle('active', !showingDebug);
+    btnDebugView.classList.toggle('active', showingDebug);
+
+    const sessState = st.snapshot.state;
+    const isActiveSession = sessState === 'starting' || sessState === 'running' || sessState === 'paused';
+    dbgSwitchDot.className = `dbg-switch-dot ${isActiveSession ? sessState : 'hidden'}`;
+
+    // Hide Explorer header/filter/tree while Debug is active so Debug gets full vertical space!
+    sidebarHeaderEl?.classList.toggle('hidden', showingDebug);
     sidebarFilterEl?.classList.toggle('hidden', showingDebug);
     treeContainerEl.classList.toggle('hidden', showingDebug);
   };
@@ -111,7 +119,16 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
     }
   };
 
-  btnDebug.addEventListener('click', toggleDebugSidebar);
+  btnExplorerView.addEventListener('click', () => {
+    host.setSidebarVisible(true);
+    debugStore.set({ sidebarActive: false });
+  });
+
+  btnDebugView.addEventListener('click', () => {
+    if (!debugStore.get().enabled) return;
+    host.setSidebarVisible(true);
+    debugStore.set({ sidebarActive: true });
+  });
 
   const startOrContinue = () => {
     const st = debugStore.get();
