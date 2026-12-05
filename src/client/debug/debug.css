@@ -589,19 +589,31 @@
 }
 
 /* Visual Studio-style Launch Profiles Modal */
+.dbg-profiles-modal {
+  background: var(--bg-panel);
+  color: var(--fg);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .dbg-lp-body {
   flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
+  background: var(--bg-panel);
 }
 
 .dbg-lp-list-col {
-  width: 240px;
+  width: 245px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  background: var(--bg-panel);
+  background: var(--bg-sidebar, var(--bg-app));
 }
 
 .dbg-lp-list {
@@ -663,6 +675,57 @@
   flex: 1;
   overflow-y: auto;
   padding: 14px 18px;
+  background: var(--bg-panel);
+}
+
+.dbg-wildcard-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.dbg-wildcard-label {
+  color: var(--fg-muted);
+  font-weight: 600;
+  margin-right: 2px;
+  cursor: help;
+}
+
+.dbg-wildcard-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dbg-wildcard-chip:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.dbg-field-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  margin-left: 4px;
+  cursor: help;
 }
 
 .dbg-lp-form {

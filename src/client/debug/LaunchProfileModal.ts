@@ -10,6 +10,17 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const WILDCARDS: Array<{ token: string; desc: string }> = [
+  { token: '${workspaceFolder}', desc: 'Pasta raiz do workspace aberto no Eddy' },
+  { token: '${file}', desc: 'Caminho completo do arquivo ativo no editor' },
+  { token: '${fileDirname}', desc: 'Pasta onde está o arquivo ativo no editor' },
+  { token: '${fileBasename}', desc: 'Nome do arquivo ativo com extensão (ex.: app.py)' },
+  { token: '${fileBasenameNoExtension}', desc: 'Nome do arquivo ativo sem extensão (ex.: app)' },
+];
+
+const WILDCARD_TOOLTIP =
+  'Wildcards válidos:\n' + WILDCARDS.map((w) => `${w.token} — ${w.desc}`).join('\n');
+
 const PROFILE_TEMPLATES: Record<string, () => DebugLaunchProfile> = {
   python: () => ({
     id: `py-${Date.now()}`,
@@ -22,6 +33,19 @@ const PROFILE_TEMPLATES: Record<string, () => DebugLaunchProfile> = {
     env: {},
     justMyCode: true,
     stopOnEntry: false,
+  }),
+  bottle: () => ({
+    id: `bottle-${Date.now()}`,
+    name: 'Python Web (Bottle / Flask)',
+    type: 'python',
+    request: 'launch',
+    program: '${workspaceFolder}/app.py',
+    cwd: '${workspaceFolder}',
+    args: [],
+    env: { PYTHONUNBUFFERED: '1' },
+    justMyCode: true,
+    stopOnEntry: false,
+    extraArgs: { subProcess: true },
   }),
   csharp: () => ({
     id: `cs-${Date.now()}`,
@@ -169,19 +193,30 @@ export class LaunchProfileModal {
             )
             .join('');
 
+    const wildcardChipsHtml = `
+      <div class="dbg-wildcard-bar" title="${escapeHtml(WILDCARD_TOOLTIP)}">
+        <span class="dbg-wildcard-label" title="${escapeHtml(WILDCARD_TOOLTIP)}">Wildcards (?):</span>
+        ${WILDCARDS.map(
+          (w) =>
+            `<button type="button" class="dbg-wildcard-chip" data-copy-wc="${escapeHtml(w.token)}" title="${escapeHtml(`${w.token} — ${w.desc} (clique para copiar)`)}">${escapeHtml(w.token)}</button>`,
+        ).join('')}
+      </div>
+    `;
+
     let rightPaneHtml = '';
     if (this.viewTab === 'json') {
       rightPaneHtml = `
         <div class="dbg-lp-json-wrap">
           <p class="settings-hint">Direct Visual Studio / VS Code compatible <code>.eddy/launch.json</code> configuration:</p>
+          ${wildcardChipsHtml}
           <textarea id="lp-raw-json" class="raw-json-area" spellcheck="false">${escapeHtml(this.rawJsonText)}</textarea>
         </div>
       `;
     } else if (!selected) {
       rightPaneHtml = `
         <div class="dbg-empty" style="padding:28px">
-          Select a profile on the left or click a template button to create a Visual Studio-style launch configuration.<br/><br/>
-          Variables supported: <code>\${workspaceFolder}</code>, <code>\${file}</code>, <code>\${fileDirname}</code>, <code>\${fileBasename}</code>.
+          Select a profile on the left or click a template button to create a Visual Studio-style launch configuration.
+          <div style="margin-top:16px">${wildcardChipsHtml}</div>
         </div>
       `;
     } else {
@@ -200,6 +235,7 @@ export class LaunchProfileModal {
 
       rightPaneHtml = `
         <div class="dbg-lp-form">
+          ${wildcardChipsHtml}
           <div class="dbg-lp-grid">
             <label>Profile Name<input type="text" id="lp-name" value="${escapeHtml(selected.name)}" /></label>
             <label>Language / Type
@@ -219,29 +255,29 @@ export class LaunchProfileModal {
           </div>
 
           <div class="dbg-lp-grid">
-            <label>Program / Script / DLL
-              <input type="text" id="lp-program" value="${escapeHtml(selected.program || '')}" placeholder="\${file} or Api/bin/Debug/net10.0/Api.dll" />
+            <label title="${escapeHtml(WILDCARD_TOOLTIP)}">Program / Script / DLL <span class="dbg-field-help">?</span>
+              <input type="text" id="lp-program" title="${escapeHtml(WILDCARD_TOOLTIP)}" value="${escapeHtml(selected.program || '')}" placeholder="\${file} or \${workspaceFolder}/app.py" />
             </label>
             <label>Module (Python -m) or .csproj (.NET)
-              <input type="text" id="lp-module" value="${escapeHtml(selected.module || '')}" placeholder="e.g. pytest or Api/Api.csproj" />
+              <input type="text" id="lp-module" value="${escapeHtml(selected.module || '')}" placeholder="e.g. bottle or Api/Api.csproj" />
             </label>
           </div>
 
           <div class="dbg-lp-grid">
-            <label>CLI Arguments (space-separated)
-              <input type="text" id="lp-args" value="${escapeHtml((selected.args || []).join(' '))}" placeholder="--port 8080 --verbose" />
+            <label title="${escapeHtml(WILDCARD_TOOLTIP)}">CLI Arguments (space-separated) <span class="dbg-field-help">?</span>
+              <input type="text" id="lp-args" title="${escapeHtml(WILDCARD_TOOLTIP)}" value="${escapeHtml((selected.args || []).join(' '))}" placeholder="--port 8080 --verbose" />
             </label>
-            <label>Working Directory (cwd)
-              <input type="text" id="lp-cwd" value="${escapeHtml(selected.cwd || '')}" placeholder="\${workspaceFolder}" />
+            <label title="${escapeHtml(WILDCARD_TOOLTIP)}">Working Directory (cwd) <span class="dbg-field-help">?</span>
+              <input type="text" id="lp-cwd" title="${escapeHtml(WILDCARD_TOOLTIP)}" value="${escapeHtml(selected.cwd || '')}" placeholder="\${workspaceFolder}" />
             </label>
           </div>
 
           <div class="dbg-lp-grid">
-            <label>Pre-Launch Task (Shell command before start)
-              <input type="text" id="lp-prelaunch" value="${escapeHtml(selected.preLaunchTask || '')}" placeholder="e.g. dotnet build or npm run build" />
+            <label title="${escapeHtml(WILDCARD_TOOLTIP)}">Pre-Launch Task (Shell command before start) <span class="dbg-field-help">?</span>
+              <input type="text" id="lp-prelaunch" title="${escapeHtml(WILDCARD_TOOLTIP)}" value="${escapeHtml(selected.preLaunchTask || '')}" placeholder="e.g. dotnet build or npm run build" />
             </label>
-            <label>.env File Path
-              <input type="text" id="lp-envfile" value="${escapeHtml(selected.envFile || '')}" placeholder=".env" />
+            <label title="${escapeHtml(WILDCARD_TOOLTIP)}">.env File Path <span class="dbg-field-help">?</span>
+              <input type="text" id="lp-envfile" title="${escapeHtml(WILDCARD_TOOLTIP)}" value="${escapeHtml(selected.envFile || '')}" placeholder=".env" />
             </label>
           </div>
 
@@ -257,8 +293,8 @@ export class LaunchProfileModal {
             </label>
           </div>
 
-          <label class="dbg-lp-full">Environment Variables (one KEY=VALUE per line)
-            <textarea id="lp-env" rows="3" spellcheck="false" placeholder="ASPNETCORE_ENVIRONMENT=Development&#10;DEBUG=1">${escapeHtml(envText)}</textarea>
+          <label class="dbg-lp-full" title="${escapeHtml(WILDCARD_TOOLTIP)}">Environment Variables (one KEY=VALUE per line) <span class="dbg-field-help">?</span>
+            <textarea id="lp-env" rows="3" spellcheck="false" title="${escapeHtml(WILDCARD_TOOLTIP)}" placeholder="PYTHONUNBUFFERED=1&#10;ASPNETCORE_ENVIRONMENT=Development">${escapeHtml(envText)}</textarea>
           </label>
 
           <div class="dbg-lp-checks">
@@ -267,15 +303,15 @@ export class LaunchProfileModal {
           </div>
 
           <div class="dbg-lp-item-actions">
-            <button type="button" class="btn-secondary" id="lp-dup">Duplicate</button>
-            <button type="button" class="btn-secondary" id="lp-del" style="color:var(--danger)">Delete Profile</button>
+            <button type="button" class="btn" id="lp-dup">Duplicate</button>
+            <button type="button" class="btn" id="lp-del" style="color:var(--danger)">Delete Profile</button>
           </div>
         </div>
       `;
     }
 
     this.backdrop.innerHTML = `
-      <div class="modal dbg-profiles-modal" style="width:min(920px, 95vw);height:min(680px, 90vh)">
+      <div class="modal-card dbg-profiles-modal" style="width:min(940px, 95vw);height:min(700px, 90vh)">
         <div class="modal-header">
           <div>
             <strong>Debug Launch Profiles</strong>
@@ -296,11 +332,12 @@ export class LaunchProfileModal {
             <div class="dbg-lp-templates">
               <div class="dbg-lp-tpl-title">+ Add Profile Template</div>
               <div class="dbg-lp-tpl-btns">
-                <button type="button" class="btn-secondary" data-tpl="python">+ Python</button>
-                <button type="button" class="btn-secondary" data-tpl="csharp">+ C# / .NET</button>
-                <button type="button" class="btn-secondary" data-tpl="javascript">+ JS / TS</button>
-                <button type="button" class="btn-secondary" data-tpl="ruby">+ Ruby</button>
-                <button type="button" class="btn-secondary" data-tpl="attach">+ Attach</button>
+                <button type="button" class="btn" data-tpl="python">+ Python</button>
+                <button type="button" class="btn" data-tpl="bottle">+ Bottle / Web</button>
+                <button type="button" class="btn" data-tpl="csharp">+ C# / .NET</button>
+                <button type="button" class="btn" data-tpl="javascript">+ JS / TS</button>
+                <button type="button" class="btn" data-tpl="ruby">+ Ruby</button>
+                <button type="button" class="btn" data-tpl="attach">+ Attach</button>
               </div>
             </div>
           </aside>
@@ -308,8 +345,8 @@ export class LaunchProfileModal {
         </div>
 
         <div class="modal-footer">
-          <button type="button" class="btn-secondary" id="lp-cancel">Cancel</button>
-          <button type="button" class="btn-primary" id="lp-save">Save Profiles</button>
+          <button type="button" class="btn" id="lp-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="lp-save">Save Profiles</button>
         </div>
       </div>
     `;
@@ -320,6 +357,16 @@ export class LaunchProfileModal {
   private bindEvents() {
     this.backdrop.querySelector('#lp-close')?.addEventListener('click', () => this.close());
     this.backdrop.querySelector('#lp-cancel')?.addEventListener('click', () => this.close());
+
+    this.backdrop.querySelectorAll<HTMLButtonElement>('[data-copy-wc]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const token = chip.dataset.copyWc || '';
+        void navigator.clipboard.writeText(token).then(
+          () => this.onNotify(`Copied wildcard ${token}`),
+          () => this.onNotify(token),
+        );
+      });
+    });
 
     this.backdrop.querySelector('#lp-tab-form')?.addEventListener('click', () => {
       if (this.viewTab === 'json') {
