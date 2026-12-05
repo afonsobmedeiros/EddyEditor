@@ -349,7 +349,7 @@ export class FsService {
         const rel = this.toRelPosix(filePath);
         if (!rel || rel === '.') return false;
         const base = path.basename(filePath);
-        if (base === '.git' || base === 'node_modules') return true;
+        if (base === '.git' || base === 'node_modules' || base === 'bin' || base === 'obj') return true;
         return this.ig.ignores(rel) || this.ig.ignores(`${rel}/`);
       },
     });
@@ -367,6 +367,8 @@ export class FsService {
       .on('unlink', (p) => emit('unlink', p))
       .on('unlinkDir', (p) => emit('unlinkDir', p))
       .on('error', (err) => {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'EBUSY' || code === 'EPERM' || code === 'ENOENT') return;
         console.warn('[eddy] File watcher warning:', err);
       });
   }

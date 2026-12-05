@@ -418,7 +418,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
   public async stop(): Promise<void> {
     this.terminated = true;
     await this.dap
-      .sendRequest('disconnect', { terminateDebuggee: true }, 1500)
+      .sendRequest('disconnect', { terminateDebuggee: this.launchRequestType === 'launch' }, 1500)
       .catch(() => {});
     this.dap.dispose();
     if (this.helperProc && !this.helperProc.killed) {
@@ -639,19 +639,24 @@ export class DebugManager {
         this.workspaceRoot,
         this.config.python?.interpreterPath || 'auto',
       );
+      const isTcpAttach = profile.request === 'attach' && !profile.processId;
       const launchArgs: Record<string, unknown> = {
         cwd,
-        args: expandedArgs,
-        env: profile.env || {},
-        console: 'internalConsole',
-        redirectOutput: true,
         justMyCode,
-        stopOnEntry: Boolean(profile.stopOnEntry),
         ...(profile.extraArgs || {}),
       };
       if (profile.request === 'attach') {
-        launchArgs.connect = { host: profile.host || '127.0.0.1', port: profile.port || 5678 };
+        if (profile.processId) {
+          launchArgs.processId = profile.processId;
+        } else {
+          launchArgs.pathMappings = [{ localRoot: this.workspaceRoot, remoteRoot: this.workspaceRoot }];
+        }
       } else {
+        launchArgs.args = expandedArgs;
+        launchArgs.env = profile.env || {};
+        launchArgs.console = 'internalConsole';
+        launchArgs.redirectOutput = true;
+        launchArgs.stopOnEntry = Boolean(profile.stopOnEntry);
         if (profile.module) {
           launchArgs.module = profile.module;
         } else {
@@ -672,6 +677,9 @@ export class DebugManager {
         launchArgs,
         cwd,
         env: mergedEnv,
+        ...(isTcpAttach
+          ? { attachTcp: { host: profile.host || '127.0.0.1', port: profile.port || 5678 } }
+          : {}),
       });
     }
     // 3. C# (.NET via netcoredbg)
