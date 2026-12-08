@@ -151,8 +151,9 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px;
-  gap: 10px;
+  gap: 8px;
   user-select: none;
+  overflow: hidden;
 }
 
 .topbar-left,
@@ -161,6 +162,22 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.topbar-left {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.topbar-center {
+  flex: 1 1 140px;
+  min-width: 0;
+  justify-content: center;
+}
+
+.topbar-right {
+  flex-shrink: 0;
+  gap: 4px;
 }
 
 .brand {
@@ -217,8 +234,9 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 240px;
-  max-width: 420px;
+  width: 100%;
+  min-width: 130px;
+  max-width: 380px;
   height: 26px;
   padding: 0 10px;
   border-radius: 6px;
@@ -227,6 +245,13 @@ textarea:focus {
   color: var(--fg-muted);
   font-size: 12px;
   transition: border-color 0.12s, background 0.12s;
+  overflow: hidden;
+}
+
+.quick-open-trigger > span:not(.kbd) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quick-open-icon {
@@ -288,6 +313,7 @@ textarea:focus {
 
 /* Main Area */
 .workspace-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -296,9 +322,10 @@ textarea:focus {
 
 /* Sidebar */
 .sidebar {
-  width: 260px;
+  width: clamp(195px, 20vw, 260px);
   min-width: 170px;
-  max-width: 520px;
+  max-width: min(520px, 50vw);
+  flex-shrink: 0;
   background: var(--bg-panel);
   border-right: 1px solid var(--border);
   display: flex;
@@ -919,6 +946,28 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 12px;
+  white-space: nowrap;
+}
+
+.status-left {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.status-left > span:first-child {
+  flex-shrink: 0;
+}
+
+#status-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.status-right {
+  flex-shrink: 0;
 }
 
 .status-dot {
@@ -1025,6 +1074,13 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   padding: 0 16px;
   background: var(--bg-panel);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+
+.settings-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-tab-btn {
@@ -1032,6 +1088,8 @@ textarea:focus {
   font-size: 12.5px;
   color: var(--fg-muted);
   border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .settings-tab-btn.active {
@@ -2213,3 +2271,199 @@ textarea:focus {
 [data-theme='eddy-light'] .hljs-section { color: #0550ae; font-weight: 700; }
 [data-theme='eddy-light'] .hljs-addition { color: #116329; background-color: #dafbe1; }
 [data-theme='eddy-light'] .hljs-deletion { color: #82071e; background-color: #ffebe9; }
+
+/* ==========================================================================
+   Responsive Layout Breakpoints (Laptop, Half-Screen, Tablet & Narrow Windows)
+   ========================================================================== */
+
+/* Optional click-away scrim for narrow overlay drawers */
+.drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.36);
+  z-index: 35;
+  backdrop-filter: blur(1px);
+}
+
+.drawer-scrim.hidden {
+  display: none !important;
+}
+
+/* <= 1220px: Collapse topbar right button labels to crisp icons (tooltips remain on hover) */
+@media (max-width: 1220px) {
+  .topbar-right .icon-btn {
+    width: 28px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .topbar-right .icon-btn > span {
+    display: none;
+  }
+
+  .workspace-pill {
+    max-width: 160px;
+  }
+}
+
+/* <= 1040px: Tighten sidebar & split panes for half-screen / small laptop viewports */
+@media (max-width: 1040px) {
+  .sidebar {
+    width: clamp(180px, 22vw, 230px);
+  }
+
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .quick-open-trigger {
+    min-width: 110px;
+  }
+
+  .tab-item {
+    min-width: 76px;
+    max-width: 170px;
+    padding: 0 9px;
+  }
+
+  .status-left,
+  .status-right {
+    gap: 8px;
+  }
+}
+
+/* <= 860px: Sidebar transitions to a floating slide-over drawer so the editor stays wide */
+@media (max-width: 860px) {
+  .brand > span:not(.brand-mark) {
+    display: none;
+  }
+
+  .workspace-pill {
+    max-width: 130px;
+  }
+
+  .sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(270px, 82vw) !important;
+    max-width: 82vw;
+    z-index: 45;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.48);
+  }
+
+  .sidebar-resizer {
+    display: none !important;
+  }
+
+  .quick-open-trigger .kbd {
+    display: none;
+  }
+}
+
+/* <= 760px: Stack Split Editor & Markdown Split vertically; compact breadcrumbs & modals */
+@media (max-width: 760px) {
+  .editor-host.split-active,
+  .editor-host.md-split-active {
+    flex-direction: column;
+  }
+
+  .editor-host.split-active .editor-pane-slot,
+  .editor-host.md-split-active .editor-pane-slot {
+    min-width: 0;
+    min-height: 140px;
+  }
+
+  .editor-host.split-active .split-resizer,
+  .editor-host.md-split-active .split-resizer {
+    width: 100%;
+    height: 5px;
+    cursor: row-resize;
+  }
+
+  .breadcrumbs {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .breadcrumb-path {
+    min-width: 0;
+    flex: 1;
+  }
+
+  #badge-lang,
+  #status-indent,
+  #status-lang {
+    display: none;
+  }
+
+  .modal-backdrop {
+    padding: 3vh 8px;
+  }
+
+  .modal-card {
+    width: min(760px, 96vw);
+    max-height: 92vh;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* <= 600px: Compact mobile / narrow-snap window */
+@media (max-width: 600px) {
+  .workspace-pill {
+    display: none;
+  }
+
+  .topbar-center {
+    flex: 0 1 auto;
+  }
+
+  .quick-open-trigger {
+    min-width: 30px;
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .quick-open-trigger > span {
+    display: none;
+  }
+
+  .topbar-right {
+    gap: 2px;
+  }
+
+  .topbar-right .icon-btn {
+    width: 26px;
+  }
+
+  .empty-state {
+    padding: 16px;
+  }
+
+  .empty-logo {
+    font-size: 30px;
+  }
+
+  .empty-shortcuts {
+    gap: 6px 12px;
+    font-size: 11px;
+  }
+
+  #ws-label {
+    display: none;
+  }
+
+  .terminal-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    gap: 4px;
+  }
+}

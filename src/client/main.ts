@@ -55,6 +55,7 @@ function createLayout(): HTMLElement {
       </header>
 
       <div class="workspace-body">
+        <div class="drawer-scrim hidden" id="drawer-scrim"></div>
         <aside class="sidebar" id="sidebar">
           <div class="sidebar-header">
             <span>Explorer</span>
@@ -187,6 +188,15 @@ function setupSidebarResizer() {
   const resizer = document.getElementById('sidebar-resizer')!;
   let dragging = false;
 
+  const clampSidebarWidth = () => {
+    if (!sidebar.style.width || window.innerWidth <= 860) return;
+    const maxW = Math.max(170, Math.min(520, Math.floor(window.innerWidth * 0.45)));
+    const cur = parseFloat(sidebar.style.width);
+    if (Number.isFinite(cur) && cur > maxW) {
+      sidebar.style.width = `${maxW}px`;
+    }
+  };
+
   resizer.addEventListener('mousedown', (e) => {
     e.preventDefault();
     dragging = true;
@@ -195,7 +205,8 @@ function setupSidebarResizer() {
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const width = Math.max(170, Math.min(520, e.clientX));
+    const maxW = Math.max(170, Math.min(520, Math.floor(window.innerWidth * 0.45)));
+    const width = Math.max(170, Math.min(maxW, e.clientX));
     sidebar.style.width = `${width}px`;
   });
 
@@ -204,6 +215,8 @@ function setupSidebarResizer() {
     dragging = false;
     resizer.classList.remove('dragging');
   });
+
+  window.addEventListener('resize', clampSidebarWidth);
 }
 
 function setupSplitResizer(rightPaneId = 'pane-secondary', resizerId = 'split-resizer') {
@@ -222,7 +235,11 @@ function setupSplitResizer(rightPaneId = 'pane-secondary', resizerId = 'split-re
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
     const rect = host.getBoundingClientRect();
-    const ratio = Math.max(0.2, Math.min(0.8, (e.clientX - rect.left) / rect.width));
+    const isStacked = window.innerWidth <= 760;
+    const rawRatio = isStacked
+      ? (e.clientY - rect.top) / Math.max(1, rect.height)
+      : (e.clientX - rect.left) / Math.max(1, rect.width);
+    const ratio = Math.max(0.2, Math.min(0.8, rawRatio));
     leftPane.style.flex = `${ratio}`;
     rightPane.style.flex = `${1 - ratio}`;
   });
@@ -558,7 +575,12 @@ async function bootstrapApp() {
     document.getElementById('tree-container')!,
     document.getElementById('tree-filter') as HTMLInputElement,
     {
-      onOpenFile: (p, pin) => void openFile(p, pin),
+      onOpenFile: (p, pin) => {
+        void openFile(p, pin);
+        if (window.innerWidth <= 860 && store.get().sidebarVisible) {
+          store.set({ sidebarVisible: false });
+        }
+      },
       onFileDeleted: (p) => closeTab(p),
       onFileRenamed: (oldP, newP) => {
         editorPane.dropCachedTab(oldP);
@@ -966,6 +988,16 @@ async function bootstrapApp() {
   document.getElementById('btn-toggle-sidebar')!.addEventListener('click', () => {
     store.set({ sidebarVisible: !store.get().sidebarVisible });
   });
+  const drawerScrim = document.getElementById('drawer-scrim')!;
+  const syncDrawerScrim = () => {
+    const showScrim = window.innerWidth <= 860 && store.get().sidebarVisible && !store.get().zenMode;
+    drawerScrim.classList.toggle('hidden', !showScrim);
+  };
+  drawerScrim.addEventListener('click', () => {
+    store.set({ sidebarVisible: false });
+  });
+  store.subscribe(syncDrawerScrim);
+  window.addEventListener('resize', syncDrawerScrim);
   workspacePill.addEventListener('click', () => {
     void revealInFolder('');
   });
@@ -1172,7 +1204,7 @@ async function bootstrapApp() {
       pythonEnvs: boot.pythonEnvs || [],
       activePythonEnv: boot.activePythonEnv || null,
       readOnly: boot.config.editor.readOnlyByDefault,
-      sidebarVisible: savedSession?.sidebarVisible ?? true,
+      sidebarVisible: savedSession?.sidebarVisible ?? (window.innerWidth > 860),
       terminalVisible: savedSession?.terminalVisible ?? false,
     });
 

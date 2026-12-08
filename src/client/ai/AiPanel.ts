@@ -217,6 +217,15 @@ export class AiPanel {
 
   private setupResizer() {
     let dragging = false;
+    const clampPanelWidth = () => {
+      if (!this.panelEl.style.width || window.innerWidth <= 720) return;
+      const maxW = Math.max(260, Math.min(720, Math.floor(window.innerWidth * 0.6)));
+      const cur = parseFloat(this.panelEl.style.width);
+      if (Number.isFinite(cur) && cur > maxW) {
+        this.panelEl.style.width = `${maxW}px`;
+      }
+    };
+
     this.resizerEl.addEventListener('mousedown', (e) => {
       e.preventDefault();
       dragging = true;
@@ -224,7 +233,8 @@ export class AiPanel {
     });
     window.addEventListener('mousemove', (e) => {
       if (!dragging) return;
-      const width = Math.max(280, Math.min(720, window.innerWidth - e.clientX));
+      const maxW = Math.max(260, Math.min(720, Math.floor(window.innerWidth * 0.6)));
+      const width = Math.max(260, Math.min(maxW, window.innerWidth - e.clientX));
       this.panelEl.style.width = `${width}px`;
     });
     window.addEventListener('mouseup', () => {
@@ -232,6 +242,7 @@ export class AiPanel {
       dragging = false;
       this.resizerEl.classList.remove('dragging');
     });
+    window.addEventListener('resize', clampPanelWidth);
   }
 
   private bindEvents() {
