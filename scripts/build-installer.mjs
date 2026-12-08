@@ -67,8 +67,10 @@ function collectRuntimePackages(rootDeps) {
 }
 
 function main() {
-  const iscc = findIscc();
-  console.log(`[installer] Using ISCC: ${iscc}`);
+  const portableOnly = process.argv.includes('--portable');
+  const iscc = portableOnly ? null : findIscc();
+  if (iscc) console.log(`[installer] Using ISCC: ${iscc}`);
+  console.log(`[installer] Mode: ${portableOnly ? 'portable ZIP' : 'Inno Setup 6 (.exe)'}`);
   console.log(`[installer] Version: ${VERSION}`);
 
   const distServerCli = path.join(ROOT, 'dist', 'server', 'cli.js');
@@ -144,20 +146,40 @@ function main() {
     'utf8',
   );
 
-  // 7. Compile Inno Setup installer
-  console.log('[installer] Compiling Windows installer with Inno Setup 6 ...');
-  execFileSync(iscc, [`/DMyAppVersion=${VERSION}`, ISS_PATH], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
+  if (portableOnly) {
+    const outZip = path.join(RELEASE_DIR, `Eddy-${VERSION}-Windows-x64-Portable.zip`);
+    fs.rmSync(outZip, { force: true });
+    console.log('[installer] Creating standalone portable ZIP archive ...');
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `Compress-Archive -Path '${STAGE_DIR}\\*' -DestinationPath '${outZip}' -Force`,
+      ],
+      { cwd: ROOT, stdio: 'inherit' },
+    );
+    if (!fs.existsSync(outZip)) {
+      throw new Error(`Expected portable archive not found at: ${outZip}`);
+    }
+    const sizeMb = (fs.statSync(outZip).size / (1024 * 1024)).toFixed(2);
+    console.log(`[installer] SUCCESS: ${outZip} (${sizeMb} MB)`);
+  } else {
+    // 7. Compile Inno Setup installer
+    console.log('[installer] Compiling Windows installer with Inno Setup 6 ...');
+    execFileSync(iscc, [`/DMyAppVersion=${VERSION}`, ISS_PATH], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    });
 
-  const outExe = path.join(RELEASE_DIR, `Eddy-${VERSION}-Setup.exe`);
-  if (!fs.existsSync(outExe)) {
-    throw new Error(`Expected installer not found at: ${outExe}`);
+    const outExe = path.join(RELEASE_DIR, `Eddy-${VERSION}-Setup.exe`);
+    if (!fs.existsSync(outExe)) {
+      throw new Error(`Expected installer not found at: ${outExe}`);
+    }
+
+    const sizeMb = (fs.statSync(outExe).size / (1024 * 1024)).toFixed(2);
+    console.log(`[installer] SUCCESS: ${outExe} (${sizeMb} MB)`);
   }
-
-  const sizeMb = (fs.statSync(outExe).size / (1024 * 1024)).toFixed(2);
-  console.log(`[installer] SUCCESS: ${outExe} (${sizeMb} MB)`);
 
   // Clean staging folder
   fs.rmSync(STAGE_DIR, { recursive: true, force: true });

@@ -6,7 +6,7 @@
     <title>Eddy — Editor de Código Leve via CLI</title>
     <meta
       name="description"
-      content="Eddy é um editor de código leve, personalizável e focado em leitura, iniciado via terminal com modo App, LSP, Preview Markdown GFM, Terminal Integrado e Debug Plug & Play."
+      content="Eddy é um editor de código leve, personalizável e focado em leitura, iniciado via terminal com modo App, AI Chat & Agent, Ctrl+K Inline Edit, LSP, Preview Markdown GFM, Terminal Integrado e Debug Plug & Play."
     />
     <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
     <link rel="icon" href="./assets/favicon.ico" sizes="any" />
@@ -18,17 +18,18 @@
         <a class="brand" href="#">
           <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
           <span>Eddy</span>
-          <span class="badge">v0.1.0-beta.1</span>
+          <span class="badge">v0.2.0-beta.1</span>
         </a>
 
         <nav class="topnav" aria-label="Navegação principal">
+          <a href="#screenshots">Screenshots</a>
           <a href="#instalacao">Instalação</a>
-          <a href="#cli">CLI</a>
+          <a href="#ia">IA &amp; Ctrl+K</a>
           <a href="#editor">Editor</a>
           <a href="#lsp">LSP</a>
           <a href="#debug">Debug</a>
           <a href="#atalhos">Atalhos</a>
-          <a href="#configuracao">Configuração</a>
+          <a href="#changelog">Changelog</a>
         </nav>
 
         <div class="topbar-actions">
@@ -52,29 +53,32 @@
         <img class="hero-logo" src="./assets/eddy.svg" alt="Eddy Logo" />
         <div class="hero-eyebrow">
           <span class="hero-dot"></span>
-          <span>Primeira versão Beta pública — Windows x64</span>
+          <span>Nova Release Beta v0.2.0-beta.1 — AI Chat &amp; Agent, Ctrl+K, Ícones SVG &amp; UI Responsiva</span>
         </div>
         <h1>Editor de código leve, focado em leitura e lançado pelo terminal.</h1>
         <p class="hero-sub">
           Abra qualquer diretório com <code>eddy .</code> em uma janela dedicada de aplicativo, com
-          ícone na bandeja, autocomplete multi-LSP, preview Markdown estilo GitHub, terminal
+          <strong>AI Chat &amp; Agent</strong> (Antigravity PRO, Gemini, Claude, Ollama, MCP), edição inline
+          <strong>Ctrl+K</strong> com diff, autocomplete multi-LSP, preview Markdown GFM, terminal
           integrado e depurador plug &amp; play.
         </p>
 
         <div class="hero-cta">
           <a
             class="btn btn-primary"
-            href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest/download/Eddy-0.1.0-beta.1-Setup.exe"
-          >
-            Baixar Eddy Beta (Windows .exe)
-          </a>
-          <a
-            class="btn btn-secondary"
-            href="https://github.com/afonsobmedeiros/EddyEditor/releases/tag/v0.1.0-beta.1"
+            href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Notas da Release
+            Baixar Eddy v0.2.0-beta.1
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/afonsobmedeiros/EddyEditor/releases/tag/v0.2.0-beta.1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Notas da Release &amp; Diff
           </a>
         </div>
 
@@ -84,24 +88,37 @@
         </div>
 
         <p class="hero-meta">
-          Instalador standalone (Node.js embutido) &bull; Adiciona <code>eddy</code> ao PATH &bull; Sem atalho na área de trabalho
+          Pacote standalone (Node.js embutido) &bull; Interface responsiva com ícones SVG &bull; 100% localhost seguro (<code>127.0.0.1</code>)
         </p>
+
+        <div
+          class="hero-preview"
+          data-lightbox-src="./assets/screenshots/01-editor-ai-chat.png"
+          data-lightbox-caption="Eddy v0.2.0-beta.1 — Editor CodeMirror 6 com Explorer de ícones SVG e painel AI Chat & Agent (Thinking, seletor de esforço e regras do projeto)."
+        >
+          <img
+            src="./assets/screenshots/01-editor-ai-chat.png"
+            alt="Eddy v0.2.0-beta.1 em execução com editor TypeScript e painel de AI Chat"
+            loading="eager"
+          />
+        </div>
       </section>
 
       <section class="highlights" aria-label="Destaques do Eddy">
         <article class="card">
-          <h3>Modo App por Padrão + Bandeja</h3>
+          <h3>AI Chat, Agent Mode &amp; Ctrl+K</h3>
           <p>
-            <code>eddy .</code> abre diretamente em janela dedicada sem barras de navegador, com
-            ícone ativo na bandeja do Windows. Use <code>mode=browser</code> quando preferir uma aba comum.
+            Plugin isolado com suporte a <strong>Antigravity PRO (ACP)</strong>, Gemini, Claude, OpenAI e Ollama.
+            Inclui <strong>Ctrl+K</strong> com diff, cards de Thinking, anexos de imagem (<code>Ctrl+V</code>),
+            regras (<code>.eddy/rules.md</code>) e servidores <strong>MCP</strong>.
           </p>
         </article>
 
         <article class="card">
-          <h3>Focado em Leitura e Velocidade</h3>
+          <h3>Modo App, Ícones SVG &amp; UI Responsiva</h3>
           <p>
-            Construído com CodeMirror 6, Sticky Scroll, abas de pré-visualização, modo somente
-            leitura, busca global e sincronização em tempo real com o disco.
+            <code>eddy .</code> abre em janela dedicada com bandeja do sistema, ícones SVG nítidos em todos os
+            menus, <em>Open Containing Folder</em> e layout responsivo com drawers em telas estreitas.
           </p>
         </article>
 
@@ -109,7 +126,7 @@
           <h3>Multi-LSP &amp; Autocomplete</h3>
           <p>
             Suporte nativo a 13 servidores LSP (C#, Python, JS/TS, HTML, CSS, JSON, SQL, Java, XML,
-            PowerShell) com fallback local inteligente e snippets customizáveis.
+            PowerShell) com <code>Ctrl+.</code> Quick Import, Signature Help, Hover e Go-to-Definition.
           </p>
         </article>
 
@@ -122,10 +139,10 @@
         </article>
 
         <article class="card">
-          <h3>Debug Plug &amp; Play (DAP)</h3>
+          <h3>Debug Plug &amp; Play (Aba DAP)</h3>
           <p>
-            Depuração integrada para Python, JavaScript/TypeScript, C#/.NET e Ruby com breakpoints,
-            Watch, Call Stack, Console REPL e chave geral para desligar o módulo se não usar.
+            Aba <strong>Explorer | Debug</strong> dedicada no topo da sidebar para Python, JS/TS, C#/.NET e Ruby
+            com breakpoints, Watch, Call Stack, Console REPL e kill-switch em Configurações.
           </p>
         </article>
 
@@ -133,9 +150,146 @@
           <h3>Terminal Multi-Instância</h3>
           <p>
             Terminais reais (<code>node-pty</code> + <code>xterm.js</code>) com múltiplas sessões,
-            suporte a PowerShell, CMD, Git Bash, WSL e ativação automática de <code>venv</code> Python.
+            PowerShell, CMD, Git Bash, WSL e ativação automática de <code>venv</code> Python.
           </p>
         </article>
+      </section>
+
+      <section class="showcase" id="screenshots" aria-label="Screenshots das principais funcionalidades">
+        <div class="showcase-header">
+          <h2>Demonstração das Principais Funcionalidades</h2>
+          <p>
+            Capturas reais do Eddy <code>v0.2.0-beta.1</code> em execução. Clique em qualquer imagem para ampliar.
+          </p>
+        </div>
+
+        <div class="showcase-grid">
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/01-editor-ai-chat.png"
+              data-lightbox-caption="Editor + AI Chat & Agent (Ctrl+L): cards colapsáveis de Thinking, seletor de esforço (Low/Medium/High/XHigh), regras de projeto e inserção de código com 1 clique."
+            >
+              <img src="./assets/screenshots/01-editor-ai-chat.png" alt="Editor CodeMirror 6 e painel AI Chat com Thinking" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>AI Chat &amp; Agent Mode</h3>
+                <span class="badge">Ctrl+L</span>
+              </div>
+              <p>
+                Painel acoplável com streaming em tempo real, cards colapsáveis de raciocínio (<em>Thinking</em>),
+                seletor agrupado de esforço, contexto automático do arquivo ativo e <code>.eddy/rules.md</code>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/02-ctrl-k-inline-edit.png"
+              data-lightbox-caption="Ctrl+K AI Inline Edit: descreva a alteração desejada, revise o diff colorido diretamente sobre o código e aceite com Ctrl+Enter preservando o Ctrl+Z nativo."
+            >
+              <img src="./assets/screenshots/02-ctrl-k-inline-edit.png" alt="Overlay Ctrl+K de edição inline com diff colorido" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Edição Inline com IA &amp; Diff</h3>
+                <span class="badge">Ctrl+K</span>
+              </div>
+              <p>
+                Overlay flutuante direto sobre o CodeMirror 6: peça refatorações ou geração de código,
+                revise o unified diff colorido e clique em <strong>Accept</strong> mantendo o <code>Ctrl+Z</code> nativo.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/03-markdown-split-preview.png"
+              data-lightbox-caption="GitHub Flavored Markdown Split Preview (Ctrl+Shift+M): alertas [!TIP], checklists, tabelas, highlight.js, KaTeX e diagramas Mermaid lado a lado."
+            >
+              <img src="./assets/screenshots/03-markdown-split-preview.png" alt="Preview lado a lado de Markdown estilo GitHub" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Markdown Preview (GFM)</h3>
+                <span class="badge">Ctrl+Shift+M</span>
+              </div>
+              <p>
+                Alternância instantânea entre <code>Code</code>, <code>Split</code> e <code>Preview</code> com
+                GitHub Alerts, tabelas, checklists, blocos de código com cópia rápida, KaTeX e Mermaid.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/04-debug-tab-breakpoints.png"
+              data-lightbox-caption="Aba Run & Debug (Ctrl+Shift+D): ocupa o lugar do Explorer no topo da sidebar com perfis Plug & Play, Variables, Watch, Call Stack e Breakpoints."
+            >
+              <img src="./assets/screenshots/04-debug-tab-breakpoints.png" alt="Aba Debug dedicada na sidebar do Eddy" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Aba Run &amp; Debug (DAP)</h3>
+                <span class="badge">F5 / Ctrl+Shift+D</span>
+              </div>
+              <p>
+                Aba <strong>Explorer | Debug</strong> dedicada substituindo a árvore de arquivos, com perfis
+                Plug &amp; Play para Python, Node/TS, C# e Ruby, breakpoints e seletor de ambiente Python na barra de status.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/05-split-terminal.png"
+              data-lightbox-caption="Split Editor Side-by-Side (Ctrl+\) combinado com Terminal Integrado multi-instância (Ctrl+')."
+            >
+              <img src="./assets/screenshots/05-split-terminal.png" alt="Leitura em Split View com terminal integrado" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Split View &amp; Terminal Integrado</h3>
+                <span class="badge">Ctrl+\ &bull; Ctrl+'</span>
+              </div>
+              <p>
+                Compare dois arquivos lado a lado com divisor ajustável (empilha automaticamente em telas estreitas)
+                enquanto executa testes e comandos no terminal PTY multi-aba.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/06-ai-settings-autoimport.png"
+              data-lightbox-caption="Configurações de IA: Auto-Import sob demanda (Antigravity PRO, CLIs, Ollama, env APIs), Import/Export JSON, cofre seguro ~/.eddy/secrets.json, Regras e MCP."
+            >
+              <img src="./assets/screenshots/06-ai-settings-autoimport.png" alt="Modal de Configurações de IA com Auto-Import e provedores" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Auto-Import, Cofre Seguro &amp; MCP</h3>
+                <span class="badge">Ctrl+,</span>
+              </div>
+              <p>
+                Importe automaticamente modelos do <strong>Antigravity PRO</strong>, CLIs instalados e Ollama com 1 clique,
+                armazenando chaves apenas em <code>~/.eddy/secrets.json</code> (nunca no repositório).
+              </p>
+            </figcaption>
+          </figure>
+        </div>
       </section>
 
       <div class="docs-shell">
@@ -145,15 +299,16 @@
             <li><a href="#instalacao">1. Instalação</a></li>
             <li><a href="#cli">2. Linha de Comando (CLI)</a></li>
             <li><a href="#bandeja">3. Bandeja do Sistema</a></li>
-            <li><a href="#editor">4. Editor &amp; Leitura</a></li>
+            <li><a href="#editor">4. Editor, Ícones &amp; Responsividade</a></li>
             <li><a href="#markdown">5. Markdown Preview (GFM)</a></li>
             <li><a href="#lsp">6. Autocomplete &amp; LSP</a></li>
             <li><a href="#python">7. Ambientes Python</a></li>
-            <li><a href="#debug">8. Depuração (DAP)</a></li>
-            <li><a href="#terminal">9. Terminal Integrado</a></li>
-            <li><a href="#atalhos">10. Atalhos de Teclado</a></li>
-            <li><a href="#configuracao">11. Configuração</a></li>
-            <li><a href="#beta">12. Status Beta &amp; Feedback</a></li>
+            <li><a href="#debug">8. Depuração (Aba DAP)</a></li>
+            <li><a href="#ia">9. AI Chat, Agent &amp; Ctrl+K</a></li>
+            <li><a href="#terminal">10. Terminal Integrado</a></li>
+            <li><a href="#atalhos">11. Atalhos de Teclado</a></li>
+            <li><a href="#configuracao">12. Configuração</a></li>
+            <li><a href="#changelog">13. Patch Notes &amp; Diff</a></li>
           </ul>
         </aside>
 
@@ -161,22 +316,22 @@
           <!-- 1. Instalação -->
           <section class="doc-section" id="instalacao">
             <h2>1. Instalação</h2>
-            <h3>Windows — Instalador Oficial (Recomendado)</h3>
+            <h3>Windows — Release Oficial (Recomendado)</h3>
             <ol>
               <li>
-                Baixe o instalador
+                Baixe a versão mais recente (<code>v0.2.0-beta.1</code>) na página de
                 <a
-                  href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest/download/Eddy-0.1.0-beta.1-Setup.exe"
-                  ><code>Eddy-0.1.0-beta.1-Setup.exe</code></a
-                >.
+                  href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >GitHub Releases</a
+                >
+                (pacote standalone Windows x64 com Node.js embutido ou instalador <code>.exe</code>).
               </li>
               <li>
-                Execute o assistente — não exige privilégios de administrador (instala em
-                <code>%LOCALAPPDATA%\Programs\Eddy</code>).
-              </li>
-              <li>
-                Mantenha marcada a opção <strong>Adicionar o comando "eddy" ao PATH do usuário</strong>.
-                Nenhum atalho será criado na Área de Trabalho.
+                No pacote portátil (<code>.zip</code>), extraia para uma pasta fixa (ex.:
+                <code>%LOCALAPPDATA%\Programs\Eddy</code>) e adicione a subpasta <code>bin\</code> ao
+                <strong>PATH</strong> do usuário; no instalador <code>.exe</code>, o assistente faz isso automaticamente sem exigir privilégios de administrador.
               </li>
               <li>Abra um novo terminal e teste:</li>
             </ol>
@@ -327,16 +482,28 @@ eddy . --no-open --port 4170</code></pre>
 
           <!-- 4. Editor -->
           <section class="doc-section" id="editor">
-            <h2>4. Editor &amp; Experiência de Leitura</h2>
+            <h2>4. Editor, Ícones SVG &amp; Layout Responsivo</h2>
             <p>
-              O editor utiliza <strong>CodeMirror 6</strong> com foco total em nitidez tipográfica e
-              baixo consumo de memória:
+              O editor utiliza <strong>CodeMirror 6</strong> com foco total em nitidez tipográfica,
+              ícones SVG monocromáticos sem dependências externas e layout responsivo para qualquer tamanho de janela:
             </p>
             <ul>
               <li>
                 <strong>Temas nativos:</strong> <code>eddy-dark</code> (Zed), <code>monokai</code>
                 (Sublime), <code>vscode-dark</code> (VS Dark+) e <code>eddy-light</code>, com
-                suporte a fonte, tamanho, entrelinha, tabulação, quebra de linha e réguas de indentação configuráveis.
+                fonte, tamanho, entrelinha, tabulação, quebra de linha e réguas de indentação configuráveis.
+              </li>
+              <li>
+                <strong>Ícones SVG &amp; Open Containing Folder:</strong> ícones nítidos na Topbar,
+                Explorer, Abas, Breadcrumbs, Menus de Contexto e Painel de IA. Clique com o botão direito
+                em qualquer arquivo, pasta ou aba (ou na pílula do projeto no topo) e escolha
+                <strong>Open Containing Folder</strong> para abrir no gerenciador de arquivos do sistema.
+              </li>
+              <li>
+                <strong>Layout Responsivo &amp; Drawers:</strong> a Topbar recolhe rótulos para ícones
+                abaixo de <code>1220px</code>, o Explorer e o AI Chat viram drawers flutuantes em telas
+                estreitas (<code>&lt;= 860px</code> / <code>&lt;= 720px</code>) e o Split View empilha
+                verticalmente automaticamente em janelas compactas (<code>&lt;= 760px</code>).
               </li>
               <li>
                 <strong>Split Editor &amp; Modo Zen:</strong> divida a tela lado a lado
@@ -434,11 +601,12 @@ npm i -g vscode-langservers-extracted</code></pre>
 
           <!-- 8. Debug -->
           <section class="doc-section" id="debug">
-            <h2>8. Depuração Plug &amp; Play (DAP)</h2>
+            <h2>8. Depuração Plug &amp; Play (Aba DAP)</h2>
             <p>
               O módulo de Debug do Eddy é 100% isolado e baseado no <strong>Debug Adapter Protocol (DAP)</strong>.
-              Alterne entre a árvore de arquivos e o painel de depuração usando o botão
-              <strong>Explorer | Debug</strong> no canto inferior esquerdo da barra lateral.
+              Alterne entre a árvore de arquivos e o painel de depuração usando a barra de abas
+              <strong>Explorer | Debug</strong> no topo da barra lateral (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>
+              para Debug e <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> para voltar ao Explorer).
             </p>
 
             <h3>Linguagens Suportadas</h3>
@@ -491,9 +659,70 @@ npm i -g vscode-langservers-extracted</code></pre>
             </ul>
           </section>
 
-          <!-- 9. Terminal -->
+          <!-- 9. IA -->
+          <section class="doc-section" id="ia">
+            <h2>9. AI Chat, Agent Mode &amp; Ctrl+K Inline Edit</h2>
+            <p>
+              O plugin de IA do Eddy é 100% isolado (<code>src/server/ai/</code> + <code>src/client/ai/</code>)
+              com kill-switch geral em <em>Configurações &rarr; AI Chat</em> e zero dependências externas adicionais.
+            </p>
+
+            <h3>Provedores &amp; Auto-Import com Privacidade</h3>
+            <ul>
+              <li>
+                <strong>CLI Agents (sem chave manual):</strong> integração persistente com
+                <strong>Antigravity PRO (<code>agy acp --stdio</code>)</strong>, além de Claude Code,
+                Gemini CLI, Codex e CLIs customizados. Inclui login com 1 clique (<code>agy acp --login</code>)
+                direto no terminal integrado.
+              </li>
+              <li>
+                <strong>APIs HTTP &amp; Modelos Locais:</strong> Google Gemini API, Anthropic Claude API e
+                qualquer endpoint OpenAI-Compatible (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq).
+              </li>
+              <li>
+                <strong>⚡ Auto-Import &amp; Import...:</strong> descoberta sob demanda (nunca roda sem você clicar)
+                de CLIs instalados, modelos locais e variáveis de ambiente, além de importação de caminhos não
+                convencionais e arquivos JSON.
+              </li>
+              <li>
+                <strong>Cofre Seguro de Chaves:</strong> chaves de API salvas pela interface ficam exclusivamente
+                em <code>~/.eddy/secrets.json</code> — nunca são gravadas no <code>.eddy/config.json</code> do projeto.
+              </li>
+            </ul>
+
+            <h3>Recursos de Produtividade no Chat &amp; Editor</h3>
+            <ul>
+              <li>
+                <strong>Edição Inline (<kbd>Ctrl</kbd>+<kbd>K</kbd>):</strong> abre um overlay flutuante sobre
+                a seleção ou cursor, gera o código sem tocar no disco, exibe o <strong>unified diff colorido</strong>
+                e aplica com <kbd>Ctrl</kbd>+<kbd>Enter</kbd> preservando o <kbd>Ctrl</kbd>+<kbd>Z</kbd> nativo do CodeMirror.
+              </li>
+              <li>
+                <strong>Modo <code>Ask</code> vs <code>Agent</code>:</strong> no modo Agent, o assistente lê/pesquisa
+                arquivos, propõe edições com preview de diff, solicita aprovação interativa e oferece
+                <strong>Undo com 1 clique</strong>.
+              </li>
+              <li>
+                <strong>Thinking &amp; Imagens Multimodais:</strong> cards colapsáveis de raciocínio em tempo real
+                e anexo de screenshots via <kbd>Ctrl</kbd>+<kbd>V</kbd>, drag-and-drop ou botão <code>+ Image</code>.
+              </li>
+              <li>
+                <strong>Regras, MCP &amp; Slash Commands:</strong> carrega automaticamente <code>.eddy/rules.md</code>,
+                <code>AGENTS.md</code>, <code>CLAUDE.md</code> e <code>~/.eddy/rules.md</code>; conecta servidores
+                <strong>MCP via stdio</strong>; agrupa automaticamente modelos com níveis de esforço
+                (<code>Low</code>/<code>Medium</code>/<code>High</code>/<code>XHigh</code>); e oferece menu interativo
+                para <code>/model</code>, <code>/compact</code>, <code>/new</code>, <code>/agent</code>, <code>/ask</code> e <code>/rules</code>.
+              </li>
+              <li>
+                <strong>Escopo do Histórico:</strong> alterne ao vivo no cabeçalho entre salvar conversas no
+                <strong>Projeto</strong> (<code>.eddy/chats/</code>) ou no <strong>Editor</strong> (<code>~/.eddy/chats/</code>).
+              </li>
+            </ul>
+          </section>
+
+          <!-- 10. Terminal -->
           <section class="doc-section" id="terminal">
-            <h2>9. Terminal Integrado</h2>
+            <h2>10. Terminal Integrado</h2>
             <p>
               Abra ou recolha o painel de terminal com <kbd>Ctrl</kbd>+<kbd>'</kbd>. Você pode criar
               múltiplas instâncias simultâneas no mesmo workspace e alternar entre elas via abas:
@@ -505,9 +734,9 @@ npm i -g vscode-langservers-extracted</code></pre>
             </ul>
           </section>
 
-          <!-- 10. Atalhos -->
+          <!-- 11. Atalhos -->
           <section class="doc-section" id="atalhos">
-            <h2>10. Atalhos de Teclado</h2>
+            <h2>11. Atalhos de Teclado</h2>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -562,8 +791,20 @@ npm i -g vscode-langservers-extracted</code></pre>
                     <td>Mostrar / ocultar terminal integrado</td>
                   </tr>
                   <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>L</kbd></td>
+                    <td>Abrir / ocultar painel AI Chat &amp; Agent (anexa a seleção atual automaticamente)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>K</kbd></td>
+                    <td>AI Inline Edit na seleção ou cursor (com preview de diff colorido e <code>Ctrl+Z</code> nativo)</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td>
+                    <td>Alternar sidebar para a aba Explorer</td>
+                  </tr>
+                  <tr>
                     <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td>
-                    <td>Alternar painel Run &amp; Debug</td>
+                    <td>Alternar sidebar para a aba Run &amp; Debug</td>
                   </tr>
                   <tr>
                     <td><kbd>Ctrl</kbd> + <kbd>Space</kbd></td>
@@ -614,9 +855,9 @@ npm i -g vscode-langservers-extracted</code></pre>
             </div>
           </section>
 
-          <!-- 11. Configuração -->
+          <!-- 12. Configuração -->
           <section class="doc-section" id="configuracao">
-            <h2>11. Configuração</h2>
+            <h2>12. Configuração</h2>
             <p>
               Todas as opções podem ser editadas pela interface gráfica (<kbd>Ctrl</kbd>+<kbd>,</kbd>)
               ou diretamente nos arquivos JSON:
@@ -667,17 +908,32 @@ npm i -g vscode-langservers-extracted</code></pre>
             </div>
           </section>
 
-          <!-- 12. Beta -->
-          <section class="doc-section" id="beta">
-            <h2>12. Status Beta &amp; Feedback</h2>
-            <div class="callout callout-warn">
-              <strong>Versão v0.1.0-beta.1:</strong> Esta é a primeira release beta pública do Eddy.
-              O núcleo do editor, modo App, bandeja do sistema, LSP (C#/Python) e depuração inicial
-              já estão operacionais, enquanto testes aprofundados em linguagens adicionais (como
-              Ruby, JavaScript/TypeScript e Java) seguem em evolução contínua.
+          <!-- 13. Changelog & Patch Notes -->
+          <section class="doc-section" id="changelog">
+            <h2>13. Novidades da v0.2.0-beta.1 (Patch Notes &amp; Diff)</h2>
+            <div class="callout">
+              <strong>Release <code>v0.2.0-beta.1</code> (vs <code>v0.1.0-beta.1</code>):</strong>
+              Introdução completa do plugin isolado de <strong>AI Chat &amp; Agent</strong> (Fases 1–4 +
+              <code>Ctrl+K</code> Inline Edit), nova linguagem visual com <strong>ícones SVG</strong>,
+              <strong>Open Containing Folder</strong>, correção da <strong>aba Debug</strong> e layout
+              totalmente <strong>responsivo</strong>.
+              <br />
+              <a
+                href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.1.0-beta.1...v0.2.0-beta.1"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Ver diff completo no GitHub (v0.1.0-beta.1 &rarr; v0.2.0-beta.1) &rarr;</a
+              >
             </div>
+            <ul>
+              <li><strong>AI Chat &amp; Agent Plugin (Fases 1–4):</strong> Antigravity PRO (<code>agy acp --stdio</code>), Gemini, Anthropic Claude, OpenAI-compatible/Ollama, Auto-Import sob demanda, Import/Export JSON, cofre <code>~/.eddy/secrets.json</code>, escopo Project/Editor, ferramentas com diff + aprovação + Undo, Regras (<code>.eddy/rules.md</code>), MCP stdio, cards de Thinking, anexos de imagem (<code>Ctrl+V</code>), agrupamento de esforço e slash commands.</li>
+              <li><strong><code>Ctrl+K</code> AI Inline Edit:</strong> edição/geração inline sobre o CodeMirror 6 com diff colorido e Accept/Retry/Reject preservando <code>Ctrl+Z</code>.</li>
+              <li><strong>Ícones SVG &amp; Open Containing Folder:</strong> registro SVG zero-dependências em todos os menus, Explorer, Abas e AI Chat + ação <em>Open Containing Folder</em> (<code>POST /api/fs/reveal</code>).</li>
+              <li><strong>Aba Debug Corrigida:</strong> barra <strong>Explorer | Debug</strong> movida para o topo da sidebar substituindo corretamente a árvore de arquivos (+ atalho <code>Ctrl+Shift+E</code>).</li>
+              <li><strong>Responsividade Completa:</strong> Topbar adaptativa com ícones abaixo de <code>1220px</code>, drawers flutuantes para Sidebar e AI Panel em telas estreitas, <code>@container</code> no painel de IA, Split View empilhado verticalmente e correções de layout no modal de Configurações.</li>
+            </ul>
             <p>
-              Encontrou algum problema ou tem uma sugestão? Abra uma issue no repositório oficial:
+              Encontrou algum problema ou tem uma sugestão? Abra uma issue em:
               <a
                 href="https://github.com/afonsobmedeiros/EddyEditor/issues"
                 target="_blank"
@@ -690,9 +946,15 @@ npm i -g vscode-langservers-extracted</code></pre>
       </div>
     </main>
 
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Visualização ampliada do screenshot">
+      <button type="button" class="lightbox-close" id="lightbox-close">Fechar (Esc)</button>
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </div>
+
     <footer class="footer">
       <p>
-        Eddy v0.1.0-beta.1 &bull;
+        Eddy v0.2.0-beta.1 &bull;
         <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer"
           >Repositório GitHub</a
         >
@@ -702,6 +964,13 @@ npm i -g vscode-langservers-extracted</code></pre>
           target="_blank"
           rel="noopener noreferrer"
           >Releases</a
+        >
+        &bull;
+        <a
+          href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.1.0-beta.1...v0.2.0-beta.1"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Diff v0.1.0-beta.1...v0.2.0-beta.1</a
         >
       </p>
     </footer>
@@ -761,6 +1030,36 @@ npm i -g vscode-langservers-extracted</code></pre>
 
         window.addEventListener('scroll', updateActive, { passive: true });
         updateActive();
+
+        // Lightbox zoom for feature screenshots
+        const lightbox = document.getElementById('lightbox');
+        const lightboxImg = document.getElementById('lightbox-img');
+        const lightboxCaption = document.getElementById('lightbox-caption');
+        const lightboxClose = document.getElementById('lightbox-close');
+
+        const closeLightbox = () => {
+          if (lightbox) lightbox.hidden = true;
+          document.body.style.overflow = '';
+        };
+
+        document.querySelectorAll('[data-lightbox-src]').forEach((el) => {
+          el.addEventListener('click', () => {
+            if (!lightbox || !lightboxImg || !lightboxCaption) return;
+            lightboxImg.src = el.getAttribute('data-lightbox-src') || '';
+            lightboxImg.alt = el.querySelector('img')?.alt || 'Eddy screenshot';
+            lightboxCaption.textContent = el.getAttribute('data-lightbox-caption') || '';
+            lightbox.hidden = false;
+            document.body.style.overflow = 'hidden';
+          });
+        });
+
+        lightboxClose?.addEventListener('click', closeLightbox);
+        lightbox?.addEventListener('click', (e) => {
+          if (e.target === lightbox) closeLightbox();
+        });
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && lightbox && !lightbox.hidden) closeLightbox();
+        });
       })();
     </script>
   </body>

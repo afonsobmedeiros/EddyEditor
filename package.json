@@ -1,6 +1,6 @@
 {
   "name": "eddy-editor",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.1",
   "description": "Eddy — Lightweight, customizable, reading-focused web code editor launched from the CLI",
   "type": "module",
   "bin": {
@@ -14,6 +14,7 @@
     "build": "npm run build:client && npm run build:server",
     "generate:icons": "node scripts/generate-icons.mjs",
     "build:installer": "node scripts/build-installer.mjs",
+    "build:portable": "node scripts/build-installer.mjs --portable",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "start": "node dist/server/cli.js ."
   },

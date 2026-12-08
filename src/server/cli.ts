@@ -12,7 +12,7 @@ import { startEddyServer } from './server.js';
 import { TerminalManager } from './terminalManager.js';
 import { startTrayIcon } from './tray.js';
 
-const EDDY_VERSION = '0.1.0-beta.1';
+const EDDY_VERSION = '0.2.0-beta.1';
 
 interface ParsedArgs {
   target: string;

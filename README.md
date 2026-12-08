@@ -2,7 +2,9 @@
 
 > A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy .`).
 
-**[Documentação & Landing Page (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Download Windows Installer (`v0.1.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)**
+**[Documentação & Screenshots (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Releases & Downloads (`v0.2.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)** · **[Changelog & Diff](./CHANGELOG.md)**
+
+![Eddy v0.2.0-beta.1 — Editor + AI Chat & Agent](./docs/assets/screenshots/01-editor-ai-chat.png)
 
 Inspired by the speed of **Sublime Text**, the clean typography and reading focus of **Zed**, and the familiar ergonomics of **VS Code** — without the heavy Electron footprint.
 
@@ -34,19 +36,26 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
 - **Isolated Plug-and-Play Debug Plugin (`F5` / `Ctrl+Shift+D`)**:
   - **Plug & Play out of the box** for **Python** (`debugpy` using selected venv), **JavaScript & TypeScript** (built-in native Node.js Inspector bridge), **C# / .NET** (`netcoredbg` with automatic `dotnet build`), and **Ruby** (`rdbg`).
   - **Visual Studio-style Configurability**: Visual Launch Profiles editor + `.eddy/launch.json` (args, env/`.env`, `cwd`, `preLaunchTask`, `launch`/`attach` port & PID, `stopOnEntry`, `justMyCode`), plus an editable **Debug Adapters** table in Settings.
-  - **Complete Debugging UX**: Breakpoint gutter (`F9` + right-click conditional breakpoints), paused-line highlight, hover variable inspection, Run & Debug sidebar (`Variables`, `Watch`, `Call Stack`, `Breakpoints`), floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + interactive REPL.
+  - **Dedicated Top Sidebar Tab (`Explorer | Debug`)**: Breakpoint gutter (`F9` + right-click conditional breakpoints), paused-line highlight, hover variable inspection, Variables / Watch / Call Stack / Breakpoints, floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + interactive REPL.
   - **100% Isolated & Easily Removable**: Master kill-switch (`debug.enabled` in Settings) disables everything instantly, and all code lives cleanly inside `src/server/debug/` + `src/client/debug/`.
+- **Isolated Plug-and-Play AI Chat, Agent & `Ctrl+K` Inline Edit Plugin (`Ctrl+L` / `Ctrl+K`)**:
+  - **Multi-Provider Zero-Dependency Streaming**: Supports **Antigravity PRO (`agy acp --stdio`)** persistent ACP sessions, Claude Code, Gemini CLI, Codex, **Google Gemini API**, **Anthropic Claude API**, and any **OpenAI-Compatible** endpoint (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq).
+  - **Privacy-Respecting Auto-Import & Secure Key Vault**: Explicit on-demand **⚡ Auto-Import** + custom path/JSON **Import...** with API keys saved exclusively to `~/.eddy/secrets.json` (never written into `.eddy/config.json`).
+  - **`Ask | Agent` Mode + `Ctrl+K` Inline Edit**: Workspace tools with colored unified diff previews, interactive approvals, 1-click Undo, collapsible **Thinking** cards, `Ctrl+V` / drag-and-drop **multimodal image attachments**, workspace/global rules (`.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`), **stdio MCP servers**, automatic effort grouping (`Low`/`Medium`/`High`/`XHigh`), slash commands (`/model`, `/compact`, `/new`, `/agent`, `/ask`, `/rules`), and floating **`Ctrl+K`** inline code editing preserving native `Ctrl+Z` undo.
+- **Crisp SVG Icons, Open Containing Folder & Responsive Layout**:
+  - Zero-dependency Lucide-style SVG icons across Topbar, Explorer, Tabs, Breadcrumbs, Context Menus, and AI Chat.
+  - Cross-platform **Open Containing Folder** (`POST /api/fs/reveal`) in Explorer, Tabs, workspace pill, and Command Palette.
+  - Adaptive responsive layout with icon-only compact topbar (`<= 1220px`), floating overlay drawers on narrow windows (`<= 860px` / `<= 720px`), CSS `@container` AI panel adaptation, and vertical Split View stacking (`<= 760px`).
 
 ---
 
 ## Installation & Usage
 
-### Windows Installer (Recommended — Standalone)
+### Windows Standalone Release (Recommended)
 
-Download **`Eddy-0.1.0-beta.1-Setup.exe`** from the [GitHub Releases](https://github.com/afonsobmedeiros/EddyEditor/releases/latest) page:
+Download the latest release (**`v0.2.0-beta.1`**) from the [GitHub Releases](https://github.com/afonsobmedeiros/EddyEditor/releases/latest) page:
 - Bundles Node.js runtime (no external Node installation required).
-- Option to add `eddy` to your user `PATH` (enabled by default).
-- Does **not** create a Desktop shortcut.
+- Available as standalone Portable ZIP (`Eddy-0.2.0-beta.1-Windows-x64-Portable.zip`) or Inno Setup installer (`npm run build:installer`).
 - Shows the Eddy icon in the Windows notification area (system tray) while running.
 
 ### From Source (Windows / Linux / macOS)
@@ -104,7 +113,10 @@ eddy . --no-open --port 4170
 | `Ctrl+S` | Save current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
-| `Ctrl+Shift+D` | Toggle Run & Debug sidebar |
+| `Ctrl+L` | Toggle AI Chat & Agent panel (auto-attaches selection) |
+| `Ctrl+K` | AI Inline Edit on selection or cursor (diff preview + native `Ctrl+Z`) |
+| `Ctrl+Shift+E` | Switch sidebar to Explorer tab |
+| `Ctrl+Shift+D` | Toggle Run & Debug sidebar tab |
 | `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
 | `F9` | Toggle Breakpoint on current line |
 | `F10` / `F11` / `Shift+F11` | Step Over · Step Into · Step Out |

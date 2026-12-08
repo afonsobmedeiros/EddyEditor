@@ -1076,6 +1076,7 @@ textarea:focus {
   background: var(--bg-panel);
   overflow-x: auto;
   flex-wrap: nowrap;
+  flex-shrink: 0;
   scrollbar-width: none;
 }
 
