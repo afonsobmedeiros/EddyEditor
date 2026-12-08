@@ -1,6 +1,7 @@
 import type { FileEntry } from '../../shared/types.js';
 import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
+import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
 
 export interface FileTreeCallbacks {
   onOpenFile: (path: string, pin: boolean) => void;
@@ -34,6 +35,12 @@ export class FileTree {
     });
 
     document.addEventListener('click', () => this.closeContextMenu());
+
+    this.container.addEventListener('contextmenu', (e) => {
+      if (e.target !== this.container) return;
+      e.preventDefault();
+      this.showRootContextMenu(e.clientX, e.clientY);
+    });
   }
 
   public setSelected(relPath: string | null) {
@@ -132,20 +139,20 @@ export class FileTree {
       const chevron = document.createElement('span');
       chevron.className = 'tree-chevron';
       if (entry.isDirectory) {
-        chevron.textContent = this.expandedDirs.has(entry.path) ? '▾' : '▸';
-      } else {
-        chevron.textContent = '';
+        chevron.innerHTML = iconSvg(this.expandedDirs.has(entry.path) ? 'chevronDown' : 'chevronRight', 12);
       }
 
       const badge = document.createElement('span');
       badge.className = 'tree-badge';
       if (entry.isDirectory) {
-        badge.textContent = this.expandedDirs.has(entry.path) ? '📂' : '📁';
-        badge.style.fontSize = '11px';
+        const isOpen = this.expandedDirs.has(entry.path);
+        badge.innerHTML = iconSvg(isOpen ? 'folderOpen' : 'folder', 14);
+        badge.style.color = isOpen ? 'var(--accent)' : 'var(--fg-muted)';
       } else {
         const lang = detectLanguage(entry.path);
-        badge.textContent = lang.badge;
-        badge.style.color = lang.color;
+        const fi = fileTypeIcon(entry.path, lang.id, lang.color, 14);
+        badge.innerHTML = fi.html;
+        badge.style.color = fi.color;
       }
 
       const label = document.createElement('span');
@@ -193,16 +200,51 @@ export class FileTree {
     }
   }
 
+  private showRootContextMenu(x: number, y: number) {
+    this.closeContextMenu();
+    const menu = document.createElement('div');
+    menu.className = 'context-menu';
+    menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 150)}px`;
+
+    const addItem = (icon: IconName, label: string, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.innerHTML = `${iconSvg(icon, 14)}<span>${label}</span>`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeContextMenu();
+        onClick();
+      });
+      menu.appendChild(btn);
+    };
+
+    addItem('filePlus', 'New File...', () => void this.promptCreate('file', ''));
+    addItem('folderPlus', 'New Folder...', () => void this.promptCreate('dir', ''));
+    const sep = document.createElement('div');
+    sep.className = 'context-menu-sep';
+    menu.appendChild(sep);
+    addItem('folderExternal', 'Open Containing Folder', async () => {
+      try {
+        await api.revealInFolder('');
+      } catch (err) {
+        this.callbacks.onNotify((err as Error).message);
+      }
+    });
+
+    document.body.appendChild(menu);
+    this.activeMenu = menu;
+  }
+
   private showContextMenu(x: number, y: number, entry: FileEntry) {
     this.closeContextMenu();
     const menu = document.createElement('div');
     menu.className = 'context-menu';
-    menu.style.left = `${Math.min(x, window.innerWidth - 190)}px`;
-    menu.style.top = `${Math.min(y, window.innerHeight - 180)}px`;
+    menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
 
-    const addItem = (label: string, onClick: () => void, danger = false) => {
+    const addItem = (icon: IconName, label: string, onClick: () => void, danger = false) => {
       const btn = document.createElement('button');
-      btn.textContent = label;
+      btn.innerHTML = `${iconSvg(icon, 14)}<span>${label}</span>`;
       if (danger) btn.className = 'danger';
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -212,19 +254,34 @@ export class FileTree {
       menu.appendChild(btn);
     };
 
+    const addSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'context-menu-sep';
+      menu.appendChild(sep);
+    };
+
     const baseDir = entry.isDirectory
       ? entry.path
       : entry.path.includes('/')
         ? entry.path.slice(0, entry.path.lastIndexOf('/'))
         : '';
 
-    addItem('New File here...', () => void this.promptCreate('file', baseDir));
-    addItem('New Folder here...', () => void this.promptCreate('dir', baseDir));
-    addItem('Copy Relative Path', () => {
+    addItem('filePlus', 'New File here...', () => void this.promptCreate('file', baseDir));
+    addItem('folderPlus', 'New Folder here...', () => void this.promptCreate('dir', baseDir));
+    addSep();
+    addItem('folderExternal', 'Open Containing Folder', async () => {
+      try {
+        await api.revealInFolder(entry.path);
+      } catch (err) {
+        this.callbacks.onNotify((err as Error).message);
+      }
+    });
+    addItem('copy', 'Copy Relative Path', () => {
       void navigator.clipboard.writeText(entry.path);
       this.callbacks.onNotify(`Copied: ${entry.path}`);
     });
-    addItem('Rename...', async () => {
+    addSep();
+    addItem('pencil', 'Rename...', async () => {
       const next = window.prompt('Rename to:', entry.path);
       if (!next || next.trim() === entry.path) return;
       try {
@@ -237,6 +294,7 @@ export class FileTree {
       }
     });
     addItem(
+      'trash',
       'Delete',
       async () => {
         if (!window.confirm(`Delete "${entry.path}"?`)) return;

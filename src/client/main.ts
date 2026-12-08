@@ -14,6 +14,7 @@ import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
+import { iconSvg } from './icons.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type MarkdownViewMode, type OpenTab } from './state.js';
 
@@ -23,29 +24,33 @@ function createLayout(): HTMLElement {
     <div class="eddy-shell" id="eddy-shell">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" id="btn-toggle-sidebar" title="Toggle Explorer (Ctrl+B)">☰</button>
+          <button class="icon-btn icon-only" id="btn-toggle-sidebar" title="Toggle Explorer (Ctrl+B)">${iconSvg('menu', 15)}</button>
           <div class="brand">
             <span class="brand-mark">e.</span>
             <span>eddy</span>
           </div>
-          <span class="workspace-pill" id="workspace-pill">...</span>
+          <button type="button" class="workspace-pill" id="workspace-pill" title="Open workspace folder in file manager">
+            ${iconSvg('folder', 13)}
+            <span class="workspace-pill-name" id="workspace-pill-name">...</span>
+          </button>
         </div>
 
         <div class="topbar-center">
           <button class="quick-open-trigger" id="btn-quick-open" title="Quick Open File (Ctrl+P)">
+            ${iconSvg('search', 13, 'eddy-icon quick-open-icon')}
             <span>Quick Open files...</span>
             <span class="kbd">Ctrl+P</span>
           </button>
         </div>
 
         <div class="topbar-right">
-          <button class="icon-btn" id="btn-outline" title="Go to Symbol / Outline (Ctrl+Shift+O)">Outline</button>
-          <button class="icon-btn" id="btn-search" title="Search in Workspace (Ctrl+Shift+F)">Search</button>
-          <button class="icon-btn" id="btn-split" title="Toggle Split View (Ctrl+\\)">Split</button>
-          <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">Read-Only</button>
-          <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">Zen</button>
-          <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+')">Terminal</button>
-          <button class="icon-btn" id="btn-settings" title="Settings (Ctrl+,)">Settings</button>
+          <button class="icon-btn" id="btn-outline" title="Go to Symbol / Outline (Ctrl+Shift+O)">${iconSvg('outline', 14)}<span>Outline</span></button>
+          <button class="icon-btn" id="btn-search" title="Search in Workspace (Ctrl+Shift+F)">${iconSvg('search', 14)}<span>Search</span></button>
+          <button class="icon-btn" id="btn-split" title="Toggle Split View (Ctrl+\\)">${iconSvg('split', 14)}<span>Split</span></button>
+          <button class="icon-btn" id="btn-readonly" title="Toggle Read-Only Mode">${iconSvg('code', 14)}<span>Read-Only</span></button>
+          <button class="icon-btn" id="btn-zen" title="Toggle Zen Reading Mode (Alt+Z)">${iconSvg('zen', 14)}<span>Zen</span></button>
+          <button class="icon-btn" id="btn-terminal" title="Toggle Terminal Panel (Ctrl+')">${iconSvg('terminal', 14)}<span>Terminal</span></button>
+          <button class="icon-btn" id="btn-settings" title="Settings (Ctrl+,)">${iconSvg('settings', 14)}<span>Settings</span></button>
         </div>
       </header>
 
@@ -54,14 +59,15 @@ function createLayout(): HTMLElement {
           <div class="sidebar-header">
             <span>Explorer</span>
             <div class="sidebar-actions">
-              <button id="btn-new-file" title="New File">+F</button>
-              <button id="btn-new-dir" title="New Folder">+D</button>
-              <button id="btn-refresh-tree" title="Refresh Explorer">↻</button>
-              <button id="btn-collapse-tree" title="Collapse All">⊟</button>
+              <button id="btn-new-file" title="New File">${iconSvg('plus', 14)}</button>
+              <button id="btn-new-dir" title="New Folder">${iconSvg('folderPlus', 14)}</button>
+              <button id="btn-refresh-tree" title="Refresh Explorer">${iconSvg('refresh', 13)}</button>
+              <button id="btn-collapse-tree" title="Collapse All">${iconSvg('collapseAll', 14)}</button>
             </div>
           </div>
           <div class="sidebar-filter">
             <input type="text" id="tree-filter" placeholder="Filter open folders..." />
+            <span class="sidebar-filter-icon">${iconSvg('search', 13)}</span>
           </div>
           <div class="tree-container" id="tree-container"></div>
         </aside>
@@ -578,6 +584,14 @@ async function bootstrapApp() {
     },
   );
 
+  const revealInFolder = async (relPath = '') => {
+    try {
+      await api.revealInFolder(relPath);
+    } catch (err) {
+      notify(`Could not open folder: ${(err as Error).message}`);
+    }
+  };
+
   const tabBar = new TabBar(document.getElementById('tabbar')!, {
     onSelect: (p) => store.set({ activeTabPath: p, focusedPane: 'primary' }),
     onPin: (p) => {
@@ -587,6 +601,7 @@ async function bootstrapApp() {
       }));
     },
     onOpenToSide: (p) => toggleSplit(p),
+    onRevealInFolder: (p) => void revealInFolder(p),
     onClose: closeTab,
     onCloseOthers: (keepPath) => {
       for (const t of store.get().tabs) {
@@ -790,7 +805,7 @@ async function bootstrapApp() {
       breadcrumbPathEl.innerHTML = parts
         .map((part, i) =>
           i < parts.length - 1
-            ? `<span>${part}</span><span class="breadcrumb-sep">/</span>`
+            ? `<span>${part}</span><span class="breadcrumb-sep">${iconSvg('chevronRight', 12)}</span>`
             : `<strong style="color:var(--fg)">${part}</strong>`,
         )
         .join('');
@@ -923,6 +938,7 @@ async function bootstrapApp() {
     { id: 'goto-line', label: 'Code: Go to Line...', shortcut: 'Ctrl+G', run: () => void quickOpenModal.open('gotoLine') },
     { id: 'search', label: 'Search: Find in Workspace', shortcut: 'Ctrl+Shift+F', run: () => void quickOpenModal.open('search') },
     { id: 'save', label: 'File: Save Current File', shortcut: 'Ctrl+S', run: () => { const a = store.getActiveTab()?.path; if (a) void saveFile(a); } },
+    { id: 'reveal-folder', label: 'File: Open Containing Folder', run: () => void revealInFolder(store.getActiveTab()?.path || '') },
     { id: 'split', label: 'View: Toggle Split Editor Side-by-Side', shortcut: 'Ctrl+\\', run: () => toggleSplit() },
     { id: 'md-preview', label: 'Markdown: Toggle GitHub Preview', shortcut: 'Ctrl+Shift+V', run: () => toggleMarkdownPreview('preview') },
     { id: 'md-split-preview', label: 'Markdown: Toggle Side-by-Side Preview', shortcut: 'Ctrl+Shift+M', run: () => toggleMarkdownPreview('split') },
@@ -949,6 +965,9 @@ async function bootstrapApp() {
   // Toolbar bindings
   document.getElementById('btn-toggle-sidebar')!.addEventListener('click', () => {
     store.set({ sidebarVisible: !store.get().sidebarVisible });
+  });
+  workspacePill.addEventListener('click', () => {
+    void revealInFolder('');
   });
   document.getElementById('btn-quick-open')!.addEventListener('click', () => {
     void quickOpenModal.open('files');
@@ -1137,8 +1156,10 @@ async function bootstrapApp() {
   // Load workspace bootstrap
   try {
     const boot = await api.bootstrap();
-    workspacePill.textContent = boot.workspaceName;
-    workspacePill.title = boot.rootPath;
+    const workspacePillName = document.getElementById('workspace-pill-name');
+    if (workspacePillName) workspacePillName.textContent = boot.workspaceName;
+    else workspacePill.textContent = boot.workspaceName;
+    workspacePill.title = `${boot.rootPath} (Click to open in file manager)`;
 
     const savedSession = loadWorkspaceSession(boot.rootPath);
 

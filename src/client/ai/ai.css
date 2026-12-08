@@ -112,7 +112,17 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+}
+
+.ai-icon-btn.ai-icon-only {
+  width: 24px;
+  padding: 0;
+}
+
+.ai-file-input-hidden {
+  display: none !important;
 }
 
 .ai-icon-btn:hover {
@@ -695,8 +705,12 @@
 }
 
 .ai-send-btn {
-  height: 34px;
-  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
   border: none;
   border-radius: 6px;
   background: var(--accent);
@@ -705,6 +719,7 @@
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
+  transition: filter 0.12s ease;
 }
 
 .ai-send-btn:hover {

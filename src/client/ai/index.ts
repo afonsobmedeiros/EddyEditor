@@ -5,6 +5,7 @@ import type {
   EddyConfig,
 } from '../../shared/types.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
+import { iconSvg } from '../icons.js';
 import './ai.css';
 import { aiClient } from './aiClient.js';
 import { AiPanel, type ActiveFileInfo, type SelectionContextInfo } from './AiPanel.js';
@@ -55,7 +56,7 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
   aiTopBtn.className = 'icon-btn';
   aiTopBtn.id = 'btn-ai-chat';
   aiTopBtn.title = 'Toggle AI Chat Panel (Ctrl+L)';
-  aiTopBtn.textContent = 'AI';
+  aiTopBtn.innerHTML = `${iconSvg('sparkles', 14)}<span>AI</span>`;
   if (settingsBtn && settingsBtn.parentElement === topbarRight) {
     topbarRight.insertBefore(aiTopBtn, settingsBtn);
   } else {

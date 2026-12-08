@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -380,6 +381,45 @@ export class FsService {
     }
   }
 
+  public revealInFileManager(relPath = ''): { path: string; folder: string } {
+    const absPath = this.resolveSafePath(relPath);
+    if (!fs.existsSync(absPath)) {
+      throw new Error(`Path not found: ${relPath}`);
+    }
+    const stat = fs.statSync(absPath);
+    const isDir = stat.isDirectory();
+    const folder = isDir ? absPath : path.dirname(absPath);
+
+    if (process.platform === 'win32') {
+      const child = isDir
+        ? spawn('explorer.exe', [`"${absPath}"`], {
+            detached: true,
+            stdio: 'ignore',
+            windowsVerbatimArguments: true,
+          })
+        : spawn('explorer.exe', [`/select,"${absPath}"`], {
+            detached: true,
+            stdio: 'ignore',
+            windowsVerbatimArguments: true,
+          });
+      child.unref();
+    } else if (process.platform === 'darwin') {
+      const child = spawn('open', isDir ? [absPath] : ['-R', absPath], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    } else {
+      const child = spawn('xdg-open', [folder], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    }
+
+    return { path: this.toRelPosix(absPath), folder };
+  }
+
   public toServerHooks(): FsHandlerHooks {
     return {
       onConfigChanged: (config) => this.updateConfig(config),
@@ -503,6 +543,14 @@ export class FsService {
             const regex = url.searchParams.get('regex') === 'true';
             const matches = this.searchWorkspace(q, { caseSensitive, regex });
             sendJson(res, 200, { query: q, matches });
+            return true;
+          }
+
+          if (pathname === '/api/fs/reveal' && req.method === 'POST') {
+            const body = await readBody();
+            const relPath = typeof body.path === 'string' ? body.path : '';
+            const result = this.revealInFileManager(relPath);
+            sendJson(res, 200, result);
             return true;
           }
 

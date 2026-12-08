@@ -1,10 +1,12 @@
 import { detectLanguage } from '../editor/languages.js';
+import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
 import type { OpenTab } from '../state.js';
 
 export interface TabBarCallbacks {
   onSelect: (path: string) => void;
   onPin: (path: string) => void;
   onOpenToSide?: (path: string) => void;
+  onRevealInFolder?: (path: string) => void;
   onClose: (path: string) => void;
   onCloseOthers: (path: string) => void;
   onCloseAll: () => void;
@@ -37,8 +39,9 @@ export class TabBar {
       const lang = detectLanguage(tab.path);
       const badge = document.createElement('span');
       badge.className = 'tree-badge';
-      badge.textContent = lang.badge;
-      badge.style.color = lang.color;
+      const fi = fileTypeIcon(tab.path, lang.id, lang.color, 13);
+      badge.innerHTML = fi.html;
+      badge.style.color = fi.color;
 
       const name = document.createElement('span');
       name.className = 'tab-name';
@@ -55,7 +58,7 @@ export class TabBar {
 
       const closeBtn = document.createElement('button');
       closeBtn.className = 'tab-close';
-      closeBtn.textContent = '×';
+      closeBtn.innerHTML = iconSvg('close', 12);
       closeBtn.title = 'Close tab';
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -106,12 +109,12 @@ export class TabBar {
     this.closeContextMenu();
     const menu = document.createElement('div');
     menu.className = 'context-menu';
-    menu.style.left = `${Math.min(x, window.innerWidth - 180)}px`;
-    menu.style.top = `${Math.min(y, window.innerHeight - 150)}px`;
+    menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 210)}px`;
 
-    const add = (label: string, fn: () => void) => {
+    const add = (icon: IconName, label: string, fn: () => void) => {
       const btn = document.createElement('button');
-      btn.textContent = label;
+      btn.innerHTML = `${iconSvg(icon, 14)}<span>${label}</span>`;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.closeContextMenu();
@@ -120,11 +123,22 @@ export class TabBar {
       menu.appendChild(btn);
     };
 
-    if (tab.isPreview) add('Pin Tab', () => this.callbacks.onPin(tab.path));
-    if (this.callbacks.onOpenToSide) add('Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));
-    add('Close', () => this.callbacks.onClose(tab.path));
-    add('Close Others', () => this.callbacks.onCloseOthers(tab.path));
-    add('Close All', () => this.callbacks.onCloseAll());
+    const addSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'context-menu-sep';
+      menu.appendChild(sep);
+    };
+
+    if (tab.isPreview) add('pin', 'Pin Tab', () => this.callbacks.onPin(tab.path));
+    if (this.callbacks.onOpenToSide) add('split', 'Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));
+    if (this.callbacks.onRevealInFolder) add('folderExternal', 'Open Containing Folder', () => this.callbacks.onRevealInFolder!(tab.path));
+    add('copy', 'Copy Relative Path', () => {
+      void navigator.clipboard.writeText(tab.path);
+    });
+    addSep();
+    add('close', 'Close', () => this.callbacks.onClose(tab.path));
+    add('close', 'Close Others', () => this.callbacks.onCloseOthers(tab.path));
+    add('close', 'Close All', () => this.callbacks.onCloseAll());
 
     document.body.appendChild(menu);
     this.activeMenu = menu;

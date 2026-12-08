@@ -8,6 +8,7 @@ import type {
   EddyConfig,
 } from '../../shared/types.js';
 import { api } from '../api.js';
+import { iconSvg } from '../icons.js';
 import { aiClient } from './aiClient.js';
 import { aiStore, type AiState } from './aiStore.js';
 import {
@@ -145,10 +146,10 @@ export class AiPanel {
           </div>
         </div>
         <div class="ai-header-actions">
-          <button type="button" class="ai-icon-btn" id="ai-btn-history" title="Chat History">History</button>
-          <button type="button" class="ai-icon-btn" id="ai-btn-new" title="New Chat">+ New</button>
-          <button type="button" class="ai-icon-btn" id="ai-btn-settings" title="Configure AI Models & Storage">⚙</button>
-          <button type="button" class="ai-icon-btn" id="ai-btn-close" title="Close AI Panel (Ctrl+L)">✕</button>
+          <button type="button" class="ai-icon-btn" id="ai-btn-history" title="Chat History">${iconSvg('history', 13)}<span>History</span></button>
+          <button type="button" class="ai-icon-btn" id="ai-btn-new" title="New Chat">${iconSvg('plus', 13)}<span>New</span></button>
+          <button type="button" class="ai-icon-btn ai-icon-only" id="ai-btn-settings" title="Configure AI Models & Storage">${iconSvg('settings', 14)}</button>
+          <button type="button" class="ai-icon-btn ai-icon-only" id="ai-btn-close" title="Close AI Panel (Ctrl+L)">${iconSvg('close', 14)}</button>
         </div>
       </div>
 
@@ -171,7 +172,7 @@ export class AiPanel {
 
       <div class="ai-composer-wrap" id="ai-composer-wrap">
         <div class="ai-slash-menu hidden" id="ai-slash-menu"></div>
-        <input type="file" id="ai-image-input" accept="image/*" multiple class="hidden" />
+        <input type="file" id="ai-image-input" accept="image/*" multiple class="hidden ai-file-input-hidden" hidden />
         <div class="ai-context-bar" id="ai-context-bar">
           <div class="ai-file-picker hidden" id="ai-file-picker">
             <input type="text" id="ai-file-picker-input" placeholder="Search workspace files to attach..." />
@@ -185,7 +186,7 @@ export class AiPanel {
             rows="1"
             placeholder="Ask anything or type / for commands..."
           ></textarea>
-          <button type="button" class="ai-send-btn" id="ai-send-btn">Send</button>
+          <button type="button" class="ai-send-btn" id="ai-send-btn">${iconSvg('send', 13)}<span>Send</span></button>
         </div>
         <div class="ai-composer-footer" id="ai-composer-footer"></div>
       </div>
@@ -1131,7 +1132,9 @@ export class AiPanel {
     }
 
     // Send / Stop button
-    this.sendBtnEl.textContent = st.streaming ? 'Stop' : 'Send';
+    this.sendBtnEl.innerHTML = st.streaming
+      ? `${iconSvg('squareStop', 12)}<span>Stop</span>`
+      : `${iconSvg('send', 13)}<span>Send</span>`;
     this.sendBtnEl.classList.toggle('stop', st.streaming);
 
     // Context chips + footer (Rules, Token meter, Compact)
@@ -1199,8 +1202,8 @@ export class AiPanel {
                 <div class="ai-history-item-sub">${c.messageCount} msgs · ${formatTime(c.updatedAt)}</div>
               </div>
               <div class="ai-history-item-actions">
-                <button type="button" class="ai-icon-btn" data-rename-chat="${escapeHtml(c.id)}" title="Rename chat">✎</button>
-                <button type="button" class="ai-icon-btn" data-del-chat="${escapeHtml(c.id)}" title="Delete chat">✕</button>
+                <button type="button" class="ai-icon-btn ai-icon-only" data-rename-chat="${escapeHtml(c.id)}" title="Rename chat">${iconSvg('pencil', 13)}</button>
+                <button type="button" class="ai-icon-btn ai-icon-only" data-del-chat="${escapeHtml(c.id)}" title="Delete chat">${iconSvg('close', 13)}</button>
               </div>
             </div>
           `;

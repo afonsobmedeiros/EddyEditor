@@ -123,6 +123,13 @@ class EddyApiClient {
     });
   }
 
+  public revealInFolder(relPath: string): Promise<{ path: string; folder: string }> {
+    return this.request('/api/fs/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ path: relPath }),
+    });
+  }
+
   public searchWorkspace(query: string, opts?: { caseSensitive?: boolean; regex?: boolean }): Promise<{ query: string; matches: SearchMatch[] }> {
     const params = new URLSearchParams({
       q: query,
