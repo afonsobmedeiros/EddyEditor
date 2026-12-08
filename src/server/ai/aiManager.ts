@@ -1,0 +1,804 @@
+import crypto from 'node:crypto';
+import type {
+  AiChatMessage,
+  AiChatMode,
+  AiChatSession,
+  AiChatStorageScope,
+  AiChatSummary,
+  AiContextAttachment,
+  AiMcpServerConfig,
+  AiMcpServerStatus,
+  AiModelProfile,
+  AiProfileStatus,
+  AiRuleFileInfo,
+  AiStoragePaths,
+  AiToolCallRecord,
+  AiUsageInfo,
+  AiWsClientMessage,
+  AiWsServerMessage,
+  EddyConfig,
+} from '../../shared/types.js';
+import { AntigravityAcpClient } from './acpClient.js';
+import { runHttpAgentLoop, type ApprovalDecision } from './agentRunner.js';
+import { AiChatStore } from './chatStore.js';
+import { AiMcpManager } from './mcpClient.js';
+import { streamAnthropic } from './providers/anthropic.js';
+import { inferCliPreset, resolveExecutableOnPath, streamCliAgent } from './providers/cliAgent.js';
+import { streamGemini } from './providers/gemini.js';
+import { streamOpenAiCompatible } from './providers/openaiCompat.js';
+import type { ProviderConversationMessage, ProviderStreamRequest } from './providers/types.js';
+import { createStarterRulesFile, loadAiRules } from './rulesLoader.js';
+import { isLocalBaseUrl, resolveProfileApiKey, setProfileApiKey } from './secrets.js';
+import { WorkspaceToolRegistry } from './toolRegistry.js';
+
+export const BUILTIN_AI_PROFILES: AiModelProfile[] = [
+  {
+    id: 'gemini-default',
+    name: 'Google Gemini',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    apiKeyEnv: 'GEMINI_API_KEY',
+    temperature: 0.3,
+    builtIn: true,
+  },
+  {
+    id: 'anthropic-default',
+    name: 'Anthropic Claude',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-20250514',
+    baseUrl: 'https://api.anthropic.com',
+    apiKeyEnv: 'ANTHROPIC_API_KEY',
+    temperature: 0.3,
+    maxTokens: 4096,
+    builtIn: true,
+  },
+  {
+    id: 'openai-default',
+    name: 'OpenAI GPT',
+    provider: 'openai-compatible',
+    model: 'gpt-4o',
+    baseUrl: 'https://api.openai.com/v1',
+    apiKeyEnv: 'OPENAI_API_KEY',
+    temperature: 0.3,
+    builtIn: true,
+  },
+  {
+    id: 'ollama-local',
+    name: 'Ollama (Local)',
+    provider: 'openai-compatible',
+    model: 'qwen2.5-coder:7b',
+    baseUrl: 'http://localhost:11434/v1',
+    temperature: 0.2,
+    builtIn: true,
+  },
+];
+
+const MAX_ATTACHMENT_CHARS = 32_000;
+const MAX_HISTORY_MESSAGES = 40;
+
+function formatPromptWithAttachments(prompt: string, attachments?: AiContextAttachment[]): string {
+  if (!attachments || attachments.length === 0) return prompt;
+  const blocks: string[] = [];
+  for (const att of attachments) {
+    const truncated =
+      att.content.length > MAX_ATTACHMENT_CHARS
+        ? `${att.content.slice(0, MAX_ATTACHMENT_CHARS)}\n... [truncated]`
+        : att.content;
+    const lang = att.languageId || '';
+    const header =
+      att.kind === 'selection' && att.startLine && att.endLine
+        ? `Selected code from \`${att.path}\` (lines ${att.startLine}-${att.endLine}):`
+        : `File \`${att.path}\`:`;
+    blocks.push(`${header}\n\`\`\`${lang}\n${truncated}\n\`\`\``);
+  }
+  return `${blocks.join('\n\n')}\n\n${prompt}`;
+}
+
+function deriveChatTitle(prompt: string): string {
+  const singleLine = prompt.replace(/\s+/g, ' ').trim();
+  if (!singleLine) return 'New Chat';
+  return singleLine.length > 56 ? `${singleLine.slice(0, 55)}…` : singleLine;
+}
+
+export class AiManager {
+  private readonly workspaceRoot: string;
+  private config: EddyConfig;
+  private readonly chatStore: AiChatStore;
+  private readonly toolRegistry: WorkspaceToolRegistry;
+  private readonly mcpManager: AiMcpManager;
+  private readonly acpClient = new AntigravityAcpClient();
+  private broadcast: ((msg: AiWsServerMessage) => void) | null = null;
+  private activeControllers = new Map<string, { controller: AbortController; chatId: string }>();
+  private pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>();
+
+  constructor(workspaceRoot: string, config: EddyConfig) {
+    this.workspaceRoot = workspaceRoot;
+    this.config = config;
+    this.chatStore = new AiChatStore(workspaceRoot);
+    this.toolRegistry = new WorkspaceToolRegistry(workspaceRoot, config);
+    this.mcpManager = new AiMcpManager(workspaceRoot, config.ai?.mcpServers || []);
+  }
+
+  public attachBroadcast(broadcast: (msg: AiWsServerMessage) => void) {
+    this.broadcast = broadcast;
+  }
+
+  public updateConfig(config: EddyConfig) {
+    this.config = config;
+    this.toolRegistry.updateConfig(config);
+    this.mcpManager.updateConfigs(config.ai?.mcpServers || []);
+  }
+
+  public undoEdit(undoId: string) {
+    return this.toolRegistry.undoEdit(undoId);
+  }
+
+  public getRulesInfo(): { enabled: boolean; files: AiRuleFileInfo[] } {
+    const enabled = this.config.ai?.loadRulesFiles !== false;
+    const loaded = loadAiRules(this.workspaceRoot, enabled);
+    return { enabled, files: loaded.files };
+  }
+
+  public createRulesFile(scope: 'workspace' | 'global') {
+    return createStarterRulesFile(scope, this.workspaceRoot);
+  }
+
+  public getMcpStatuses(): AiMcpServerStatus[] {
+    return this.mcpManager.getStatuses();
+  }
+
+  public testMcpServer(server: AiMcpServerConfig) {
+    return this.mcpManager.testServer(server);
+  }
+
+  public estimateChatUsage(session: AiChatSession): AiUsageInfo {
+    const chars = session.messages.reduce(
+      (sum, m) =>
+        sum +
+        (m.content?.length || 0) +
+        (m.toolCalls || []).reduce((tSum, t) => tSum + (t.output?.length || 0) + (t.diff?.length || 0), 0),
+      0,
+    );
+    return {
+      usedTokens: Math.ceil(chars / 4),
+      estimated: true,
+    };
+  }
+
+  public async compactChat(
+    scope: AiChatStorageScope | undefined,
+    chatId: string,
+    profileId?: string,
+  ): Promise<{ chat: AiChatSession; beforeCount: number; afterCount: number; usedModel: boolean }> {
+    const resolvedScope = scope || this.getDefaultScope();
+    const session = this.chatStore.get(resolvedScope, chatId);
+    if (!session) {
+      throw new Error('Chat not found');
+    }
+    const beforeCount = session.messages.length;
+    if (beforeCount <= 2) {
+      return { chat: session, beforeCount, afterCount: beforeCount, usedModel: false };
+    }
+
+    const keepTail = 2;
+    const toSummarize = session.messages.slice(0, -keepTail);
+    const tail = session.messages.slice(-keepTail);
+
+    const transcript = toSummarize
+      .map((m) => {
+        const toolSummary =
+          m.toolCalls && m.toolCalls.length > 0
+            ? `\n[Tools: ${m.toolCalls.map((t) => `${t.name}(${t.filePath || t.status})`).join(', ')}]`
+            : '';
+        return `${m.role.toUpperCase()}: ${m.content.slice(0, 2000)}${toolSummary}`;
+      })
+      .join('\n\n')
+      .slice(0, 24_000);
+
+    let summaryText = '';
+    let usedModel = false;
+
+    // Try summarizing with an HTTP model if configured & ready, else deterministic compact summary
+    const profiles = this.getEffectiveProfiles();
+    const chosen =
+      profiles.find((p) => p.id === (profileId || session.profileId || this.config.ai?.activeProfileId)) ||
+      profiles[0];
+
+    if (chosen && chosen.provider !== 'cli-agent') {
+      const resolvedKey = resolveProfileApiKey(chosen);
+      const isLocal = chosen.provider === 'openai-compatible' && isLocalBaseUrl(chosen.baseUrl);
+      if (resolvedKey.key || isLocal) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25_000);
+        try {
+          const res = await this.runProviderStream({
+            profile: chosen,
+            apiKey: resolvedKey.key,
+            systemPrompt:
+              'Summarize the following developer chat conversation into concise bullet points preserving key decisions, edited files, constraints, and open tasks. Output plain Markdown only.',
+            messages: [{ role: 'user', content: transcript }],
+            workspaceRoot: this.workspaceRoot,
+            signal: controller.signal,
+            onDelta: () => {},
+          });
+          if (res.content.trim()) {
+            summaryText = res.content.trim();
+            usedModel = true;
+          }
+        } catch {
+          // fall back to deterministic compaction
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    if (!summaryText) {
+      const bullets = toSummarize
+        .slice(-10)
+        .map((m) => `- **${m.role === 'user' ? 'User' : 'Assistant'}:** ${m.content.replace(/\s+/g, ' ').trim().slice(0, 220)}`)
+        .join('\n');
+      summaryText = `Compacted ${toSummarize.length} earlier messages:\n\n${bullets}`;
+    }
+
+    const summaryMsg: AiChatMessage = {
+      id: `compact-${Date.now().toString(36)}`,
+      role: 'assistant',
+      content: `> [!NOTE]\n> **Compacted Conversation Summary** (${toSummarize.length} messages condensed)\n\n${summaryText}`,
+      createdAt: Date.now(),
+      modelName: usedModel && chosen ? `Compacted via ${chosen.name}` : 'Compacted Summary',
+    };
+
+    session.messages = [summaryMsg, ...tail];
+    // Reset CLI/ACP session so the next turn starts cleanly with the compacted context
+    session.cliSessionId = undefined;
+    const saved = this.chatStore.save(session);
+    this.broadcast?.({ type: 'ai:chatUpdated', chat: this.chatStore.toSummary(saved) });
+    return {
+      chat: saved,
+      beforeCount,
+      afterCount: saved.messages.length,
+      usedModel,
+    };
+  }
+
+  public isEnabled(): boolean {
+    return this.config.ai?.enabled !== false;
+  }
+
+  public getDefaultScope(): AiChatStorageScope {
+    return this.config.ai?.chatStorageScope === 'global' ? 'global' : 'workspace';
+  }
+
+  public getStoragePaths(): AiStoragePaths {
+    return this.chatStore.getStoragePaths();
+  }
+
+  public getEffectiveProfiles(): AiProfileStatus[] {
+    const userProfiles = this.config.ai?.profiles || [];
+    const merged: AiModelProfile[] =
+      userProfiles.length > 0 ? userProfiles : BUILTIN_AI_PROFILES;
+
+    return merged.map((p) => {
+      if (p.provider === 'cli-agent') {
+        const found = Boolean(p.cliCommand && resolveExecutableOnPath(p.cliCommand));
+        return {
+          ...p,
+          hasApiKey: found,
+          apiKeySource: found ? 'cli' : 'none',
+        };
+      }
+      const resolved = resolveProfileApiKey(p);
+      const localNoKeyNeeded =
+        p.provider === 'openai-compatible' && isLocalBaseUrl(p.baseUrl);
+      return {
+        ...p,
+        hasApiKey: Boolean(resolved.key) || localNoKeyNeeded,
+        apiKeySource: resolved.source,
+      };
+    });
+  }
+
+  public saveSecret(profileId: string, apiKey: string): AiProfileStatus[] {
+    setProfileApiKey(profileId, apiKey);
+    return this.getEffectiveProfiles();
+  }
+
+  public listChats(scope?: AiChatStorageScope): AiChatSummary[] {
+    return this.chatStore.list(scope || this.getDefaultScope());
+  }
+
+  public getChat(scope: AiChatStorageScope | undefined, chatId: string): AiChatSession | null {
+    return this.chatStore.get(scope || this.getDefaultScope(), chatId);
+  }
+
+  public createChat(
+    scope?: AiChatStorageScope,
+    title?: string,
+    profileId?: string,
+  ): AiChatSession {
+    const resolvedScope = scope || this.getDefaultScope();
+    const chosenProfile = profileId || this.config.ai?.activeProfileId || this.getEffectiveProfiles()[0]?.id;
+    return this.chatStore.create(resolvedScope, title || 'New Chat', chosenProfile);
+  }
+
+  public renameChat(
+    scope: AiChatStorageScope | undefined,
+    chatId: string,
+    title: string,
+  ): AiChatSession | null {
+    return this.chatStore.rename(scope || this.getDefaultScope(), chatId, title);
+  }
+
+  public deleteChat(scope: AiChatStorageScope | undefined, chatId: string): boolean {
+    this.abortByChatId(chatId);
+    return this.chatStore.delete(scope || this.getDefaultScope(), chatId);
+  }
+
+  private async runProviderStream(req: ProviderStreamRequest) {
+    if (req.profile.provider === 'cli-agent') {
+      return streamCliAgent(req);
+    }
+    if (req.profile.provider === 'anthropic') {
+      return streamAnthropic(req);
+    }
+    if (req.profile.provider === 'gemini') {
+      return streamGemini(req);
+    }
+    return streamOpenAiCompatible(req);
+  }
+
+  public async testProfile(
+    profile: AiModelProfile,
+    apiKeyOverride?: string,
+  ): Promise<{ ok: boolean; reply?: string; error?: string; latencyMs: number }> {
+    const start = Date.now();
+    const isCli = profile.provider === 'cli-agent';
+    const resolved = isCli ? { key: '', source: 'none' as const } : resolveProfileApiKey(profile);
+    const apiKey = (apiKeyOverride !== undefined ? apiKeyOverride : resolved.key).trim();
+    const isLocal = profile.provider === 'openai-compatible' && isLocalBaseUrl(profile.baseUrl);
+
+    if (!isCli && !apiKey && !isLocal) {
+      return {
+        ok: false,
+        error: `No API key configured for "${profile.name}". Enter an API key or set env var ${profile.apiKeyEnv || '(none)'}.`,
+        latencyMs: Date.now() - start,
+      };
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), isCli ? 45_000 : 20_000);
+    try {
+      const testProfile: AiModelProfile = {
+        ...profile,
+        maxTokens: Math.min(profile.maxTokens || 128, 128),
+      };
+      const result = await this.runProviderStream({
+        profile: testProfile,
+        apiKey,
+        systemPrompt: 'Reply with only the word OK.',
+        messages: [{ role: 'user', content: 'Reply with only the word OK.' }],
+        workspaceRoot: this.workspaceRoot,
+        signal: controller.signal,
+        onDelta: () => {},
+      });
+      return {
+        ok: true,
+        reply: (result.content || 'OK').trim().slice(0, 120),
+        latencyMs: Date.now() - start,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Date.now() - start,
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  public abortRequest(requestId?: string, chatId?: string) {
+    if (requestId && this.activeControllers.has(requestId)) {
+      const entry = this.activeControllers.get(requestId)!;
+      entry.controller.abort();
+      this.activeControllers.delete(requestId);
+      return;
+    }
+    if (chatId) {
+      this.abortByChatId(chatId);
+    }
+  }
+
+  private abortByChatId(chatId: string) {
+    for (const [reqId, entry] of this.activeControllers.entries()) {
+      if (entry.chatId === chatId) {
+        entry.controller.abort();
+        this.activeControllers.delete(reqId);
+      }
+    }
+  }
+
+  public closeAll() {
+    for (const entry of this.activeControllers.values()) {
+      entry.controller.abort();
+    }
+    this.activeControllers.clear();
+    for (const resolve of this.pendingApprovals.values()) {
+      resolve({ decision: 'reject' });
+    }
+    this.pendingApprovals.clear();
+    this.mcpManager.closeAll();
+    this.acpClient.dispose();
+  }
+
+  private waitForApproval(
+    approvalId: string,
+    signal: AbortSignal,
+  ): Promise<ApprovalDecision> {
+    return new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve({ decision: 'reject' });
+        return;
+      }
+      const onAbort = () => {
+        if (this.pendingApprovals.delete(approvalId)) {
+          resolve({ decision: 'reject' });
+        }
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.pendingApprovals.set(approvalId, (decision) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(decision);
+      });
+    });
+  }
+
+  public async handleWsMessage(
+    msg: AiWsClientMessage,
+    send: (payload: AiWsServerMessage) => void,
+  ): Promise<void> {
+    if (!this.isEnabled()) {
+      send({ type: 'ai:error', message: 'AI Chat module is disabled in Settings.' });
+      return;
+    }
+
+    if (msg.type === 'ai:abort') {
+      this.abortRequest(msg.requestId, msg.chatId);
+      return;
+    }
+
+    if (msg.type === 'ai:approveTool') {
+      const resolver = this.pendingApprovals.get(msg.approvalId);
+      if (resolver) {
+        this.pendingApprovals.delete(msg.approvalId);
+        resolver({ decision: msg.decision, optionId: msg.optionId });
+      }
+      return;
+    }
+
+    if (msg.type === 'ai:send') {
+      await this.handleSend(msg, send);
+    }
+  }
+
+  private async handleSend(
+    msg: Extract<AiWsClientMessage, { type: 'ai:send' }>,
+    send: (payload: AiWsServerMessage) => void,
+  ): Promise<void> {
+    const scope = msg.scope || this.getDefaultScope();
+    const profiles = this.getEffectiveProfiles();
+    const profile =
+      profiles.find((p) => p.id === msg.profileId) ||
+      profiles.find((p) => p.id === this.config.ai?.activeProfileId) ||
+      profiles[0];
+
+    if (!profile) {
+      send({
+        type: 'ai:error',
+        requestId: msg.requestId,
+        chatId: msg.chatId,
+        message: 'No AI model profile configured. Open Settings -> AI to add one.',
+      });
+      return;
+    }
+
+    const isCli = profile.provider === 'cli-agent';
+    const resolvedKey = isCli ? { key: '', source: 'none' as const } : resolveProfileApiKey(profile);
+    const isLocal = profile.provider === 'openai-compatible' && isLocalBaseUrl(profile.baseUrl);
+    if (!isCli && !resolvedKey.key && !isLocal) {
+      send({
+        type: 'ai:error',
+        requestId: msg.requestId,
+        chatId: msg.chatId,
+        message: `Missing API key for "${profile.name}". Configure it in Settings -> AI (stored safely in ~/.eddy/secrets.json) or set ${profile.apiKeyEnv || 'the provider env variable'}.`,
+      });
+      return;
+    }
+
+    // Load or initialize chat session
+    let session = this.chatStore.get(scope, msg.chatId);
+    if (!session) {
+      session = this.chatStore.create(scope, deriveChatTitle(msg.prompt), profile.id);
+    }
+
+    const userMsg: AiChatMessage = {
+      id: `msg-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+      role: 'user',
+      content: msg.prompt,
+      createdAt: Date.now(),
+      attachments: (msg.attachments || []).map((a) => ({
+        kind: a.kind,
+        path: a.path,
+        languageId: a.languageId,
+        startLine: a.startLine,
+        endLine: a.endLine,
+      })),
+    };
+
+    if (session.messages.length === 0 && (!session.title || session.title === 'New Chat')) {
+      session.title = deriveChatTitle(msg.prompt);
+    }
+    session.profileId = profile.id;
+    session.messages.push(userMsg);
+    session = this.chatStore.save(session);
+
+    const summaryAfterUser = this.chatStore.toSummary(session);
+    send({ type: 'ai:chatUpdated', chat: summaryAfterUser });
+    this.broadcast?.({ type: 'ai:chatUpdated', chat: summaryAfterUser });
+
+    // Build provider conversation history (injecting attachment contents on the current turn)
+    const recentHistory = session.messages.slice(-MAX_HISTORY_MESSAGES);
+    const providerMessages: ProviderConversationMessage[] = recentHistory.map((m, idx) => {
+      const isLast = idx === recentHistory.length - 1;
+      return {
+        role: m.role,
+        content: isLast ? formatPromptWithAttachments(m.content, msg.attachments) : m.content,
+      };
+    });
+
+    const mode: AiChatMode =
+      msg.mode === 'ask' || msg.mode === 'agent'
+        ? msg.mode
+        : this.config.ai?.defaultMode === 'ask'
+          ? 'ask'
+          : 'agent';
+
+    const assistantMsgId = `msg-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    const controller = new AbortController();
+    this.activeControllers.set(msg.requestId, { controller, chatId: session.id });
+
+    send({
+      type: 'ai:streamStart',
+      requestId: msg.requestId,
+      chatId: session.id,
+      messageId: assistantMsgId,
+      profileId: profile.id,
+      modelName: `${profile.name} (${profile.model})`,
+      mode,
+    });
+
+    let accumulated = '';
+    let recordedToolCalls: AiToolCallRecord[] = [];
+    let reportedRealUsage = false;
+    const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
+    const baseSystemPrompt =
+      (this.config.ai?.systemPrompt ||
+        'You are an expert software engineering assistant integrated into Eddy.') +
+      rules.combinedPrompt;
+    const workspaceHint = `\nWorkspace root: ${this.workspaceRoot}`;
+
+    const emitToolUpdate = (tool: AiToolCallRecord) => {
+      const idx = recordedToolCalls.findIndex((t) => t.id === tool.id);
+      if (idx >= 0) recordedToolCalls[idx] = { ...tool };
+      else recordedToolCalls.push({ ...tool });
+
+      send({
+        type: 'ai:toolUpdate',
+        requestId: msg.requestId,
+        chatId: session!.id,
+        messageId: assistantMsgId,
+        tool,
+      });
+    };
+
+    try {
+      const reusableCliSessionId =
+        isCli && session.cliSessionId && session.cliSessionProfileId === profile.id
+          ? session.cliSessionId
+          : undefined;
+
+      const isAntigravityCli = isCli && inferCliPreset(profile) === 'antigravity';
+      let finalText = '';
+
+      if (isAntigravityCli) {
+        const isSlashCmd = msg.prompt.trimStart().startsWith('/');
+        let latestPromptWithAttachments = isSlashCmd
+          ? msg.prompt.trim()
+          : formatPromptWithAttachments(msg.prompt, msg.attachments);
+        // On a fresh ACP session, prepend active rules & any compacted summary context cleanly (except on slash commands which must start with '/')
+        if (!reusableCliSessionId && !isSlashCmd) {
+          const prefixParts: string[] = [];
+          if (rules.combinedPrompt) prefixParts.push(rules.combinedPrompt.trim());
+          if (session.messages.length > 1) {
+            const priorSummary = session.messages
+              .slice(0, -1)
+              .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 1500)}`)
+              .join('\n\n');
+            prefixParts.push(`Prior conversation context:\n${priorSummary}`);
+          }
+          if (prefixParts.length > 0) {
+            latestPromptWithAttachments = `${prefixParts.join('\n\n')}\n\n${latestPromptWithAttachments}`;
+          }
+        }
+
+        const acpRes = await this.acpClient.runPrompt({
+          executable: profile.cliCommand || 'agy',
+          workspaceRoot: this.workspaceRoot,
+          model: profile.model,
+          prompt: latestPromptWithAttachments,
+          mode,
+          existingSessionId: reusableCliSessionId,
+          autoApproveEdits: Boolean(this.config.ai?.autoApproveEdits),
+          autoApproveCommands: Boolean(this.config.ai?.autoApproveCommands),
+          mcpServers: this.mcpManager.getAcpMcpSpecs(),
+          signal: controller.signal,
+          onDelta: (delta) => {
+            accumulated += delta;
+            send({
+              type: 'ai:streamDelta',
+              requestId: msg.requestId,
+              chatId: session!.id,
+              messageId: assistantMsgId,
+              delta,
+            });
+          },
+          onToolUpdate: emitToolUpdate,
+          onUsage: (usage) => {
+            reportedRealUsage = true;
+            send({ type: 'ai:usage', chatId: session!.id, usage });
+          },
+          onCommands: (commands) => {
+            send({ type: 'ai:commands', commands });
+          },
+          requestApproval: (approvalId, _tool, sig) => this.waitForApproval(approvalId, sig),
+        });
+        session.cliSessionId = acpRes.sessionId;
+        session.cliSessionProfileId = profile.id;
+        finalText = acpRes.content || accumulated;
+        if (acpRes.toolCalls.length > 0) recordedToolCalls = acpRes.toolCalls;
+      } else if (!isCli && mode === 'agent') {
+        const autoApproveMcp = Boolean(this.config.ai?.autoApproveMcpTools);
+        const mcpTools = await this.mcpManager.collectActiveTools(autoApproveMcp);
+        const agentRes = await runHttpAgentLoop({
+          profile,
+          apiKey: resolvedKey.key,
+          systemPrompt: `${baseSystemPrompt}${workspaceHint}`,
+          initialMessages: providerMessages,
+          workspaceRoot: this.workspaceRoot,
+          maxIterations: this.config.ai?.maxAgentIterations || 12,
+          toolRegistry: this.toolRegistry,
+          mcpManager: this.mcpManager,
+          mcpTools,
+          autoApproveMcpTools: autoApproveMcp,
+          signal: controller.signal,
+          onDelta: (delta) => {
+            accumulated += delta;
+            send({
+              type: 'ai:streamDelta',
+              requestId: msg.requestId,
+              chatId: session!.id,
+              messageId: assistantMsgId,
+              delta,
+            });
+          },
+          onToolUpdate: emitToolUpdate,
+          requestApproval: (approvalId, _tool, sig) => this.waitForApproval(approvalId, sig),
+        });
+        finalText = agentRes.content || accumulated;
+        if (agentRes.toolCalls.length > 0) recordedToolCalls = agentRes.toolCalls;
+      } else {
+        const result = await this.runProviderStream({
+          profile,
+          apiKey: resolvedKey.key,
+          systemPrompt: `${baseSystemPrompt}${workspaceHint}`,
+          messages: providerMessages,
+          workspaceRoot: this.workspaceRoot,
+          cliSessionId: reusableCliSessionId,
+          signal: controller.signal,
+          onDelta: (delta) => {
+            accumulated += delta;
+            send({
+              type: 'ai:streamDelta',
+              requestId: msg.requestId,
+              chatId: session!.id,
+              messageId: assistantMsgId,
+              delta,
+            });
+          },
+        });
+        if (result.cliSessionId) {
+          session.cliSessionId = result.cliSessionId;
+          session.cliSessionProfileId = profile.id;
+        }
+        finalText = result.content || accumulated;
+      }
+
+      const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => rest);
+      const assistantMsg: AiChatMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        content: finalText,
+        createdAt: Date.now(),
+        profileId: profile.id,
+        modelName: `${profile.name} (${profile.model})`,
+        mode,
+        toolCalls: persistedTools.length > 0 ? persistedTools : undefined,
+      };
+      session.messages.push(assistantMsg);
+      session = this.chatStore.save(session);
+
+      if (!reportedRealUsage) {
+        send({
+          type: 'ai:usage',
+          chatId: session.id,
+          usage: this.estimateChatUsage(session),
+        });
+      }
+
+      send({
+        type: 'ai:streamEnd',
+        requestId: msg.requestId,
+        chatId: session.id,
+        messageId: assistantMsgId,
+        content: finalText,
+        aborted: controller.signal.aborted,
+      });
+
+      const summaryAfterAssistant = this.chatStore.toSummary(session);
+      send({ type: 'ai:chatUpdated', chat: summaryAfterAssistant });
+      this.broadcast?.({ type: 'ai:chatUpdated', chat: summaryAfterAssistant });
+    } catch (err) {
+      const isAborted =
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError');
+
+      if (isAborted) {
+        if (accumulated.trim() || recordedToolCalls.length > 0) {
+          const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => rest);
+          session.messages.push({
+            id: assistantMsgId,
+            role: 'assistant',
+            content: accumulated,
+            createdAt: Date.now(),
+            profileId: profile.id,
+            modelName: `${profile.name} (${profile.model})`,
+            mode,
+            toolCalls: persistedTools.length > 0 ? persistedTools : undefined,
+          });
+          session = this.chatStore.save(session);
+        }
+        send({
+          type: 'ai:streamEnd',
+          requestId: msg.requestId,
+          chatId: session.id,
+          messageId: assistantMsgId,
+          content: accumulated,
+          aborted: true,
+        });
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        send({
+          type: 'ai:error',
+          requestId: msg.requestId,
+          chatId: session.id,
+          messageId: assistantMsgId,
+          message,
+        });
+      }
+    } finally {
+      this.activeControllers.delete(msg.requestId);
+    }
+  }
+}

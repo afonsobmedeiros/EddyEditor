@@ -1,4 +1,5 @@
 import type {
+  AiProfileStatus,
   DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
@@ -10,11 +11,16 @@ import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { store } from '../state.js';
 
-export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'debug' | 'browser' | 'terminal' | 'json';
+export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'debug' | 'ai' | 'browser' | 'terminal' | 'json';
 
 export interface SettingsModalHooks {
   renderDebugTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
-  onConfigSaved?: (config: EddyConfig, debugAdapters?: DetectedDebugAdapter[]) => void;
+  renderAiTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
+  onConfigSaved?: (
+    config: EddyConfig,
+    debugAdapters?: DetectedDebugAdapter[],
+    aiProfiles?: AiProfileStatus[],
+  ) => void;
 }
 
 export class SettingsModal {
@@ -116,6 +122,7 @@ export class SettingsModal {
           <button class="settings-tab-btn ${this.activeTab === 'autocomplete' ? 'active' : ''}" data-tab="autocomplete">Autocomplete</button>
           <button class="settings-tab-btn ${this.activeTab === 'lsp' ? 'active' : ''}" data-tab="lsp">LSP Servers</button>
           ${this.hooks.renderDebugTab ? `<button class="settings-tab-btn ${this.activeTab === 'debug' ? 'active' : ''}" data-tab="debug">Debug</button>` : ''}
+          ${this.hooks.renderAiTab ? `<button class="settings-tab-btn ${this.activeTab === 'ai' ? 'active' : ''}" data-tab="ai">AI Chat</button>` : ''}
           <button class="settings-tab-btn ${this.activeTab === 'browser' ? 'active' : ''}" data-tab="browser">Browser (eddy .)</button>
           <button class="settings-tab-btn ${this.activeTab === 'terminal' ? 'active' : ''}" data-tab="terminal">Terminal</button>
           <button class="settings-tab-btn ${this.activeTab === 'json' ? 'active' : ''}" data-tab="json">Raw JSON</button>
@@ -353,6 +360,10 @@ export class SettingsModal {
       });
     } else if (this.activeTab === 'debug' && this.hooks.renderDebugTab) {
       this.hooks.renderDebugTab(body, d, () => {
+        this.rawJsonText = JSON.stringify(d, null, 2);
+      });
+    } else if (this.activeTab === 'ai' && this.hooks.renderAiTab) {
+      this.hooks.renderAiTab(body, d, () => {
         this.rawJsonText = JSON.stringify(d, null, 2);
       });
     } else if (this.activeTab === 'browser') {
@@ -607,7 +618,7 @@ export class SettingsModal {
         lspServers: resp.lspServers,
       });
       this.onNotify(`Saved ${this.scope} settings`);
-      this.hooks.onConfigSaved?.(resp.config, resp.debugAdapters);
+      this.hooks.onConfigSaved?.(resp.config, resp.debugAdapters, resp.aiProfiles);
       this.close();
     } catch (err) {
       this.onNotify(`Failed to save settings: ${(err as Error).message}`);

@@ -1,5 +1,6 @@
 import './styles.css';
 import type { EddyConfig } from '../shared/types.js';
+import { mountAiFeature, type AiFeatureHandle } from './ai/index.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
@@ -100,6 +101,7 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+S</span><span>Save current file</span>
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
                     <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
+                    <span class="kbd">Ctrl+L</span><span>Toggle AI chat panel</span>
                     <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
                     <span class="kbd">Ctrl+,</span><span>Open settings</span>
                   </div>
@@ -346,6 +348,7 @@ async function bootstrapApp() {
   };
 
   let debugFeature: DebugFeatureHandle | null = null;
+  let aiFeature: AiFeatureHandle | null = null;
 
   const editorPane = new EditorPane(
     document.getElementById('editor-mount')!,
@@ -834,6 +837,7 @@ async function bootstrapApp() {
 
     updateLspStatusBar();
     updatePythonStatusBar();
+    aiFeature?.onActiveFileChanged();
   };
 
   store.subscribe(renderState);
@@ -852,6 +856,30 @@ async function bootstrapApp() {
     modalBackdrop,
   });
 
+  aiFeature = mountAiFeature({
+    getActiveFileInfo: () => {
+      const tab = store.getActiveTab();
+      if (!tab) return null;
+      return {
+        path: tab.path,
+        languageId: tab.languageId,
+        content: tab.content,
+        isBinary: tab.isBinary,
+      };
+    },
+    getSelectionContext: () => getFocusedEditorPane().getSelectionContext(),
+    getConfig: () => store.get().config,
+    insertTextAtCursor: (text) => getFocusedEditorPane().insertTextAtCursor(text),
+    openFile: (filePath, line) => void openFile(filePath, true, line),
+    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
+    runInTerminal: (command, title) => {
+      settingsModal.close();
+      store.set({ terminalVisible: true });
+      terminalPanel.runCommandInNewTerminal(command, title);
+    },
+    notify,
+  });
+
   const settingsModal = new SettingsModal(
     modalBackdrop,
     (msg) => {
@@ -867,7 +895,11 @@ async function bootstrapApp() {
     },
     {
       renderDebugTab: debugFeature.renderSettingsTab,
-      onConfigSaved: (cfg, adapters) => debugFeature?.onConfigChanged(cfg, adapters),
+      renderAiTab: aiFeature.renderSettingsTab,
+      onConfigSaved: (cfg, adapters, aiProfiles) => {
+        debugFeature?.onConfigChanged(cfg, adapters);
+        aiFeature?.onConfigChanged(cfg, aiProfiles);
+      },
     },
   );
   const pythonEnvModal = new PythonEnvModal(modalBackdrop, (msg) => {
@@ -901,6 +933,7 @@ async function bootstrapApp() {
     { id: 'python-env', label: 'Python: Select Interpreter / Virtual Environment', run: () => void pythonEnvModal.open() },
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
     ...(debugFeature ? debugFeature.getPaletteCommands() : []),
+    ...(aiFeature ? aiFeature.getPaletteCommands() : []),
   ];
 
   const quickOpenModal = new QuickOpenModal(modalBackdrop, {
@@ -1045,6 +1078,11 @@ async function bootstrapApp() {
       return;
     }
 
+    if (msg.type.startsWith('ai:')) {
+      aiFeature?.handleWsMessage(msg as import('../shared/types.js').AiWsServerMessage);
+      return;
+    }
+
     if (msg.type.startsWith('terminal:')) {
       terminalPanel.handleWsMessage(msg);
       if (msg.type === 'terminal:list') {
@@ -1114,6 +1152,7 @@ async function bootstrapApp() {
     });
 
     debugFeature?.onBootstrap(boot.rootPath, boot.config, boot.debugAdapters || []);
+    aiFeature?.onBootstrap(boot.rootPath, boot.config, boot.aiProfiles || [], boot.aiStoragePaths);
     api.connectWs();
     await fileTree.refresh('');
 

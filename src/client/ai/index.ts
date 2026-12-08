@@ -1,0 +1,248 @@
+import type {
+  AiProfileStatus,
+  AiStoragePaths,
+  AiWsServerMessage,
+  EddyConfig,
+} from '../../shared/types.js';
+import type { PaletteCommand } from '../components/QuickOpenModal.js';
+import './ai.css';
+import { aiClient } from './aiClient.js';
+import { AiPanel, type ActiveFileInfo, type SelectionContextInfo } from './AiPanel.js';
+import { renderAiSettingsTab } from './AiSettingsTab.js';
+import { aiStore } from './aiStore.js';
+
+export interface AiHostBridge {
+  getActiveFileInfo: () => ActiveFileInfo | null;
+  getSelectionContext: () => SelectionContextInfo | null;
+  getConfig: () => EddyConfig | null;
+  insertTextAtCursor: (text: string) => boolean;
+  openFile: (path: string, line?: number) => void;
+  openSettingsTab: (tab: string) => void;
+  runInTerminal?: (command: string, title?: string) => void;
+  notify: (msg: string) => void;
+}
+
+export interface AiFeatureHandle {
+  onBootstrap: (
+    workspaceRoot: string,
+    config: EddyConfig,
+    profiles: AiProfileStatus[],
+    storagePaths?: AiStoragePaths,
+  ) => void;
+  onConfigChanged: (config: EddyConfig, profiles?: AiProfileStatus[]) => void;
+  onActiveFileChanged: () => void;
+  handleWsMessage: (msg: AiWsServerMessage) => void;
+  getPaletteCommands: () => PaletteCommand[];
+  renderSettingsTab: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
+  togglePanel: () => void;
+}
+
+/**
+ * Single isolated frontend entry point for Eddy's AI Chat Plugin.
+ * To remove AI from the client completely, delete src/client/ai/ and the 1 mount call in main.ts.
+ */
+export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
+  const topbarRight = document.querySelector<HTMLElement>('.topbar-right')!;
+  const settingsBtn = document.getElementById('btn-settings');
+  const workspaceBody = document.querySelector<HTMLElement>('.workspace-body')!;
+
+  // Inject AI button into topbar right (right before Settings)
+  const aiTopBtn = document.createElement('button');
+  aiTopBtn.className = 'icon-btn';
+  aiTopBtn.id = 'btn-ai-chat';
+  aiTopBtn.title = 'Toggle AI Chat Panel (Ctrl+L)';
+  aiTopBtn.textContent = 'AI';
+  if (settingsBtn && settingsBtn.parentElement === topbarRight) {
+    topbarRight.insertBefore(aiTopBtn, settingsBtn);
+  } else {
+    topbarRight.appendChild(aiTopBtn);
+  }
+
+  // Inject right-side resizer + dockable AI chat panel into .workspace-body
+  const resizerEl = document.createElement('div');
+  resizerEl.className = 'ai-resizer hidden';
+  resizerEl.id = 'ai-resizer';
+
+  const panelEl = document.createElement('aside');
+  panelEl.className = 'ai-panel hidden';
+  panelEl.id = 'ai-panel';
+
+  workspaceBody.append(resizerEl, panelEl);
+
+  aiClient.bindCallbacks({ onNotify: host.notify });
+
+  const panel = new AiPanel(panelEl, resizerEl, {
+    getActiveFileInfo: host.getActiveFileInfo,
+    getSelectionContext: host.getSelectionContext,
+    getConfig: host.getConfig,
+    insertTextAtCursor: host.insertTextAtCursor,
+    openFile: host.openFile,
+    openAiSettings: () => host.openSettingsTab('ai'),
+    notify: host.notify,
+  });
+
+  const syncTopButton = () => {
+    const st = aiStore.get();
+    aiTopBtn.classList.toggle('hidden', !st.enabled);
+    aiTopBtn.classList.toggle('active', st.enabled && st.panelOpen);
+  };
+  aiStore.subscribe(syncTopButton);
+
+  let initialChatsLoaded = false;
+
+  const ensureChatsLoaded = async () => {
+    if (initialChatsLoaded) return;
+    initialChatsLoaded = true;
+    const scope = aiStore.get().scope;
+    try {
+      void aiClient.fetchRules().catch(() => {});
+      const chats = await aiClient.listChats(scope);
+      if (chats.length > 0 && !aiStore.get().activeChat) {
+        await aiClient.loadChat(scope, chats[0].id);
+      }
+    } catch {
+      initialChatsLoaded = false;
+    }
+  };
+
+  const openPanel = (attachSelection = false) => {
+    if (!aiStore.get().enabled) return;
+    aiStore.set({ panelOpen: true });
+    if (attachSelection) {
+      panel.attachSelectionIfPresent();
+    }
+    void ensureChatsLoaded();
+    panel.refreshContextBar();
+    panel.focusInput();
+  };
+
+  const togglePanel = (attachSelection = false) => {
+    const st = aiStore.get();
+    if (!st.enabled) return;
+    if (st.panelOpen) {
+      // If user pressed Ctrl+L while having a selection in editor, attach it and focus input instead of closing
+      if (attachSelection && panel.attachSelectionIfPresent()) {
+        panel.focusInput();
+        return;
+      }
+      aiStore.set({ panelOpen: false });
+    } else {
+      openPanel(attachSelection);
+    }
+  };
+
+  aiTopBtn.addEventListener('click', () => togglePanel(false));
+
+  // Global shortcut: Ctrl+L (opens/toggles AI Chat panel; auto-attaches active selection if any)
+  window.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+      if (!aiStore.get().enabled) return;
+      e.preventDefault();
+      togglePanel(true);
+    }
+  });
+
+  return {
+    onBootstrap: (workspaceRoot, config, profiles, storagePaths) => {
+      const enabled = config.ai?.enabled !== false;
+      const scope = config.ai?.chatStorageScope === 'global' ? 'global' : 'workspace';
+      const mode = config.ai?.defaultMode === 'ask' ? 'ask' : 'agent';
+      const activeProfileId =
+        config.ai?.activeProfileId || profiles[0]?.id || '';
+      aiStore.set({
+        enabled,
+        mode,
+        scope,
+        workspaceRoot,
+        profiles,
+        activeProfileId,
+        includeActiveFile: config.ai?.includeActiveFileByDefault !== false,
+        rulesEnabled: config.ai?.loadRulesFiles !== false,
+        storagePaths: storagePaths || { global: '', workspace: '' },
+      });
+      syncTopButton();
+    },
+
+    onConfigChanged: (config, profiles) => {
+      const prevScope = aiStore.get().scope;
+      const nextScope = config.ai?.chatStorageScope === 'global' ? 'global' : 'workspace';
+      const nextMode = config.ai?.defaultMode === 'ask' ? 'ask' : 'agent';
+      const nextProfiles = profiles || aiStore.get().profiles;
+      const nextActiveProfileId =
+        config.ai?.activeProfileId && nextProfiles.some((p) => p.id === config.ai.activeProfileId)
+          ? config.ai.activeProfileId
+          : aiStore.get().activeProfileId || nextProfiles[0]?.id || '';
+
+      aiStore.set({
+        enabled: config.ai?.enabled !== false,
+        mode: nextMode,
+        scope: nextScope,
+        profiles: nextProfiles,
+        activeProfileId: nextActiveProfileId,
+        includeActiveFile: config.ai?.includeActiveFileByDefault !== false,
+      });
+
+      if (nextScope !== prevScope && aiStore.get().panelOpen) {
+        void panel.switchScope(nextScope);
+      }
+      syncTopButton();
+    },
+
+    onActiveFileChanged: () => {
+      if (aiStore.get().panelOpen) {
+        panel.refreshContextBar();
+      }
+    },
+
+    handleWsMessage: (msg) => aiClient.handleWsMessage(msg),
+
+    getPaletteCommands: (): PaletteCommand[] => {
+      if (!aiStore.get().enabled) return [];
+      return [
+        {
+          id: 'ai-toggle',
+          label: 'AI: Toggle AI Chat Panel',
+          shortcut: 'Ctrl+L',
+          run: () => togglePanel(true),
+        },
+        {
+          id: 'ai-new-chat',
+          label: 'AI: Start New Chat',
+          run: () => {
+            openPanel(false);
+            void panel.startNewChat();
+          },
+        },
+        {
+          id: 'ai-ask-selection',
+          label: 'AI: Ask About Current Selection',
+          run: () => openPanel(true),
+        },
+        {
+          id: 'ai-compact-chat',
+          label: 'AI: Compact Active Chat History',
+          run: () => {
+            openPanel(false);
+            void panel.compactCurrentChat();
+          },
+        },
+        {
+          id: 'ai-settings',
+          label: 'AI: Configure Models, Rules & MCP Servers',
+          run: () => host.openSettingsTab('ai'),
+        },
+      ];
+    },
+
+    renderSettingsTab: (container, draft, onMutate) =>
+      renderAiSettingsTab(container, draft, {
+        onDraftMutated: onMutate,
+        onNotify: host.notify,
+        onOpenFile: (relPath) => host.openFile(relPath),
+        onRunInTerminal: host.runInTerminal,
+      }),
+
+    togglePanel: () => togglePanel(false),
+  };
+}

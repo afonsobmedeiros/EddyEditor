@@ -42,6 +42,21 @@
   - **Visual Studio-Style Configurability:** Multi-profile **Launch Profiles Modal** + `.eddy/launch.json` (program/module/dll, CLI args, `cwd`, `env` & `.env`, `preLaunchTask`, `launch`/`attach` port & PID, `stopOnEntry`, `justMyCode`, adapter override) + editable **Debug Adapters** table in Settings (`+ Add Row`).
   - **Full Debugging UX:** Clickable CodeMirror breakpoint gutter (`F9`, right-click conditional breakpoints), paused-line highlight, hover variable evaluation, **Run & Debug Sidebar (`Ctrl+Shift+D`)** (Variables tree, Watch, Call Stack, Breakpoints, Exceptions), floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`/`Shift+F5`), and docked **Debug Console & REPL**.
 
+- **Isolated Plug-and-Play AI Chat & Agent Plugin (`src/server/ai/` + `src/client/ai/` — Phase 1 + Phase 2 + Phase 3):**
+  - **100% Isolated & Easily Removable:** Self-contained backend + frontend plugin wired through 1 optional hook in `cli.ts`/`server.ts`, 1 `mountAiFeature()` call in `main.ts`, and a runtime master kill-switch (`ai.enabled` in Settings → `AI Chat`).
+  - **Multi-Provider Zero-Dependency Streaming:** Built on native Node.js `fetch` SSE streaming + **Antigravity ACP (`agy acp --stdio`)** persistent JSON-RPC client + CLI subprocess streaming covering **CLI Agents** (**Antigravity PRO / `agy`** with live tool cards, session resume, and interactive permissions; Claude Code; Gemini CLI; Codex; Custom), **Google Gemini API**, **Anthropic Claude API**, and any **OpenAI-Compatible** endpoint (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq, proxies).
+  - **Agent Mode (`Ask` | `Agent`) with Tool Calling, Diffs, Approvals & Undo:**
+    - Built-in workspace tool loop (`agentRunner.ts` + `toolRegistry.ts`) for HTTP API models with 6 path-safe tools (`list_dir`, `read_file`, `search_workspace`, `edit_file`, `write_file`, `run_command`), colored unified diff previews before approval, interactive **Approve / Approve Always / Reject** cards, configurable auto-approve flags (`autoApproveEdits`, `autoApproveCommands`, `autoApproveMcpTools`), iteration cap, and **1-click Undo (`POST /api/ai/undo`)** to revert file writes/edits.
+    - Persistent **Antigravity ACP (`acpClient.ts`)** client keeping `agy acp --stdio` warm across turns with live `session/set_model`, `tool_call` / `tool_call_update` collapsible cards, `usage_update` token telemetry, clickable workspace `file://#L` links, and interactive `session/request_permission` approvals right inside the chat panel.
+  - **Workspace/Global Rules, Stdio MCP Servers & Conversation Compaction (Phase 3):**
+    - Automatically discovers and injects `.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`, and `~/.eddy/rules.md` (`rulesLoader.ts`), with a live Rules badge in the chat footer and 1-click starter creation.
+    - Zero-dependency **MCP stdio client (`mcpClient.ts`)** configurable in Settings → `AI Chat` (`+ Add MCP Server` + live `Test` ping), exposing MCP server tools dynamically to both HTTP Agent loops and Antigravity ACP sessions.
+    - Real-time **Context/Token meter** (`ai:usage`), built-in slash commands (`/compact`, `/new`, `/ask`, `/agent`, `/rules`), and 1-click **Compact** (`POST /api/ai/chats/:id/compact`) to summarize long chats without losing context.
+  - **Privacy-Respecting Auto-Import & Manual Import:** Explicit on-demand **⚡ Auto-Import** (`POST /api/ai/discover`) detects installed CLIs (`agy models`, `claude`, `gemini`, `codex`), Ollama/LM Studio models, and env vars — presenting a confirmation checklist + 1-click **Login (`agy acp --login`)** inside Eddy's integrated terminal. **Import...** supports custom non-standard CLI paths (`Browse...` + model probe) and JSON configs (with safe secret migration to `~/.eddy/secrets.json`), plus **Export** (secret-free).
+  - **Secure Secret Storage:** API keys saved via Settings go exclusively to `~/.eddy/secrets.json` (never written into `.eddy/config.json`) or resolve from configurable environment variables (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`).
+  - **Configurable Chat History Scope:** Users choose between **Project** (`.eddy/chats/`) and **Editor** (`~/.eddy/chats/`) storage scopes — configurable in Settings and switchable live from the chat header.
+  - **Dockable Chat UX (`Ctrl+L` + Topbar `AI` button):** Resizable right-side panel with rich GitHub Markdown rendering (syntax highlighting, Copy + 1-click **Insert at cursor**), automatic active-file context toggle, selection capture on `Ctrl+L`, `@ File` workspace picker, chat history drawer (switch/rename/delete), and inline live connection tester (`Test`) in Settings.
+
 ---
 
 ## 2. Repository Map
@@ -58,7 +73,8 @@ C:\Projetos\WebCodeEditor
 └── src/
     ├── shared/
     │   ├── types.ts                # Shared config, FS, shell, terminal, LSP & WS protocol contracts
-    │   └── debugTypes.ts           # Isolated Debug & DAP protocol contracts
+    │   ├── debugTypes.ts           # Isolated Debug & DAP protocol contracts
+    │   └── aiTypes.ts              # Isolated AI Chat, multi-provider & WS protocol contracts
     ├── server/
     │   ├── cli.ts                  # `eddy` CLI argument parser, server boot, browser launch
     │   ├── config.ts               # Deep-merge global (~/.eddy/config.json) + workspace (.eddy/config.json)
@@ -69,7 +85,8 @@ C:\Projetos\WebCodeEditor
     │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer + Python venv injection
     │   ├── pythonEnv.ts            # Python virtualenv detector (workspace, Poetry, Conda, Pipenv, Pyenv, System) + OS browse dialog
     │   ├── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge & installed server auto-detector
-    │   └── debug/                  # Isolated backend Debug plugin (index, adapters, dapClient, nodeDapBridge, launchProfiles, debugManager)
+    │   ├── debug/                  # Isolated backend Debug plugin (index, adapters, dapClient, nodeDapBridge, launchProfiles, debugManager)
+    │   └── ai/                     # Isolated backend AI plugin (index, aiManager, agentRunner, acpClient, toolRegistry, mcpClient, rulesLoader, chatStore, secrets, discovery, providers/{openaiCompat,anthropic,gemini,cliAgent})
     └── client/
         ├── main.ts                 # SPA bootstrap, split layout, shortcuts, component & LSP wiring
         ├── api.ts                  # Authenticated fetch wrapper + auto-reconnecting WS client
@@ -89,10 +106,11 @@ C:\Projetos\WebCodeEditor
         │   ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
         │   ├── MarkdownPreview.ts  # GitHub Markdown Preview pane (Code/Split/Preview, scroll sync, copy, link nav)
         │   ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
-        │   ├── SettingsModal.ts    # 7-tab Settings UI (Editor, Autocomplete, LSP Servers, Debug, Browser, Terminal, JSON)
+        │   ├── SettingsModal.ts    # 8-tab Settings UI (Editor, Autocomplete, LSP Servers, Debug, AI Chat, Browser, Terminal, JSON)
         │   ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
         │   └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
-        └── debug/                  # Isolated frontend Debug plugin (index, debugStore, debugClient, debugExtension, Sidebar, Toolbar, Console, LaunchProfileModal, DebugSettingsTab, debug.css)
+        ├── debug/                  # Isolated frontend Debug plugin (index, debugStore, debugClient, debugExtension, Sidebar, Toolbar, Console, LaunchProfileModal, DebugSettingsTab, debug.css)
+        └── ai/                     # Isolated frontend AI Chat & Agent plugin (index, aiStore, aiClient, modelGroups, AiPanel, AiSettingsTab, ai.css)
 ```
 
 ---
@@ -117,6 +135,21 @@ C:\Projetos\WebCodeEditor
 | `GET /api/debug/profiles` | Loads workspace `.eddy/launch.json` debug launch profiles |
 | `PUT /api/debug/profiles` | Saves visual/JSON launch profiles to `.eddy/launch.json` |
 | `GET /api/debug/state` | Returns current active debug session snapshot |
+| `GET /api/ai/profiles` | Returns configured AI model profiles (key status only, never plaintext) & chat storage paths |
+| `PUT /api/ai/secret` | Saves or clears a profile's API key exclusively in `~/.eddy/secrets.json` |
+| `POST /api/ai/test` | Runs a live connectivity ping against a configured AI provider/model |
+| `POST /api/ai/discover` | On-demand privacy-respecting auto-discovery of installed AI CLIs (`agy models`, `claude`, `gemini`, `codex`), Ollama/LM Studio, and env APIs |
+| `POST /api/ai/probe-cli` | Probes a custom non-standard CLI executable path (and lists its models when supported) |
+| `POST /api/ai/import-json` | Imports AI model profiles from a JSON file path or pasted JSON (migrating any embedded `apiKey` to `~/.eddy/secrets.json`) |
+| `POST /api/ai/browse` | Opens native OS file picker dialog for selecting a CLI executable or JSON config file |
+| `POST /api/ai/undo` | Reverts an Agent `edit_file` / `write_file` snapshot back to its exact previous state |
+| `GET /api/ai/rules` | Lists active workspace & global AI rule files (`.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`, `~/.eddy/rules.md`) |
+| `POST /api/ai/rules/create` | Creates starter `.eddy/rules.md` or `~/.eddy/rules.md` rule file |
+| `GET /api/ai/mcp` / `POST /api/ai/mcp/test` | Lists configured stdio MCP server statuses or tests MCP handshake + `tools/list` |
+| `POST /api/ai/chats/:id/compact` | Summarizes older chat turns into a compact handoff summary and resets CLI/ACP session cleanly |
+| `GET /api/ai/chats?scope=workspace\|global` | Lists saved chats for Project (`.eddy/chats`) or Editor (`~/.eddy/chats`) scope |
+| `POST /api/ai/chats` | Creates a new chat session in the selected scope |
+| `GET / PATCH / DELETE /api/ai/chats/:id` | Reads, renames, or deletes a chat session |
 | `GET /api/python/envs` | Scans workspace + Poetry/Conda/Pipenv/Pyenv/System for Python environments |
 | `POST /api/python/select` | Validates & saves selected Python interpreter/venv (workspace or global) and hot-reloads Python LSP + terminals |
 | `POST /api/python/browse` | Opens native OS file/folder dialog on host to pick a venv folder or `python.exe` |
@@ -139,6 +172,8 @@ C:\Projetos\WebCodeEditor
 - **LSP (Server → Client):** `lsp:completionResult`, `lsp:completionResolveResult`, `lsp:hoverResult`, `lsp:definitionResult`, `lsp:signatureHelpResult`, `lsp:codeActionResult`, `lsp:codeActionResolveResult`, `lsp:diagnostics`, `lsp:status`
 - **Debug (Client → Server):** `debug:start`, `debug:stop`, `debug:restart`, `debug:continue`, `debug:pause`, `debug:next`, `debug:stepIn`, `debug:stepOut`, `debug:setBreakpoints`, `debug:setExceptionBreakpoints`, `debug:selectFrame`, `debug:scopes`, `debug:variables`, `debug:evaluate`
 - **Debug (Server → Client):** `debug:state`, `debug:output`, `debug:breakpointsUpdated`, `debug:scopesResult`, `debug:variablesResult`, `debug:evaluateResult`, `debug:error`
+- **AI Chat (Client → Server):** `ai:send`, `ai:abort`, `ai:approveTool`
+- **AI Chat (Server → Client):** `ai:streamStart`, `ai:streamDelta`, `ai:toolUpdate`, `ai:usage`, `ai:commands`, `ai:streamEnd`, `ai:error`, `ai:chatUpdated`
 - **Filesystem (Server → Client):** `fs:change`
 
 ---
@@ -163,6 +198,7 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
+| `Ctrl+L` | Toggle AI Chat panel (auto-attaches active editor selection if any) |
 | `Ctrl+Shift+D` | Toggle Run & Debug sidebar |
 | `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
 | `Ctrl+Shift+F5` | Restart Debug session |
@@ -210,6 +246,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-30`** (`fix(debug): dispose DAP adapter process on program exit/crash to prevent netcoredbg PDB locks`) — Updated `DapBackedSession` `finishTerminated()` to immediately dispose child and parent DAP adapters via `disposeAsync()` whenever the debugged program exits or crashes on its own, preventing `netcoredbg.exe` from remaining alive and locking `.pdb` files.
 - [x] **`snapshot-31`** (`feat(debug-ui): add bottom-left Explorer/Debug text switcher and full-height collapsible Debug sections`) — Moved sidebar mode switching to a bottom-left text switcher (`Explorer` | `Debug` with live session indicator dot) inside `#sidebar`, hid the redundant Explorer header while in Debug mode, removed the `210px` body cap, and made Debug sections (`Variables`, `Watch`, `Call Stack`, `Breakpoints`) collapsible for maximum vertical workspace.
 - [x] **`snapshot-32`** / **`v0.1.0-beta.1`** (`release: v0.1.0-beta.1 — brand icon, mode=app default, tray icon, Windows installer, GitHub Pages docs`) — Created official Eddy SVG/PNG/ICO icons (`assets/eddy.svg`, `assets/eddy.ico`, `public/`, `docs/assets/`, `scripts/generate-icons.mjs`), changed CLI default launch mode to App window (`mode=app` default; `mode=browser` opens normal browser tab), added Windows System Tray (`src/server/tray.ts`) with clean dispose & parent-PID watchdog, created standalone Inno Setup 6 Windows Installer (`installer/eddy.iss`, `scripts/build-installer.mjs`, bundled Node.js runtime + User `PATH` option + zero Desktop shortcut), built minimalist GitHub Pages landing page & complete documentation (`docs/index.html`, `docs/style.css`, `docs/.nojekyll`), published first GitHub Beta Release `v0.1.0-beta.1`, and enabled GitHub Pages at `https://afonsobmedeiros.github.io/EddyEditor/`.
+- [x] **`snapshot-33`** (`feat(ai): add isolated AI Chat & Agent plugin (Phases 1-3: multi-provider, Antigravity ACP, tools/diff/undo, Rules, MCP, effort grouping & slash commands)`) — Built a 100% isolated, removable AI plugin (`src/shared/aiTypes.ts`, `src/server/ai/`, `src/client/ai/`) with master `ai.enabled` kill-switch, zero-dependency streaming for **Google Gemini API**, **Anthropic Claude API**, **OpenAI-Compatible** (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq), and **CLI Agents** (**Antigravity PRO / `agy`** via persistent `agy acp --stdio` client, Claude Code, Gemini CLI, Codex, Custom), secure `~/.eddy/secrets.json` API key vault, explicit on-demand **Auto-Import** (`agy models`, CLIs, Ollama/LM Studio, env APIs) + **Import...** (non-standard CLI paths & JSON configs) + **Login (`agy acp --login`)** inside Eddy's terminal, configurable **Project (`.eddy/chats`) vs Editor (`~/.eddy/chats`)** chat storage, **`Ask | Agent`** mode toggle with path-safe `WorkspaceToolRegistry` (6 workspace tools, colored diff preview, interactive approvals, 1-click Undo via `POST /api/ai/undo`), automatic workspace/global rules (`rulesLoader.ts` for `.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`, `~/.eddy/rules.md`), zero-dependency stdio **MCP client (`mcpClient.ts`)** wired into both HTTP agents and Antigravity ACP, live token usage meter (`ai:usage`), `/compact` summarization, automatic reasoning-effort grouping (`modelGroups.ts` for `Low`/`Medium`/`High`/`XHigh`), interactive `/` slash-command & `/model` popup, and clickable `file:///...#L<line>` navigation; verified end-to-end across Gemini API, HTTP Agent tool loop, stdio MCP server, and live Antigravity PRO ACP.
 
 ---
 

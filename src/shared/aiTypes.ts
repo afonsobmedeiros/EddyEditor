@@ -1,0 +1,277 @@
+export type AiProviderKind = 'openai-compatible' | 'anthropic' | 'gemini' | 'cli-agent';
+
+export type AiCliPreset = 'antigravity' | 'claude' | 'gemini-cli' | 'codex' | 'custom';
+
+export type AiChatStorageScope = 'workspace' | 'global';
+
+export type AiChatMode = 'ask' | 'agent';
+
+export type AiToolKind = 'read' | 'edit' | 'execute' | 'other';
+
+export type AiToolStatus =
+  | 'pending_approval'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'rejected';
+
+export interface AiToolApprovalOption {
+  id: string;
+  label: string;
+  kind: 'allow' | 'allow_always' | 'reject';
+}
+
+export interface AiToolCallRecord {
+  id: string;
+  name: string;
+  title: string;
+  kind: AiToolKind;
+  status: AiToolStatus;
+  args?: Record<string, unknown>;
+  /** Relative or absolute file path affected by this tool, clickable in Eddy */
+  filePath?: string;
+  /** Unified diff preview for write_file / edit_file */
+  diff?: string;
+  /** Output or summary returned by the tool */
+  output?: string;
+  error?: string;
+  /** Non-empty when an edit/write snapshot can be reverted with 1-click Undo */
+  undoId?: string;
+  undone?: boolean;
+  /** Approval prompt metadata when status === 'pending_approval' */
+  approvalId?: string;
+  approvalOptions?: AiToolApprovalOption[];
+}
+
+export interface AiModelProfile {
+  id: string;
+  name: string;
+  provider: AiProviderKind;
+  model: string;
+  baseUrl?: string;
+  apiKeyEnv?: string;
+  /** For provider === 'cli-agent': which CLI protocol to speak */
+  cliPreset?: AiCliPreset;
+  /** For provider === 'cli-agent': executable name or full path (e.g. 'agy', 'claude', 'C:\\...\\agy.exe') */
+  cliCommand?: string;
+  /** Optional extra CLI arguments */
+  cliArgs?: string[];
+  temperature?: number;
+  maxTokens?: number;
+  extraHeaders?: Record<string, string>;
+  builtIn?: boolean;
+}
+
+export interface AiProfileStatus extends AiModelProfile {
+  hasApiKey: boolean;
+  apiKeySource: 'secret' | 'env' | 'cli' | 'none';
+}
+
+export interface AiDiscoveredSource {
+  id: string;
+  name: string;
+  kind: 'cli' | 'local-server' | 'env';
+  detected: boolean;
+  executablePath?: string;
+  authenticated?: boolean;
+  loginCommand?: string;
+  detail?: string;
+  profiles: AiModelProfile[];
+}
+
+export interface AiAutoDiscoveryResult {
+  sources: AiDiscoveredSource[];
+}
+
+export interface AiMcpServerConfig {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  enabled: boolean;
+}
+
+export interface AiMcpServerStatus extends AiMcpServerConfig {
+  status: 'idle' | 'connected' | 'error';
+  toolCount: number;
+  error?: string;
+}
+
+export interface AiRuleFileInfo {
+  scope: 'workspace' | 'global';
+  path: string;
+  label: string;
+  chars: number;
+}
+
+export interface AiUsageInfo {
+  usedTokens: number;
+  contextLimit?: number;
+  estimated?: boolean;
+}
+
+export interface AiSlashCommand {
+  name: string;
+  description: string;
+  source: 'eddy' | 'agent';
+}
+
+export interface AiConfig {
+  /** Master kill-switch to hide/disable the AI module completely */
+  enabled: boolean;
+  /** Default profile ID selected in the chat panel */
+  activeProfileId: string;
+  /** Default interaction mode: 'ask' (chat) or 'agent' (autonomous tool calling) */
+  defaultMode: AiChatMode;
+  /** Where chat histories are persisted: 'workspace' (.eddy/chats) or 'global' (~/.eddy/chats) */
+  chatStorageScope: AiChatStorageScope;
+  /** Automatically include active editor file as context when sending messages */
+  includeActiveFileByDefault: boolean;
+  /** Automatically load workspace/global rules files (AGENTS.md, .eddy/rules.md, ~/.eddy/rules.md) */
+  loadRulesFiles: boolean;
+  /** Maximum tool-calling iterations per Agent turn (HTTP API providers) */
+  maxAgentIterations: number;
+  /** Automatically approve file write/edit tools without prompting */
+  autoApproveEdits: boolean;
+  /** Automatically approve shell command execution without prompting */
+  autoApproveCommands: boolean;
+  /** Automatically approve MCP tool calls without prompting */
+  autoApproveMcpTools: boolean;
+  /** Configured stdio MCP servers exposed to Agent Mode and ACP sessions */
+  mcpServers: AiMcpServerConfig[];
+  /** Custom system prompt prepended to conversations */
+  systemPrompt: string;
+  /** Editable model/provider profiles */
+  profiles: AiModelProfile[];
+}
+
+export interface AiContextAttachment {
+  kind: 'file' | 'selection';
+  path: string;
+  languageId?: string;
+  startLine?: number;
+  endLine?: number;
+  content: string;
+}
+
+export interface AiAttachmentMeta {
+  kind: 'file' | 'selection';
+  path: string;
+  languageId?: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  profileId?: string;
+  modelName?: string;
+  mode?: AiChatMode;
+  attachments?: AiAttachmentMeta[];
+  toolCalls?: AiToolCallRecord[];
+  error?: string;
+}
+
+export interface AiChatSummary {
+  id: string;
+  title: string;
+  scope: AiChatStorageScope;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+  profileId?: string;
+}
+
+export interface AiChatSession extends AiChatSummary {
+  workspaceRoot?: string;
+  /** Optional CLI conversation/session ID for resuming multi-turn CLI agent chats (e.g. agy --conversation) */
+  cliSessionId?: string;
+  /** Profile ID associated with cliSessionId */
+  cliSessionProfileId?: string;
+  messages: AiChatMessage[];
+}
+
+export interface AiStoragePaths {
+  global: string;
+  workspace: string;
+}
+
+export type AiWsClientMessage =
+  | {
+      type: 'ai:send';
+      requestId: string;
+      chatId: string;
+      scope?: AiChatStorageScope;
+      profileId?: string;
+      mode?: AiChatMode;
+      prompt: string;
+      attachments?: AiContextAttachment[];
+    }
+  | {
+      type: 'ai:abort';
+      requestId?: string;
+      chatId?: string;
+    }
+  | {
+      type: 'ai:approveTool';
+      approvalId: string;
+      decision: 'allow' | 'allow_always' | 'reject';
+      optionId?: string;
+    };
+
+export type AiWsServerMessage =
+  | {
+      type: 'ai:streamStart';
+      requestId: string;
+      chatId: string;
+      messageId: string;
+      profileId: string;
+      modelName: string;
+      mode?: AiChatMode;
+    }
+  | {
+      type: 'ai:streamDelta';
+      requestId: string;
+      chatId: string;
+      messageId: string;
+      delta: string;
+    }
+  | {
+      type: 'ai:toolUpdate';
+      requestId: string;
+      chatId: string;
+      messageId: string;
+      tool: AiToolCallRecord;
+    }
+  | {
+      type: 'ai:usage';
+      chatId: string;
+      usage: AiUsageInfo;
+    }
+  | {
+      type: 'ai:commands';
+      commands: AiSlashCommand[];
+    }
+  | {
+      type: 'ai:streamEnd';
+      requestId: string;
+      chatId: string;
+      messageId: string;
+      content: string;
+      aborted?: boolean;
+    }
+  | {
+      type: 'ai:error';
+      requestId?: string;
+      chatId?: string;
+      messageId?: string;
+      message: string;
+    }
+  | {
+      type: 'ai:chatUpdated';
+      chat: AiChatSummary;
+    };

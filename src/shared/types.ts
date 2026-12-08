@@ -1,10 +1,18 @@
 import type {
+  AiConfig,
+  AiProfileStatus,
+  AiStoragePaths,
+  AiWsClientMessage,
+  AiWsServerMessage,
+} from './aiTypes.js';
+import type {
   DebugConfig,
   DebugWsClientMessage,
   DebugWsServerMessage,
   DetectedDebugAdapter,
 } from './debugTypes.js';
 
+export type * from './aiTypes.js';
 export type * from './debugTypes.js';
 
 export type BrowserMode = 'default' | 'custom' | 'none';
@@ -147,6 +155,7 @@ export interface EddyConfig {
   lsp: LspConfig;
   python: PythonConfig;
   debug: DebugConfig;
+  ai: AiConfig;
   terminal: TerminalConfig;
   explorer: ExplorerConfig;
 }
@@ -268,6 +277,8 @@ export interface WorkspaceBootstrap {
   terminals: TerminalSessionInfo[];
   lspServers: DetectedLspServer[];
   debugAdapters?: DetectedDebugAdapter[];
+  aiProfiles?: AiProfileStatus[];
+  aiStoragePaths?: AiStoragePaths;
   pythonEnvs: PythonEnvironment[];
   activePythonEnv: PythonEnvironment | null;
   config: EddyConfig;
@@ -297,7 +308,8 @@ export type WsClientMessage =
   | { type: 'lsp:signatureHelp'; requestId: string; languageId: string; path: string; line: number; character: number; triggerCharacter?: string }
   | { type: 'lsp:codeAction'; requestId: string; languageId: string; path: string; startLine: number; startChar: number; endLine: number; endChar: number }
   | { type: 'lsp:codeActionResolve'; requestId: string; languageId: string; actionId: string }
-  | DebugWsClientMessage;
+  | DebugWsClientMessage
+  | AiWsClientMessage;
 
 export type WsServerMessage =
   | { type: 'terminal:created'; requestId?: string; session: TerminalSessionInfo }
@@ -325,4 +337,5 @@ export type WsServerMessage =
       triggerCharacters?: string[];
       signatureTriggerCharacters?: string[];
     }
-  | DebugWsServerMessage;
+  | DebugWsServerMessage
+  | AiWsServerMessage;

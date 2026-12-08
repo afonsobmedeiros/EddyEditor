@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserMode } from '../shared/types.js';
+import { createAiPlugin } from './ai/index.js';
 import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
@@ -147,6 +148,7 @@ async function main() {
   const terminalManager = new TerminalManager(workspaceRoot, config);
   const lspManager = new LspManager(workspaceRoot, config);
   const debugPlugin = createDebugPlugin(workspaceRoot, config);
+  const aiPlugin = createAiPlugin(workspaceRoot, config);
 
   const instance = await startEddyServer({
     workspaceRoot,
@@ -157,12 +159,14 @@ async function main() {
     terminalHooks: terminalManager.toServerHooks(),
     lspHooks: lspManager.toServerHooks(),
     debugHooks: debugPlugin,
+    aiHooks: aiPlugin,
   });
 
   fsService.attachBroadcast(instance.broadcast);
   terminalManager.attachBroadcast(instance.broadcast);
   lspManager.attachBroadcast(instance.broadcast);
   debugPlugin.attachBroadcast(instance.broadcast);
+  aiPlugin.attachBroadcast(instance.broadcast);
 
   let shuttingDown = false;
   let trayHandle: ReturnType<typeof startTrayIcon> | null = null;

@@ -1,4 +1,5 @@
 import type {
+  AiProfileStatus,
   DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
@@ -143,7 +144,13 @@ class EddyApiClient {
   public saveConfig(
     scope: 'global' | 'workspace',
     config: Record<string, unknown>,
-  ): Promise<{ config: EddyConfig; shells: ShellProfile[]; lspServers: DetectedLspServer[]; debugAdapters?: DetectedDebugAdapter[] }> {
+  ): Promise<{
+    config: EddyConfig;
+    shells: ShellProfile[];
+    lspServers: DetectedLspServer[];
+    debugAdapters?: DetectedDebugAdapter[];
+    aiProfiles?: AiProfileStatus[];
+  }> {
     return this.request('/api/config', {
       method: 'PUT',
       body: JSON.stringify({ scope, config }),

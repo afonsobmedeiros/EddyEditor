@@ -58,6 +58,22 @@ export const DEFAULT_CONFIG: EddyConfig = {
     breakOnAllExceptions: false,
     adapters: [],
   },
+  ai: {
+    enabled: true,
+    activeProfileId: 'gemini-default',
+    defaultMode: 'agent',
+    chatStorageScope: 'workspace',
+    includeActiveFileByDefault: true,
+    loadRulesFiles: true,
+    maxAgentIterations: 12,
+    autoApproveEdits: false,
+    autoApproveCommands: false,
+    autoApproveMcpTools: false,
+    mcpServers: [],
+    systemPrompt:
+      'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be concise, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
+    profiles: [],
+  },
   terminal: {
     defaultShell: 'auto',
     fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",

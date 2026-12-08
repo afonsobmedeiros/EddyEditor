@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type {
+  AiProfileStatus,
+  AiStoragePaths,
+  AiWsClientMessage,
+  AiWsServerMessage,
   DebugWsClientMessage,
   DebugWsServerMessage,
   DetectedDebugAdapter,
@@ -83,6 +87,24 @@ export interface DebugHandlerHooks {
   closeAll: () => void;
 }
 
+export interface AiHandlerHooks {
+  handleRequest: (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    readBody: () => Promise<Record<string, unknown>>,
+  ) => Promise<boolean>;
+  handleMessage: (
+    ws: WebSocket,
+    msg: AiWsClientMessage,
+    send: (payload: AiWsServerMessage) => void,
+  ) => void;
+  getProfiles: () => AiProfileStatus[];
+  getStoragePaths: () => AiStoragePaths;
+  onConfigChanged?: (config: EddyConfig) => void;
+  closeAll: () => void;
+}
+
 export interface EddyServerOptions {
   workspaceRoot: string;
   initialFile?: string;
@@ -92,6 +114,7 @@ export interface EddyServerOptions {
   terminalHooks?: TerminalHandlerHooks;
   lspHooks?: LspHandlerHooks;
   debugHooks?: DebugHandlerHooks;
+  aiHooks?: AiHandlerHooks;
 }
 
 export interface EddyServerInstance {
@@ -182,6 +205,8 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             terminals: options.terminalHooks ? options.terminalHooks.listSessions() : [],
             lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
             debugAdapters: options.debugHooks ? options.debugHooks.getDetectedAdapters() : [],
+            aiProfiles: options.aiHooks ? options.aiHooks.getProfiles() : [],
+            aiStoragePaths: options.aiHooks ? options.aiHooks.getStoragePaths() : undefined,
             pythonEnvs: pyDiscovery.environments,
             activePythonEnv: pyDiscovery.active,
             config: currentConfig,
@@ -282,11 +307,13 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           options.terminalHooks?.onConfigChanged?.(currentConfig);
           options.lspHooks?.onConfigChanged?.(currentConfig);
           options.debugHooks?.onConfigChanged?.(currentConfig);
+          options.aiHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, {
             config: currentConfig,
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
             lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
             debugAdapters: options.debugHooks ? options.debugHooks.getDetectedAdapters() : [],
+            aiProfiles: options.aiHooks ? options.aiHooks.getProfiles() : [],
           });
           return;
         }
@@ -297,12 +324,18 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           options.terminalHooks?.onConfigChanged?.(currentConfig);
           options.lspHooks?.onConfigChanged?.(currentConfig);
           options.debugHooks?.onConfigChanged?.(currentConfig);
+          options.aiHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, { config: currentConfig });
           return;
         }
 
         if (options.debugHooks) {
           const handled = await options.debugHooks.handleRequest(req, res, url, () => readJsonBody(req));
+          if (handled) return;
+        }
+
+        if (options.aiHooks) {
+          const handled = await options.aiHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
@@ -393,6 +426,8 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           options.lspHooks?.handleMessage(ws, msg, send);
         } else if (msg.type.startsWith('debug:')) {
           options.debugHooks?.handleMessage(ws, msg as DebugWsClientMessage, send as (p: DebugWsServerMessage) => void);
+        } else if (msg.type.startsWith('ai:')) {
+          options.aiHooks?.handleMessage(ws, msg as AiWsClientMessage, send as (p: AiWsServerMessage) => void);
         } else {
           options.terminalHooks?.handleMessage(ws, msg, send);
         }
@@ -430,6 +465,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
       options.terminalHooks?.closeAll();
       options.lspHooks?.closeAll();
       options.debugHooks?.closeAll();
+      options.aiHooks?.closeAll();
       await options.fsHooks?.close?.();
       for (const client of clients) {
         client.close();

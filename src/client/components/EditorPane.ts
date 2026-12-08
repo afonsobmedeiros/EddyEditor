@@ -93,6 +93,41 @@ export class EditorPane {
     return this.view.state.doc.lineAt(this.view.state.selection.main.head).number;
   }
 
+  public getSelectionContext(): {
+    path: string;
+    languageId: string;
+    startLine: number;
+    endLine: number;
+    text: string;
+  } | null {
+    if (!this.view || !this.activePath) return null;
+    const sel = this.view.state.selection.main;
+    if (sel.empty) return null;
+    const text = this.view.state.sliceDoc(sel.from, sel.to);
+    if (!text) return null;
+    const startLine = this.view.state.doc.lineAt(sel.from).number;
+    const endLine = this.view.state.doc.lineAt(sel.to).number;
+    return {
+      path: this.activePath,
+      languageId: this.activeLangId,
+      startLine,
+      endLine,
+      text,
+    };
+  }
+
+  public insertTextAtCursor(text: string): boolean {
+    if (!this.view || !this.activePath || this.readOnly) return false;
+    const sel = this.view.state.selection.main;
+    this.view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: text },
+      selection: { anchor: sel.from + text.length },
+      scrollIntoView: true,
+    });
+    this.view.focus();
+    return true;
+  }
+
   private recomputeSymbols(docText: string) {
     if (!this.config?.editor.stickyScroll) {
       this.cachedSymbols = [];

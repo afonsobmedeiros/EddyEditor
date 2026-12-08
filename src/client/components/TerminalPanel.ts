@@ -36,6 +36,7 @@ export class TerminalPanel {
   private maximized = false;
   private config: EddyConfig | null = null;
   private pendingCreateRequestIds = new Set<string>();
+  private pendingCommands = new Map<string, string>();
   private resizeObserver: ResizeObserver;
 
   constructor(
@@ -190,7 +191,7 @@ export class TerminalPanel {
     }
   }
 
-  public createTerminal(shellId?: string) {
+  public createTerminal(shellId?: string, title?: string): string {
     const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     this.pendingCreateRequestIds.add(reqId);
     const estCols = Math.max(40, Math.floor((this.bodyEl.clientWidth || 800) / 8.5));
@@ -200,9 +201,17 @@ export class TerminalPanel {
       type: 'terminal:create',
       requestId: reqId,
       shellId,
+      title,
       cols: estCols,
       rows: estRows,
     });
+    return reqId;
+  }
+
+  public runCommandInNewTerminal(command: string, title?: string) {
+    this.onToggleVisibility(true);
+    const reqId = this.createTerminal(this.shellSelectEl.value || undefined, title);
+    this.pendingCommands.set(reqId, command);
   }
 
   public handleWsMessage(msg: WsServerMessage) {
@@ -219,6 +228,13 @@ export class TerminalPanel {
         this.ensureMounted(msg.session.id);
         this.selectSession(msg.session.id);
         this.renderTabs();
+        if (msg.requestId && this.pendingCommands.has(msg.requestId)) {
+          const cmd = this.pendingCommands.get(msg.requestId)!;
+          this.pendingCommands.delete(msg.requestId);
+          window.setTimeout(() => {
+            api.sendWs({ type: 'terminal:input', id: msg.session.id, data: `${cmd}\r` });
+          }, 350);
+        }
         break;
       }
       case 'terminal:buffer': {
