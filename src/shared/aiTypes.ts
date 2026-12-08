@@ -117,6 +117,25 @@ export interface AiSlashCommand {
   source: 'eddy' | 'agent';
 }
 
+export interface AiInlineEditRequest {
+  filePath: string;
+  languageId: string;
+  instruction: string;
+  selectedText: string;
+  prefixContext: string;
+  suffixContext: string;
+  startLine: number;
+  endLine: number;
+  profileId?: string;
+}
+
+export interface AiInlineEditResponse {
+  replacement: string;
+  diff: string;
+  modelName: string;
+  latencyMs: number;
+}
+
 export interface AiConfig {
   /** Master kill-switch to hide/disable the AI module completely */
   enabled: boolean;

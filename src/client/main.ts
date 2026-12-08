@@ -102,6 +102,7 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
                     <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
                     <span class="kbd">Ctrl+L</span><span>Toggle AI chat panel</span>
+                    <span class="kbd">Ctrl+K</span><span>AI inline code edit</span>
                     <span class="kbd">Alt+Z</span><span>Zen reading mode</span>
                     <span class="kbd">Ctrl+,</span><span>Open settings</span>
                   </div>
@@ -868,6 +869,9 @@ async function bootstrapApp() {
       };
     },
     getSelectionContext: () => getFocusedEditorPane().getSelectionContext(),
+    getInlineEditTarget: () => getFocusedEditorPane().getInlineEditTarget(),
+    applyRangeEdit: (path, from, to, replacement) =>
+      getFocusedEditorPane().replaceRange(path, from, to, replacement),
     getConfig: () => store.get().config,
     insertTextAtCursor: (text) => getFocusedEditorPane().insertTextAtCursor(text),
     openFile: (filePath, line) => void openFile(filePath, true, line),

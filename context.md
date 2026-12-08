@@ -110,7 +110,7 @@ C:\Projetos\WebCodeEditor
         │   ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
         │   └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
         ├── debug/                  # Isolated frontend Debug plugin (index, debugStore, debugClient, debugExtension, Sidebar, Toolbar, Console, LaunchProfileModal, DebugSettingsTab, debug.css)
-        └── ai/                     # Isolated frontend AI Chat & Agent plugin (index, aiStore, aiClient, modelGroups, AiPanel, AiSettingsTab, ai.css)
+        └── ai/                     # Isolated frontend AI Chat & Agent plugin (index, aiStore, aiClient, modelGroups, AiPanel, InlineEditWidget, AiSettingsTab, ai.css)
 ```
 
 ---
@@ -147,6 +147,7 @@ C:\Projetos\WebCodeEditor
 | `POST /api/ai/rules/create` | Creates starter `.eddy/rules.md` or `~/.eddy/rules.md` rule file |
 | `GET /api/ai/mcp` / `POST /api/ai/mcp/test` | Lists configured stdio MCP server statuses or tests MCP handshake + `tools/list` |
 | `POST /api/ai/chats/:id/compact` | Summarizes older chat turns into a compact handoff summary and resets CLI/ACP session cleanly |
+| `POST /api/ai/inline-edit` | Runs a scoped inline code edit/generation on the active editor selection or cursor (`Ctrl+K`) and returns replacement + unified diff without touching disk |
 | `GET /api/ai/chats?scope=workspace\|global` | Lists saved chats for Project (`.eddy/chats`) or Editor (`~/.eddy/chats`) scope |
 | `POST /api/ai/chats` | Creates a new chat session in the selected scope |
 | `GET / PATCH / DELETE /api/ai/chats/:id` | Reads, renames, or deletes a chat session |
@@ -199,7 +200,9 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
 | `Ctrl+L` | Toggle AI Chat panel (auto-attaches active editor selection if any) |
-| `Ctrl+Shift+D` | Toggle Run & Debug sidebar |
+| `Ctrl+K` | AI Inline Edit on current selection or cursor position (diff preview + Accept/Retry/Reject) |
+| `Ctrl+Shift+E` | Switch sidebar to Explorer tab |
+| `Ctrl+Shift+D` | Toggle Run & Debug sidebar tab |
 | `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
 | `Ctrl+Shift+F5` | Restart Debug session |
 | `F9` | Toggle Breakpoint on current line (right-click gutter for condition) |
@@ -248,6 +251,7 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-32`** / **`v0.1.0-beta.1`** (`release: v0.1.0-beta.1 — brand icon, mode=app default, tray icon, Windows installer, GitHub Pages docs`) — Created official Eddy SVG/PNG/ICO icons (`assets/eddy.svg`, `assets/eddy.ico`, `public/`, `docs/assets/`, `scripts/generate-icons.mjs`), changed CLI default launch mode to App window (`mode=app` default; `mode=browser` opens normal browser tab), added Windows System Tray (`src/server/tray.ts`) with clean dispose & parent-PID watchdog, created standalone Inno Setup 6 Windows Installer (`installer/eddy.iss`, `scripts/build-installer.mjs`, bundled Node.js runtime + User `PATH` option + zero Desktop shortcut), built minimalist GitHub Pages landing page & complete documentation (`docs/index.html`, `docs/style.css`, `docs/.nojekyll`), published first GitHub Beta Release `v0.1.0-beta.1`, and enabled GitHub Pages at `https://afonsobmedeiros.github.io/EddyEditor/`.
 - [x] **`snapshot-33`** (`feat(ai): add isolated AI Chat & Agent plugin (Phases 1-3: multi-provider, Antigravity ACP, tools/diff/undo, Rules, MCP, effort grouping & slash commands)`) — Built a 100% isolated, removable AI plugin (`src/shared/aiTypes.ts`, `src/server/ai/`, `src/client/ai/`) with master `ai.enabled` kill-switch, zero-dependency streaming for **Google Gemini API**, **Anthropic Claude API**, **OpenAI-Compatible** (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq), and **CLI Agents** (**Antigravity PRO / `agy`** via persistent `agy acp --stdio` client, Claude Code, Gemini CLI, Codex, Custom), secure `~/.eddy/secrets.json` API key vault, explicit on-demand **Auto-Import** (`agy models`, CLIs, Ollama/LM Studio, env APIs) + **Import...** (non-standard CLI paths & JSON configs) + **Login (`agy acp --login`)** inside Eddy's terminal, configurable **Project (`.eddy/chats`) vs Editor (`~/.eddy/chats`)** chat storage, **`Ask | Agent`** mode toggle with path-safe `WorkspaceToolRegistry` (6 workspace tools, colored diff preview, interactive approvals, 1-click Undo via `POST /api/ai/undo`), automatic workspace/global rules (`rulesLoader.ts` for `.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`, `~/.eddy/rules.md`), zero-dependency stdio **MCP client (`mcpClient.ts`)** wired into both HTTP agents and Antigravity ACP, live token usage meter (`ai:usage`), `/compact` summarization, automatic reasoning-effort grouping (`modelGroups.ts` for `Low`/`Medium`/`High`/`XHigh`), interactive `/` slash-command & `/model` popup, and clickable `file:///...#L<line>` navigation; verified end-to-end across Gemini API, HTTP Agent tool loop, stdio MCP server, and live Antigravity PRO ACP.
 - [x] **`snapshot-34`** (`feat(ai): add collapsible Thinking cards and multimodal Ctrl+V / drag-and-drop image attachments (Phase 4)`) — Added live collapsible Thinking/Reasoning cards (`ai:thoughtDelta`) streaming thoughts from **Antigravity ACP** (`agent_thought_chunk`), **Gemini** (`part.thought`), **Anthropic** (`thinking_delta`), and **OpenAI-compatible** (`reasoning_content`/`reasoning`), plus multimodal image attachment support (`Ctrl+V` clipboard screenshot paste, drag-and-drop, and `+ Image` picker with thumbnail chips) across Antigravity ACP (`type: 'image'`) and all 3 HTTP providers (Gemini `inlineData`, Anthropic `image`, OpenAI `image_url`) with lean metadata-only persistence in chat JSON; verified live E2E against both HTTP Vision/Reasoning and Antigravity PRO ACP.
+- [x] **`snapshot-35`** (`feat(ai,debug): add Ctrl+K Inline Edit overlay and fix Debug sidebar tab view`) — Added `Ctrl+K` **AI Inline Edit** (`POST /api/ai/inline-edit` + `src/client/ai/InlineEditWidget.ts`) floating directly inside `#editor-host` with instruction prompt, scoped prefix/suffix context, ephemeral non-destructive Antigravity ACP & HTTP provider execution, colored unified diff preview, and **Accept (`Ctrl+Enter`)** / **Retry** / **Reject (`Esc`)** preserving CodeMirror's native `Ctrl+Z` undo stack; also fixed the Debug sidebar so **Explorer | Debug** renders as a true top tab bar (`role="tablist"`) that cleanly hides Explorer (`sidebar-header`, `sidebar-filter`, `#tree-container`) when Debug is active (plus `Ctrl+Shift+E` to return to Explorer).
 
 ---
 

@@ -54,18 +54,19 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
   dbgSidebarMount.id = 'dbg-sidebar-mount';
   sidebarEl.appendChild(dbgSidebarMount);
 
-  // Inject bottom-left text view switcher ("Explorer" | "Debug") pinned to the bottom of the sidebar
+  // Inject sidebar tab bar ("Explorer" | "Debug") at the top of the sidebar so Debug acts as a true tab replacing the file tree
   const viewSwitcher = document.createElement('div');
   viewSwitcher.className = 'dbg-sidebar-switcher';
   viewSwitcher.id = 'dbg-sidebar-switcher';
+  viewSwitcher.setAttribute('role', 'tablist');
   viewSwitcher.innerHTML = `
-    <button type="button" class="dbg-switch-btn active" id="btn-view-explorer" title="Show File Explorer (Ctrl+Shift+E)">Explorer</button>
-    <button type="button" class="dbg-switch-btn" id="btn-view-debug" title="Show Run & Debug (Ctrl+Shift+D)">
+    <button type="button" role="tab" class="dbg-switch-btn active" id="btn-view-explorer" title="Explorer Tab (Ctrl+Shift+E)">Explorer</button>
+    <button type="button" role="tab" class="dbg-switch-btn" id="btn-view-debug" title="Debug Tab (Ctrl+Shift+D)">
       <span>Debug</span>
       <span class="dbg-switch-dot hidden" id="dbg-switch-dot"></span>
     </button>
   `;
-  sidebarEl.appendChild(viewSwitcher);
+  sidebarEl.prepend(viewSwitcher);
 
   const btnExplorerView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-explorer')!;
   const btnDebugView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-debug')!;
@@ -95,6 +96,8 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
     const showingDebug = st.enabled && st.sidebarActive;
     btnExplorerView.classList.toggle('active', !showingDebug);
     btnDebugView.classList.toggle('active', showingDebug);
+    btnExplorerView.setAttribute('aria-selected', String(!showingDebug));
+    btnDebugView.setAttribute('aria-selected', String(showingDebug));
 
     const sessState = st.snapshot.state;
     const isActiveSession = sessState === 'starting' || sessState === 'running' || sessState === 'paused';
@@ -163,6 +166,12 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
     if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
       e.preventDefault();
       toggleDebugSidebar();
+      return;
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      host.setSidebarVisible(true);
+      debugStore.set({ sidebarActive: false });
       return;
     }
 

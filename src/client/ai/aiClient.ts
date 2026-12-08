@@ -7,6 +7,8 @@ import type {
   AiContextAttachment,
   AiDiscoveredSource,
   AiImageAttachment,
+  AiInlineEditRequest,
+  AiInlineEditResponse,
   AiMcpServerConfig,
   AiMcpServerStatus,
   AiModelProfile,
@@ -192,6 +194,13 @@ class AiClient {
         body: JSON.stringify({ server }),
       },
     );
+  }
+
+  public async inlineEdit(payload: AiInlineEditRequest): Promise<AiInlineEditResponse> {
+    return this.request<AiInlineEditResponse>('/api/ai/inline-edit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 
   public async compactChat(

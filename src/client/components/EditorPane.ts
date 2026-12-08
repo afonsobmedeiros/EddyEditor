@@ -128,6 +128,56 @@ export class EditorPane {
     return true;
   }
 
+  public getInlineEditTarget(): {
+    path: string;
+    languageId: string;
+    from: number;
+    to: number;
+    startLine: number;
+    endLine: number;
+    selectedText: string;
+    prefixContext: string;
+    suffixContext: string;
+    readOnly: boolean;
+  } | null {
+    if (!this.view || !this.activePath) return null;
+    const doc = this.view.state.doc;
+    const sel = this.view.state.selection.main;
+    const from = sel.from;
+    const to = sel.to;
+    const startLine = doc.lineAt(from).number;
+    const endLine = doc.lineAt(to).number;
+    const selectedText = sel.empty ? '' : this.view.state.sliceDoc(from, to);
+    const prefixStart = Math.max(0, from - 3500);
+    const suffixEnd = Math.min(doc.length, to + 3500);
+    return {
+      path: this.activePath,
+      languageId: this.activeLangId,
+      from,
+      to,
+      startLine,
+      endLine,
+      selectedText,
+      prefixContext: this.view.state.sliceDoc(prefixStart, from),
+      suffixContext: this.view.state.sliceDoc(to, suffixEnd),
+      readOnly: this.readOnly,
+    };
+  }
+
+  public replaceRange(path: string, from: number, to: number, replacement: string): boolean {
+    if (!this.view || this.activePath !== path || this.readOnly) return false;
+    const docLen = this.view.state.doc.length;
+    const safeFrom = Math.max(0, Math.min(from, docLen));
+    const safeTo = Math.max(safeFrom, Math.min(to, docLen));
+    this.view.dispatch({
+      changes: { from: safeFrom, to: safeTo, insert: replacement },
+      selection: { anchor: safeFrom, head: safeFrom + replacement.length },
+      scrollIntoView: true,
+    });
+    this.view.focus();
+    return true;
+  }
+
   private recomputeSymbols(docText: string) {
     if (!this.config?.editor.stickyScroll) {
       this.cachedSymbols = [];

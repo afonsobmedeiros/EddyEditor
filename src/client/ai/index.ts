@@ -10,10 +10,13 @@ import { aiClient } from './aiClient.js';
 import { AiPanel, type ActiveFileInfo, type SelectionContextInfo } from './AiPanel.js';
 import { renderAiSettingsTab } from './AiSettingsTab.js';
 import { aiStore } from './aiStore.js';
+import { InlineEditWidget, type InlineEditTarget } from './InlineEditWidget.js';
 
 export interface AiHostBridge {
   getActiveFileInfo: () => ActiveFileInfo | null;
   getSelectionContext: () => SelectionContextInfo | null;
+  getInlineEditTarget: () => InlineEditTarget | null;
+  applyRangeEdit: (path: string, from: number, to: number, replacement: string) => boolean;
   getConfig: () => EddyConfig | null;
   insertTextAtCursor: (text: string) => boolean;
   openFile: (path: string, line?: number) => void;
@@ -45,6 +48,7 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
   const topbarRight = document.querySelector<HTMLElement>('.topbar-right')!;
   const settingsBtn = document.getElementById('btn-settings');
   const workspaceBody = document.querySelector<HTMLElement>('.workspace-body')!;
+  const editorHostEl = document.getElementById('editor-host')!;
 
   // Inject AI button into topbar right (right before Settings)
   const aiTopBtn = document.createElement('button');
@@ -78,6 +82,12 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
     insertTextAtCursor: host.insertTextAtCursor,
     openFile: host.openFile,
     openAiSettings: () => host.openSettingsTab('ai'),
+    notify: host.notify,
+  });
+
+  const inlineWidget = new InlineEditWidget(editorHostEl, {
+    getInlineEditTarget: host.getInlineEditTarget,
+    applyRangeEdit: host.applyRangeEdit,
     notify: host.notify,
   });
 
@@ -133,13 +143,21 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
 
   aiTopBtn.addEventListener('click', () => togglePanel(false));
 
-  // Global shortcut: Ctrl+L (opens/toggles AI Chat panel; auto-attaches active selection if any)
+  // Global shortcuts: Ctrl+L (AI Chat panel) and Ctrl+K (Inline Edit overlay)
   window.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
       if (!aiStore.get().enabled) return;
       e.preventDefault();
       togglePanel(true);
+    } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      if (!aiStore.get().enabled) return;
+      e.preventDefault();
+      if (inlineWidget.isOpen()) {
+        inlineWidget.close();
+      } else {
+        inlineWidget.open();
+      }
     }
   });
 
@@ -205,6 +223,12 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
           label: 'AI: Toggle AI Chat Panel',
           shortcut: 'Ctrl+L',
           run: () => togglePanel(true),
+        },
+        {
+          id: 'ai-inline-edit',
+          label: 'AI: Inline Edit Selection / Cursor',
+          shortcut: 'Ctrl+K',
+          run: () => inlineWidget.open(),
         },
         {
           id: 'ai-new-chat',

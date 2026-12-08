@@ -83,15 +83,22 @@
   font-size: 11px;
 }
 
-/* Bottom-Left Sidebar View Switcher ("Explorer" | "Debug") */
+/* Ensure Explorer panes are truly hidden when the Debug tab is active */
+.sidebar-header.hidden,
+.sidebar-filter.hidden,
+.tree-container.hidden {
+  display: none !important;
+}
+
+/* Sidebar Tab Bar ("Explorer" | "Debug") */
 .dbg-sidebar-switcher {
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
-  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   background: var(--bg-app);
-  padding: 4px;
-  gap: 4px;
+  padding: 0 4px;
+  gap: 2px;
 }
 
 .dbg-sidebar-switcher.hidden {
@@ -104,14 +111,17 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 28px;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  height: 32px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--fg-muted);
   font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   cursor: pointer;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
@@ -122,10 +132,9 @@
 }
 
 .dbg-switch-btn.active {
-  background: var(--bg-elevated);
-  border-color: var(--border-strong);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--bg-panel);
+  border-bottom-color: var(--accent);
+  color: var(--fg);
 }
 
 .dbg-switch-dot {

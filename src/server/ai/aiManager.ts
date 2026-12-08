@@ -6,6 +6,8 @@ import type {
   AiChatStorageScope,
   AiChatSummary,
   AiContextAttachment,
+  AiInlineEditRequest,
+  AiInlineEditResponse,
   AiMcpServerConfig,
   AiMcpServerStatus,
   AiModelProfile,
@@ -29,7 +31,7 @@ import { streamOpenAiCompatible } from './providers/openaiCompat.js';
 import type { ProviderConversationMessage, ProviderStreamRequest } from './providers/types.js';
 import { createStarterRulesFile, loadAiRules } from './rulesLoader.js';
 import { isLocalBaseUrl, resolveProfileApiKey, setProfileApiKey } from './secrets.js';
-import { WorkspaceToolRegistry } from './toolRegistry.js';
+import { buildUnifiedDiff, WorkspaceToolRegistry } from './toolRegistry.js';
 
 export const BUILTIN_AI_PROFILES: AiModelProfile[] = [
   {
@@ -101,6 +103,15 @@ function deriveChatTitle(prompt: string): string {
   return singleLine.length > 56 ? `${singleLine.slice(0, 55)}…` : singleLine;
 }
 
+function stripOuterCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```[^\n]*\n([\s\S]*?)\n```$/);
+  if (fenced) return fenced[1];
+  const fencedNoTrailingNl = trimmed.match(/^```[^\n]*\n([\s\S]*?)```$/);
+  if (fencedNoTrailingNl) return fencedNoTrailingNl[1];
+  return raw.replace(/^\n+/, '').replace(/\n+$/, '');
+}
+
 export class AiManager {
   private readonly workspaceRoot: string;
   private config: EddyConfig;
@@ -150,6 +161,103 @@ export class AiManager {
 
   public testMcpServer(server: AiMcpServerConfig) {
     return this.mcpManager.testServer(server);
+  }
+
+  public async inlineEdit(req: AiInlineEditRequest): Promise<AiInlineEditResponse> {
+    if (!this.isEnabled()) {
+      throw new Error('AI module is disabled in Settings.');
+    }
+
+    const start = Date.now();
+    const profiles = this.getEffectiveProfiles();
+    const profile =
+      profiles.find((p) => p.id === req.profileId) ||
+      profiles.find((p) => p.id === this.config.ai?.activeProfileId) ||
+      profiles[0];
+
+    if (!profile) {
+      throw new Error('No AI model profile configured. Open Settings -> AI Chat to configure one.');
+    }
+
+    const isCli = profile.provider === 'cli-agent';
+    const resolvedKey = isCli ? { key: '', source: 'none' as const } : resolveProfileApiKey(profile);
+    const isLocal = profile.provider === 'openai-compatible' && isLocalBaseUrl(profile.baseUrl);
+    if (!isCli && !resolvedKey.key && !isLocal) {
+      throw new Error(`Missing API key for "${profile.name}". Configure it in Settings -> AI Chat.`);
+    }
+
+    const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
+    const systemPrompt =
+      'You are an expert inline code editor inside Eddy. ' +
+      'Respond ONLY with the exact replacement code for the target selection (or code to insert at the cursor). ' +
+      'Do NOT include markdown code fences, explanations, prose, or extra surrounding lines that are already in the prefix/suffix. ' +
+      'Preserve the existing indentation and coding style.' +
+      rules.combinedPrompt;
+
+    const prefix = (req.prefixContext || '').slice(-3500);
+    const suffix = (req.suffixContext || '').slice(0, 3500);
+    const hasSelection = Boolean(req.selectedText);
+
+    const userPrompt = [
+      `File: ${req.filePath} (${req.languageId}, lines ${req.startLine}-${req.endLine})`,
+      `Instruction: ${req.instruction}`,
+      '',
+      '--- CODE BEFORE CURSOR/SELECTION ---',
+      prefix,
+      hasSelection ? '--- SELECTED CODE TO REPLACE ---' : '--- INSERT NEW CODE AT CURSOR ---',
+      hasSelection ? req.selectedText : '(empty cursor position)',
+      '--- CODE AFTER CURSOR/SELECTION ---',
+      suffix,
+      '',
+      'Output ONLY the exact replacement code with no markdown fences and no explanation:',
+    ].join('\n');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), isCli ? 60_000 : 45_000);
+    let rawOutput = '';
+
+    try {
+      const isAntigravityCli = isCli && inferCliPreset(profile) === 'antigravity';
+      if (isAntigravityCli) {
+        const acpRes = await this.acpClient.runPrompt({
+          executable: profile.cliCommand || 'agy',
+          workspaceRoot: this.workspaceRoot,
+          model: profile.model,
+          prompt: `${systemPrompt}\n\n${userPrompt}`,
+          mode: 'ask',
+          autoApproveEdits: false,
+          autoApproveCommands: false,
+          signal: controller.signal,
+          onDelta: () => {},
+          onToolUpdate: () => {},
+          requestApproval: async () => ({ decision: 'reject' }),
+        });
+        rawOutput = acpRes.content;
+      } else {
+        const res = await this.runProviderStream({
+          profile,
+          apiKey: resolvedKey.key,
+          systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
+          workspaceRoot: this.workspaceRoot,
+          signal: controller.signal,
+          onDelta: () => {},
+        });
+        rawOutput = res.content;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const replacement = stripOuterCodeFences(rawOutput);
+    const diff = buildUnifiedDiff(req.selectedText || '', replacement, req.filePath);
+
+    return {
+      replacement,
+      diff,
+      modelName: `${profile.name} (${profile.model})`,
+      latencyMs: Date.now() - start,
+    };
   }
 
   public estimateChatUsage(session: AiChatSession): AiUsageInfo {

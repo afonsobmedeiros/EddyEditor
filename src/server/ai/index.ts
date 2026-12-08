@@ -3,6 +3,7 @@ import type { WebSocket } from 'ws';
 import type {
   AiChatStorageScope,
   AiCliPreset,
+  AiInlineEditRequest,
   AiMcpServerConfig,
   AiModelProfile,
   AiProfileStatus,
@@ -195,6 +196,33 @@ export function createAiPlugin(workspaceRoot: string, config: EddyConfig): AiHan
         }
         const resTest = await manager.testMcpServer(server);
         sendJson(res, 200, resTest);
+        return true;
+      }
+
+      if (pathname === '/api/ai/inline-edit' && req.method === 'POST') {
+        const body = await readBody();
+        const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
+        const filePath = typeof body.filePath === 'string' ? body.filePath : '';
+        if (!instruction || !filePath) {
+          sendJson(res, 400, { error: 'instruction and filePath are required' });
+          return true;
+        }
+        try {
+          const result = await manager.inlineEdit({
+            filePath,
+            languageId: typeof body.languageId === 'string' ? body.languageId : 'plaintext',
+            instruction,
+            selectedText: typeof body.selectedText === 'string' ? body.selectedText : '',
+            prefixContext: typeof body.prefixContext === 'string' ? body.prefixContext : '',
+            suffixContext: typeof body.suffixContext === 'string' ? body.suffixContext : '',
+            startLine: Number(body.startLine) || 1,
+            endLine: Number(body.endLine) || 1,
+            profileId: typeof body.profileId === 'string' ? body.profileId : undefined,
+          });
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
         return true;
       }
 
