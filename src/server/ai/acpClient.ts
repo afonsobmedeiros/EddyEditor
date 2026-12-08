@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import type {
   AiChatMode,
+  AiImageAttachment,
   AiSlashCommand,
   AiToolApprovalOption,
   AiToolCallRecord,
@@ -23,6 +24,7 @@ export interface AcpPromptOptions {
   workspaceRoot: string;
   model: string;
   prompt: string;
+  images?: AiImageAttachment[];
   mode: AiChatMode;
   existingSessionId?: string;
   autoApproveEdits: boolean;
@@ -30,6 +32,7 @@ export interface AcpPromptOptions {
   mcpServers?: Array<{ name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }>;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
+  onThoughtDelta?: (chunk: string) => void;
   onToolUpdate: (tool: AiToolCallRecord) => void;
   onUsage?: (usage: AiUsageInfo) => void;
   onCommands?: (commands: AiSlashCommand[]) => void;
@@ -139,8 +142,10 @@ export class AntigravityAcpClient {
     autoApproveCommands: boolean;
     signal: AbortSignal;
     text: string;
+    thoughts: string;
     tools: Map<string, AiToolCallRecord>;
     onDelta: (chunk: string) => void;
+    onThoughtDelta?: (chunk: string) => void;
     onToolUpdate: (tool: AiToolCallRecord) => void;
     onUsage?: (usage: AiUsageInfo) => void;
     onCommands?: (commands: AiSlashCommand[]) => void;
@@ -315,6 +320,15 @@ export class AntigravityAcpClient {
       const size = typeof update.size === 'number' ? update.size : undefined;
       if (used > 0 || size) {
         turn.onUsage?.({ usedTokens: used, contextLimit: size, estimated: false });
+      }
+      return;
+    }
+
+    if (kind === 'agent_thought_chunk') {
+      const thought = extractAcpText(update.content);
+      if (thought) {
+        turn.thoughts += thought;
+        turn.onThoughtDelta?.(thought);
       }
       return;
     }
@@ -566,8 +580,10 @@ export class AntigravityAcpClient {
       autoApproveCommands: opts.autoApproveCommands,
       signal: opts.signal,
       text: '',
+      thoughts: '',
       tools,
       onDelta: opts.onDelta,
+      onThoughtDelta: opts.onThoughtDelta,
       onToolUpdate: opts.onToolUpdate,
       onUsage: opts.onUsage,
       onCommands: opts.onCommands,
@@ -588,9 +604,19 @@ export class AntigravityAcpClient {
           ? `[Ask Mode: Answer concisely without modifying files or running destructive commands.]\n\n${opts.prompt}`
           : opts.prompt;
 
+      const promptBlocks: Array<Record<string, unknown>> = [];
+      for (const img of opts.images || []) {
+        promptBlocks.push({
+          type: 'image',
+          data: img.data,
+          mimeType: img.mimeType || 'image/png',
+        });
+      }
+      promptBlocks.push({ type: 'text', text: promptText });
+
       await this.sendRequest('session/prompt', {
         sessionId,
-        prompt: [{ type: 'text', text: promptText }],
+        prompt: promptBlocks,
       });
 
       return {

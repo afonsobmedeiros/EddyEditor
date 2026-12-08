@@ -1318,3 +1318,77 @@
   border-color: var(--accent);
   font-weight: 600;
 }
+
+/* Phase 4: Thinking / Reasoning card & Image paste chips */
+.ai-composer-wrap.drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+  background: var(--bg-active);
+}
+
+.ai-img-chip {
+  padding-left: 4px;
+}
+
+.ai-img-thumb {
+  width: 16px;
+  height: 16px;
+  object-fit: cover;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.ai-thought-card {
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-app);
+  font-size: 11.5px;
+  overflow: hidden;
+}
+
+.ai-thought-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ai-thought-head::-webkit-details-marker {
+  display: none;
+}
+
+.ai-thought-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+  flex-shrink: 0;
+}
+
+.ai-thought-card.thinking .ai-thought-dot {
+  background: var(--accent);
+  animation: ai-blink 0.9s ease-in-out infinite;
+}
+
+.ai-thought-card.thinking .ai-thought-head {
+  color: var(--accent);
+}
+
+.ai-thought-body {
+  border-top: 1px solid var(--border);
+  padding: 6px 9px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+}

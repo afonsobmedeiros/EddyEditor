@@ -163,15 +163,30 @@ export interface AiAttachmentMeta {
   endLine?: number;
 }
 
+export interface AiImageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Raw base64 payload (without data:...;base64, prefix) */
+  data: string;
+}
+
+export interface AiImageMeta {
+  name: string;
+  mimeType: string;
+}
+
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  thoughts?: string;
   createdAt: number;
   profileId?: string;
   modelName?: string;
   mode?: AiChatMode;
   attachments?: AiAttachmentMeta[];
+  images?: AiImageMeta[];
   toolCalls?: AiToolCallRecord[];
   error?: string;
 }
@@ -210,6 +225,7 @@ export type AiWsClientMessage =
       mode?: AiChatMode;
       prompt: string;
       attachments?: AiContextAttachment[];
+      images?: AiImageAttachment[];
     }
   | {
       type: 'ai:abort';
@@ -235,6 +251,13 @@ export type AiWsServerMessage =
     }
   | {
       type: 'ai:streamDelta';
+      requestId: string;
+      chatId: string;
+      messageId: string;
+      delta: string;
+    }
+  | {
+      type: 'ai:thoughtDelta';
       requestId: string;
       chatId: string;
       messageId: string;

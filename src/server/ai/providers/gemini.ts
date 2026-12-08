@@ -66,7 +66,17 @@ export async function streamGemini(
         contents.push({ role: 'model', parts });
       }
     } else {
-      contents.push({ role: 'user', parts: [{ text: m.content }] });
+      const parts: unknown[] = [];
+      for (const img of m.images || []) {
+        parts.push({
+          inlineData: {
+            mimeType: img.mimeType || 'image/png',
+            data: img.data,
+          },
+        });
+      }
+      parts.push({ text: m.content });
+      contents.push({ role: 'user', parts });
     }
   }
 
@@ -130,7 +140,12 @@ export async function streamGemini(
       }
       const parts = parsed.candidates?.[0]?.content?.parts || [];
       for (const part of parts) {
-        if (part.thought) continue;
+        if (part.thought) {
+          if (typeof part.text === 'string' && part.text.length > 0) {
+            req.onThoughtDelta?.(part.text);
+          }
+          continue;
+        }
         if (typeof part.text === 'string' && part.text.length > 0) {
           fullContent += part.text;
           req.onDelta(part.text);

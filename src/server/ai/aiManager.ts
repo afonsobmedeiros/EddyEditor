@@ -535,6 +535,10 @@ export class AiManager {
         startLine: a.startLine,
         endLine: a.endLine,
       })),
+      images:
+        msg.images && msg.images.length > 0
+          ? msg.images.map((img) => ({ name: img.name, mimeType: img.mimeType }))
+          : undefined,
     };
 
     if (session.messages.length === 0 && (!session.title || session.title === 'New Chat')) {
@@ -548,13 +552,14 @@ export class AiManager {
     send({ type: 'ai:chatUpdated', chat: summaryAfterUser });
     this.broadcast?.({ type: 'ai:chatUpdated', chat: summaryAfterUser });
 
-    // Build provider conversation history (injecting attachment contents on the current turn)
+    // Build provider conversation history (injecting attachment contents & images on the current turn)
     const recentHistory = session.messages.slice(-MAX_HISTORY_MESSAGES);
     const providerMessages: ProviderConversationMessage[] = recentHistory.map((m, idx) => {
       const isLast = idx === recentHistory.length - 1;
       return {
         role: m.role,
         content: isLast ? formatPromptWithAttachments(m.content, msg.attachments) : m.content,
+        images: isLast && msg.images && msg.images.length > 0 ? msg.images : undefined,
       };
     });
 
@@ -580,6 +585,7 @@ export class AiManager {
     });
 
     let accumulated = '';
+    let accumulatedThoughts = '';
     let recordedToolCalls: AiToolCallRecord[] = [];
     let reportedRealUsage = false;
     const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
@@ -588,6 +594,18 @@ export class AiManager {
         'You are an expert software engineering assistant integrated into Eddy.') +
       rules.combinedPrompt;
     const workspaceHint = `\nWorkspace root: ${this.workspaceRoot}`;
+
+    const emitThoughtDelta = (delta: string) => {
+      if (!delta) return;
+      accumulatedThoughts += delta;
+      send({
+        type: 'ai:thoughtDelta',
+        requestId: msg.requestId,
+        chatId: session!.id,
+        messageId: assistantMsgId,
+        delta,
+      });
+    };
 
     const emitToolUpdate = (tool: AiToolCallRecord) => {
       const idx = recordedToolCalls.findIndex((t) => t.id === tool.id);
@@ -638,6 +656,7 @@ export class AiManager {
           workspaceRoot: this.workspaceRoot,
           model: profile.model,
           prompt: latestPromptWithAttachments,
+          images: msg.images,
           mode,
           existingSessionId: reusableCliSessionId,
           autoApproveEdits: Boolean(this.config.ai?.autoApproveEdits),
@@ -654,6 +673,7 @@ export class AiManager {
               delta,
             });
           },
+          onThoughtDelta: emitThoughtDelta,
           onToolUpdate: emitToolUpdate,
           onUsage: (usage) => {
             reportedRealUsage = true;
@@ -693,6 +713,7 @@ export class AiManager {
               delta,
             });
           },
+          onThoughtDelta: emitThoughtDelta,
           onToolUpdate: emitToolUpdate,
           requestApproval: (approvalId, _tool, sig) => this.waitForApproval(approvalId, sig),
         });
@@ -717,6 +738,7 @@ export class AiManager {
               delta,
             });
           },
+          onThoughtDelta: emitThoughtDelta,
         });
         if (result.cliSessionId) {
           session.cliSessionId = result.cliSessionId;
@@ -730,6 +752,7 @@ export class AiManager {
         id: assistantMsgId,
         role: 'assistant',
         content: finalText,
+        thoughts: accumulatedThoughts.trim() ? accumulatedThoughts.trim() : undefined,
         createdAt: Date.now(),
         profileId: profile.id,
         modelName: `${profile.name} (${profile.model})`,

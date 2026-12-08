@@ -2,6 +2,7 @@ import type {
   AiChatMessage,
   AiChatStorageScope,
   AiContextAttachment,
+  AiImageAttachment,
   AiSlashCommand,
   AiToolCallRecord,
   EddyConfig,
@@ -79,6 +80,8 @@ export class AiPanel {
   private filePickerInputEl!: HTMLInputElement;
   private filePickerListEl!: HTMLElement;
   private slashMenuEl!: HTMLElement;
+  private composerWrapEl!: HTMLElement;
+  private imageInputEl!: HTMLInputElement;
   private textareaEl!: HTMLTextAreaElement;
   private sendBtnEl!: HTMLButtonElement;
   private composerFooterEl!: HTMLElement;
@@ -101,6 +104,7 @@ export class AiPanel {
   private lastRenderedChatId: string | null = null;
   private lastRenderedMsgCount = -1;
   private lastRenderedToolRev = -1;
+  private lastRenderedThoughtRev = -1;
   private renderSeq = 0;
   private lastStreamingRenderAt = 0;
   private streamingRenderTimer: number | null = null;
@@ -165,8 +169,9 @@ export class AiPanel {
 
       <div class="ai-error-banner hidden" id="ai-error-banner"></div>
 
-      <div class="ai-composer-wrap">
+      <div class="ai-composer-wrap" id="ai-composer-wrap">
         <div class="ai-slash-menu hidden" id="ai-slash-menu"></div>
+        <input type="file" id="ai-image-input" accept="image/*" multiple class="hidden" />
         <div class="ai-context-bar" id="ai-context-bar">
           <div class="ai-file-picker hidden" id="ai-file-picker">
             <input type="text" id="ai-file-picker-input" placeholder="Search workspace files to attach..." />
@@ -202,6 +207,8 @@ export class AiPanel {
     this.filePickerInputEl = this.panelEl.querySelector('#ai-file-picker-input')!;
     this.filePickerListEl = this.panelEl.querySelector('#ai-file-picker-list')!;
     this.slashMenuEl = this.panelEl.querySelector('#ai-slash-menu')!;
+    this.composerWrapEl = this.panelEl.querySelector('#ai-composer-wrap')!;
+    this.imageInputEl = this.panelEl.querySelector('#ai-image-input')!;
     this.textareaEl = this.panelEl.querySelector('#ai-textarea')!;
     this.sendBtnEl = this.panelEl.querySelector('#ai-send-btn')!;
     this.composerFooterEl = this.panelEl.querySelector('#ai-composer-footer')!;
@@ -390,6 +397,48 @@ export class AiPanel {
     this.textareaEl.addEventListener('input', () => {
       this.autoGrowTextarea();
       this.syncSlashMenuFromInput();
+    });
+
+    // Paste images (Ctrl+V screenshots) directly into chat
+    this.textareaEl.addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        void this.attachImageFiles(imageFiles);
+      }
+    });
+
+    // Drag & drop images onto composer
+    this.composerWrapEl.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+        this.composerWrapEl.classList.add('drag-over');
+      }
+    });
+    this.composerWrapEl.addEventListener('dragleave', () => {
+      this.composerWrapEl.classList.remove('drag-over');
+    });
+    this.composerWrapEl.addEventListener('drop', (e) => {
+      this.composerWrapEl.classList.remove('drag-over');
+      const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
+      if (files.length > 0) {
+        e.preventDefault();
+        void this.attachImageFiles(files);
+      }
+    });
+
+    this.imageInputEl.addEventListener('change', () => {
+      const files = Array.from(this.imageInputEl.files || []);
+      this.imageInputEl.value = '';
+      if (files.length > 0) void this.attachImageFiles(files);
     });
 
     this.textareaEl.addEventListener('keydown', (e) => {
@@ -902,11 +951,56 @@ export class AiPanel {
     }
   }
 
+  private async attachImageFiles(files: File[]) {
+    const MAX_IMAGES = 4;
+    const MAX_BYTES = 6 * 1024 * 1024;
+    const current = aiStore.get().images;
+    const remaining = MAX_IMAGES - current.length;
+    if (remaining <= 0) {
+      this.host.notify(`Maximum ${MAX_IMAGES} images per message.`);
+      return;
+    }
+
+    const toAdd: AiImageAttachment[] = [];
+    for (const file of files.slice(0, remaining)) {
+      if (!file.type.startsWith('image/')) continue;
+      if (file.size > MAX_BYTES) {
+        this.host.notify(`Image "${file.name || 'clipboard'}" exceeds 6MB limit.`);
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image'));
+        reader.readAsDataURL(file);
+      }).catch(() => '');
+      const commaIdx = dataUrl.indexOf(',');
+      if (commaIdx === -1) continue;
+      const base64 = dataUrl.slice(commaIdx + 1);
+      const ext = (file.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
+      toAdd.push({
+        id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name && file.name !== 'image.png' ? file.name : `screenshot-${current.length + toAdd.length + 1}.${ext}`,
+        mimeType: file.type || 'image/png',
+        data: base64,
+      });
+    }
+
+    if (toAdd.length > 0) {
+      aiStore.update((prev) => ({ ...prev, images: [...prev.images, ...toAdd] }));
+      this.host.notify(`Attached ${toAdd.length} image${toAdd.length > 1 ? 's' : ''}`);
+    }
+  }
+
   private async handleSend() {
     const st = aiStore.get();
     if (st.streaming) return;
-    const prompt = this.textareaEl.value.trim();
-    if (!prompt) return;
+    let prompt = this.textareaEl.value.trim();
+    const images = [...st.images];
+    if (!prompt && images.length === 0) return;
+    if (!prompt && images.length > 0) {
+      prompt = 'Analyze the attached image(s).';
+    }
 
     // Intercept built-in Eddy slash commands cleanly (including /model, /models, /clear, /settings, /help)
     const slashMatch = prompt.match(/^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i);
@@ -957,7 +1051,7 @@ export class AiPanel {
     this.userScrolledUp = false;
 
     try {
-      await aiClient.sendPrompt(prompt, attachments);
+      await aiClient.sendPrompt(prompt, attachments, images);
     } catch (err) {
       aiStore.set({ streaming: false, error: (err as Error).message });
     }
@@ -1044,10 +1138,11 @@ export class AiPanel {
     this.renderContextBar(st);
     this.renderComposerFooter(st);
 
-    // Messages (full render on structural change, targeted update on tool/stream updates)
+    // Messages (full render on structural change, targeted update on tool/thought/stream updates)
     const chatId = st.activeChat?.id || null;
     const msgCount = st.activeChat?.messages.length || 0;
     const toolChanged = st.toolRevision !== this.lastRenderedToolRev;
+    const thoughtChanged = st.thoughtRevision !== this.lastRenderedThoughtRev;
     const structuralChange =
       chatId !== this.lastRenderedChatId ||
       msgCount !== this.lastRenderedMsgCount ||
@@ -1059,12 +1154,17 @@ export class AiPanel {
       this.lastRenderedChatId = chatId;
       this.lastRenderedMsgCount = msgCount;
       this.lastRenderedToolRev = st.toolRevision;
+      this.lastRenderedThoughtRev = st.thoughtRevision;
       this.clearStreamingTimer();
       void this.renderAllMessages(st);
     } else {
       if (toolChanged) {
         this.lastRenderedToolRev = st.toolRevision;
         this.updateToolContainers(st);
+      }
+      if (thoughtChanged) {
+        this.lastRenderedThoughtRev = st.thoughtRevision;
+        this.updateThoughtContainers(st);
       }
       if (st.streaming && st.streamingMessageId) {
         this.scheduleStreamingBubbleUpdate(st);
@@ -1200,6 +1300,30 @@ export class AiPanel {
     });
     this.contextBarEl.appendChild(rulesBtn);
 
+    const imgBtn = document.createElement('button');
+    imgBtn.type = 'button';
+    imgBtn.className = 'ai-ctx-chip';
+    imgBtn.title = 'Attach image (or paste screenshot with Ctrl+V / drag & drop)';
+    imgBtn.innerHTML = '<span>+ Image</span>';
+    imgBtn.addEventListener('click', () => this.imageInputEl.click());
+    this.contextBarEl.appendChild(imgBtn);
+
+    for (let i = 0; i < st.images.length; i++) {
+      const img = st.images[i];
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ai-ctx-chip ai-img-chip active';
+      chip.title = `${img.name} (click to remove)`;
+      chip.innerHTML = `<img class="ai-img-thumb" src="data:${escapeHtml(img.mimeType)};base64,${img.data}" alt="" /><span>${escapeHtml(img.name)}</span><span>✕</span>`;
+      chip.addEventListener('click', () => {
+        aiStore.update((prev) => ({
+          ...prev,
+          images: prev.images.filter((item) => item.id !== img.id),
+        }));
+      });
+      this.contextBarEl.appendChild(chip);
+    }
+
     for (let i = 0; i < st.attachments.length; i++) {
       const att = st.attachments[i];
       const baseName = att.path.split('/').pop() || att.path;
@@ -1310,6 +1434,36 @@ export class AiPanel {
     if (mySeq !== this.renderSeq) return;
     this.messagesEl.replaceChildren(fragment);
     this.scrollToBottomIfPinned();
+  }
+
+  private updateThoughtContainers(st: AiState) {
+    const messages = st.activeChat?.messages || [];
+    for (const msg of messages) {
+      if (msg.role !== 'assistant' || !msg.thoughts) continue;
+      const hostEl = this.messagesEl.querySelector<HTMLElement>(
+        `[data-msg-id="${CSS.escape(msg.id)}"] .ai-thought-host`,
+      );
+      if (!hostEl) continue;
+      const isActivelyThinking = st.streaming && msg.id === st.streamingMessageId && !msg.content;
+      const existingDetails = hostEl.querySelector<HTMLDetailsElement>('.ai-thought-card');
+      const wasOpen = existingDetails ? existingDetails.open : isActivelyThinking;
+      hostEl.innerHTML = this.renderThoughtHtml(msg.thoughts, isActivelyThinking, wasOpen);
+    }
+    this.scrollToBottomIfPinned();
+  }
+
+  private renderThoughtHtml(thoughts: string | undefined, isActivelyThinking: boolean, open = false): string {
+    if (!thoughts || !thoughts.trim()) return '';
+    const label = isActivelyThinking ? 'Thinking…' : 'Thought process';
+    return `
+      <details class="ai-thought-card ${isActivelyThinking ? 'thinking' : ''}" ${open ? 'open' : ''}>
+        <summary class="ai-thought-head">
+          <span class="ai-thought-dot"></span>
+          <span>${escapeHtml(label)}</span>
+        </summary>
+        <div class="ai-thought-body">${escapeHtml(thoughts.trim())}</div>
+      </details>
+    `;
   }
 
   private updateToolContainers(st: AiState) {
@@ -1436,10 +1590,10 @@ export class AiPanel {
     meta.innerHTML = `<span class="ai-msg-role">${escapeHtml(roleLabel)}</span><span>${formatTime(msg.createdAt)}</span>`;
     wrap.appendChild(meta);
 
-    if (msg.attachments && msg.attachments.length > 0) {
+    if ((msg.attachments && msg.attachments.length > 0) || (msg.images && msg.images.length > 0)) {
       const attWrap = document.createElement('div');
       attWrap.className = 'ai-msg-attachments';
-      for (const att of msg.attachments) {
+      for (const att of msg.attachments || []) {
         const name = att.path.split('/').pop() || att.path;
         const label =
           att.kind === 'selection' && att.startLine && att.endLine
@@ -1451,10 +1605,23 @@ export class AiPanel {
         badge.textContent = att.kind === 'selection' ? `✂ ${label}` : `📄 ${label}`;
         attWrap.appendChild(badge);
       }
+      for (const img of msg.images || []) {
+        const badge = document.createElement('span');
+        badge.className = 'ai-att-badge';
+        badge.title = `${img.name} (${img.mimeType})`;
+        badge.textContent = `🖼 ${img.name}`;
+        attWrap.appendChild(badge);
+      }
       wrap.appendChild(attWrap);
     }
 
     if (msg.role === 'assistant') {
+      const thoughtHost = document.createElement('div');
+      thoughtHost.className = 'ai-thought-host';
+      const isActivelyThinking = isStreaming && !msg.content;
+      thoughtHost.innerHTML = this.renderThoughtHtml(msg.thoughts, isActivelyThinking, isActivelyThinking);
+      wrap.appendChild(thoughtHost);
+
       const toolsHost = document.createElement('div');
       toolsHost.className = 'ai-tools-host';
       toolsHost.innerHTML = this.renderToolsHtml(msg.toolCalls || []);

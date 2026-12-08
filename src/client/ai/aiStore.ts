@@ -5,6 +5,7 @@ import type {
   AiChatStorageScope,
   AiChatSummary,
   AiContextAttachment,
+  AiImageAttachment,
   AiProfileStatus,
   AiRuleFileInfo,
   AiSlashCommand,
@@ -27,10 +28,12 @@ export interface AiState {
   activeChat: AiChatSession | null;
   includeActiveFile: boolean;
   attachments: AiContextAttachment[];
+  images: AiImageAttachment[];
   streaming: boolean;
   activeRequestId: string | null;
   streamingMessageId: string | null;
   toolRevision: number;
+  thoughtRevision: number;
   usage: AiUsageInfo | null;
   rules: AiRuleFileInfo[];
   rulesEnabled: boolean;
@@ -56,10 +59,12 @@ class AiStore {
     activeChat: null,
     includeActiveFile: true,
     attachments: [],
+    images: [],
     streaming: false,
     activeRequestId: null,
     streamingMessageId: null,
     toolRevision: 0,
+    thoughtRevision: 0,
     usage: null,
     rules: [],
     rulesEnabled: true,
@@ -107,6 +112,23 @@ class AiStore {
       );
       return {
         ...prev,
+        activeChat: {
+          ...prev.activeChat,
+          messages,
+        },
+      };
+    });
+  }
+
+  public appendThoughtDelta(messageId: string, delta: string) {
+    this.update((prev) => {
+      if (!prev.activeChat) return prev;
+      const messages = prev.activeChat.messages.map((m) =>
+        m.id === messageId ? { ...m, thoughts: (m.thoughts || '') + delta } : m,
+      );
+      return {
+        ...prev,
+        thoughtRevision: prev.thoughtRevision + 1,
         activeChat: {
           ...prev.activeChat,
           messages,

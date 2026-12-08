@@ -33,6 +33,7 @@ export interface AgentLoopOptions {
   autoApproveMcpTools?: boolean;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
+  onThoughtDelta?: (chunk: string) => void;
   onToolUpdate: (tool: AiToolCallRecord) => void;
   requestApproval: (
     approvalId: string,
@@ -105,6 +106,7 @@ export async function runHttpAgentLoop(opts: AgentLoopOptions): Promise<AgentLoo
         combinedText += chunk;
         opts.onDelta(chunk);
       },
+      onThoughtDelta: opts.onThoughtDelta,
     });
 
     const effectiveText = res.content || turnText;

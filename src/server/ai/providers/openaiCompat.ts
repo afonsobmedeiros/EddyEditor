@@ -61,6 +61,13 @@ export async function streamOpenAiCompatible(
           },
         })),
       });
+    } else if (msg.role === 'user' && msg.images && msg.images.length > 0) {
+      const parts: unknown[] = msg.images.map((img) => ({
+        type: 'image_url',
+        image_url: { url: `data:${img.mimeType || 'image/png'};base64,${img.data}` },
+      }));
+      parts.push({ type: 'text', text: msg.content });
+      messages.push({ role: 'user', content: parts });
     } else {
       messages.push({ role: msg.role, content: msg.content });
     }
@@ -137,6 +144,8 @@ export async function streamOpenAiCompatible(
         choices?: Array<{
           delta?: {
             content?: string | null;
+            reasoning_content?: string | null;
+            reasoning?: string | null;
             tool_calls?: Array<{
               index?: number;
               id?: string;
@@ -151,6 +160,10 @@ export async function streamOpenAiCompatible(
         throw new Error(parsed.error.message);
       }
       const deltaObj = parsed.choices?.[0]?.delta;
+      const thoughtDelta = deltaObj?.reasoning_content ?? deltaObj?.reasoning ?? '';
+      if (thoughtDelta) {
+        req.onThoughtDelta?.(thoughtDelta);
+      }
       const deltaText = deltaObj?.content ?? parsed.choices?.[0]?.message?.content ?? '';
       if (deltaText) {
         fullContent += deltaText;

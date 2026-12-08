@@ -66,6 +66,17 @@ export async function streamAnthropic(
         });
       }
       anthropicMessages.push({ role: 'assistant', content: blocks });
+    } else if (msg.role === 'user' && msg.images && msg.images.length > 0) {
+      const blocks: unknown[] = msg.images.map((img) => ({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: img.mimeType || 'image/png',
+          data: img.data,
+        },
+      }));
+      blocks.push({ type: 'text', text: msg.content });
+      anthropicMessages.push({ role: 'user', content: blocks });
     } else {
       anthropicMessages.push({ role: msg.role, content: msg.content });
     }
@@ -119,7 +130,7 @@ export async function streamAnthropic(
         type?: string;
         index?: number;
         content_block?: { type?: string; id?: string; name?: string; input?: Record<string, unknown> };
-        delta?: { type?: string; text?: string; partial_json?: string };
+        delta?: { type?: string; text?: string; thinking?: string; partial_json?: string };
         error?: { message?: string };
       };
       if (parsed.type === 'error' && parsed.error?.message) {
@@ -136,6 +147,8 @@ export async function streamAnthropic(
         if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
           fullContent += parsed.delta.text;
           req.onDelta(parsed.delta.text);
+        } else if (parsed.delta?.type === 'thinking_delta' && parsed.delta.thinking) {
+          req.onThoughtDelta?.(parsed.delta.thinking);
         } else if (parsed.delta?.type === 'input_json_delta' && parsed.delta.partial_json) {
           const idx = typeof parsed.index === 'number' ? parsed.index : 0;
           const block = toolBlocks.get(idx);

@@ -1,4 +1,4 @@
-import type { AiModelProfile } from '../../../shared/types.js';
+import type { AiImageAttachment, AiModelProfile } from '../../../shared/types.js';
 import type { AgentToolSchema } from '../toolRegistry.js';
 
 export interface ProviderToolCall {
@@ -10,6 +10,7 @@ export interface ProviderToolCall {
 export interface ProviderConversationMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
+  images?: AiImageAttachment[];
   toolCalls?: ProviderToolCall[];
   toolCallId?: string;
   toolName?: string;
@@ -25,6 +26,7 @@ export interface ProviderStreamRequest {
   cliSessionId?: string;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
+  onThoughtDelta?: (chunk: string) => void;
 }
 
 export interface ProviderStreamResult {

@@ -6,6 +6,7 @@ import type {
   AiCliPreset,
   AiContextAttachment,
   AiDiscoveredSource,
+  AiImageAttachment,
   AiMcpServerConfig,
   AiMcpServerStatus,
   AiModelProfile,
@@ -313,7 +314,11 @@ class AiClient {
     });
   }
 
-  public async sendPrompt(prompt: string, attachments: AiContextAttachment[]): Promise<void> {
+  public async sendPrompt(
+    prompt: string,
+    attachments: AiContextAttachment[],
+    images: AiImageAttachment[] = [],
+  ): Promise<void> {
     const st = aiStore.get();
     if (st.streaming) return;
 
@@ -337,6 +342,10 @@ class AiClient {
         startLine: a.startLine,
         endLine: a.endLine,
       })),
+      images:
+        images.length > 0
+          ? images.map((img) => ({ name: img.name, mimeType: img.mimeType }))
+          : undefined,
     });
 
     aiStore.set({
@@ -345,6 +354,7 @@ class AiClient {
       streamingMessageId: null,
       error: null,
       attachments: [],
+      images: [],
     });
 
     api.sendWs({
@@ -356,6 +366,7 @@ class AiClient {
       mode: st.mode,
       prompt,
       attachments,
+      images: images.length > 0 ? images : undefined,
     });
   }
 
@@ -418,6 +429,11 @@ class AiClient {
 
     if (msg.type === 'ai:streamDelta') {
       aiStore.appendDelta(msg.messageId, msg.delta);
+      return;
+    }
+
+    if (msg.type === 'ai:thoughtDelta') {
+      aiStore.appendThoughtDelta(msg.messageId, msg.delta);
       return;
     }
 
