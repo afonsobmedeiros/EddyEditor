@@ -17,6 +17,7 @@ export interface TabBarCallbacks {
   onPin: (path: string) => void;
   onOpenToSide?: (path: string) => void;
   onRevealInFolder?: (path: string) => void;
+  onOpenJiraInBrowser?: (jiraKey: string) => void;
   onClose: (path: string) => void;
   onCloseOthers: (path: string) => void;
   onCloseAll: () => void;
@@ -51,21 +52,27 @@ export class TabBar {
     this.container.innerHTML = '';
 
     for (const tab of tabs) {
+      const isJira = tab.kind === 'jira';
       const el = document.createElement('div');
-      const gitFile = this.gitStatusByPath.get(tab.path);
+      const gitFile = isJira ? undefined : this.gitStatusByPath.get(tab.path);
       const gitPres = gitFile ? tabGitClass(gitFile) : null;
-      el.className = 'tab-item' + (gitPres ? ` git-st-${gitPres.cls}` : '');
+      el.className = 'tab-item' + (isJira ? ' jira-tab' : '') + (gitPres ? ` git-st-${gitPres.cls}` : '');
       if (tab.path === activePath) el.classList.add('active');
       if (tab.isPreview) el.classList.add('preview');
-      el.title = gitPres ? `${tab.path} — ${gitPres.label}` : tab.path;
+      el.title = isJira ? tab.name : gitPres ? `${tab.path} — ${gitPres.label}` : tab.path;
       el.draggable = true;
 
-      const lang = detectLanguage(tab.path);
       const badge = document.createElement('span');
       badge.className = 'tree-badge';
-      const fi = fileTypeIcon(tab.path, lang.id, lang.color, 13);
-      badge.innerHTML = fi.html;
-      badge.style.color = fi.color;
+      if (isJira) {
+        badge.innerHTML = iconSvg('jira', 13);
+        badge.style.color = '#3b82f6';
+      } else {
+        const lang = detectLanguage(tab.path);
+        const fi = fileTypeIcon(tab.path, lang.id, lang.color, 13);
+        badge.innerHTML = fi.html;
+        badge.style.color = fi.color;
+      }
 
       const name = document.createElement('span');
       name.className = 'tab-name';
@@ -161,12 +168,21 @@ export class TabBar {
       menu.appendChild(sep);
     };
 
-    if (tab.isPreview) add('pin', 'Pin Tab', () => this.callbacks.onPin(tab.path));
-    if (this.callbacks.onOpenToSide) add('split', 'Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));
-    if (this.callbacks.onRevealInFolder) add('folderExternal', 'Open Containing Folder', () => this.callbacks.onRevealInFolder!(tab.path));
-    add('copy', 'Copy Relative Path', () => {
-      void navigator.clipboard.writeText(tab.path);
-    });
+    if (tab.kind === 'jira' && tab.jiraKey) {
+      if (this.callbacks.onOpenJiraInBrowser) {
+        add('externalLink', 'Open in Browser', () => this.callbacks.onOpenJiraInBrowser!(tab.jiraKey!));
+      }
+      add('copy', 'Copy Issue Key', () => {
+        void navigator.clipboard.writeText(tab.jiraKey!);
+      });
+    } else {
+      if (tab.isPreview) add('pin', 'Pin Tab', () => this.callbacks.onPin(tab.path));
+      if (this.callbacks.onOpenToSide) add('split', 'Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));
+      if (this.callbacks.onRevealInFolder) add('folderExternal', 'Open Containing Folder', () => this.callbacks.onRevealInFolder!(tab.path));
+      add('copy', 'Copy Relative Path', () => {
+        void navigator.clipboard.writeText(tab.path);
+      });
+    }
     addSep();
     add('close', 'Close', () => this.callbacks.onClose(tab.path));
     add('close', 'Close Others', () => this.callbacks.onCloseOthers(tab.path));

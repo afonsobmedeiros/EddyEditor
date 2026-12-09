@@ -136,7 +136,7 @@ export function renderAiSettingsTab(
           </div>`
         : `<div class="ai-key-cell">
             <input type="password" class="ai-tbl-input" data-secret-input placeholder="API key..." autocomplete="off" />
-            <button type="button" class="ai-mini-btn" data-save-secret title="Save key to ~/.eddy/secrets.json (never committed to workspace)">Save</button>
+            <button type="button" class="ai-mini-btn" data-save-secret title="Encrypt and save key to ~/.eddy/secrets.json (AES-256-GCM, never committed to workspace)">Save</button>
             <span class="ai-key-pill ${keyBadgeClass}" data-key-pill>${keyBadgeLabel}</span>
           </div>`;
 
@@ -184,7 +184,7 @@ export function renderAiSettingsTab(
     <div class="settings-section">
       <h3>AI Chat Module (Isolated Plugin · Shortcut: Ctrl+L)</h3>
       <p class="settings-hint">
-        Connect via API keys (saved exclusively to <code>~/.eddy/secrets.json</code>) or delegate directly to an installed
+        Connect via API keys (encrypted with AES-256-GCM in <code>~/.eddy/secrets.json</code>) or delegate directly to an installed
         <strong>CLI Agent</strong> (such as <strong>Antigravity PRO / <code>agy</code></strong>, Claude Code, Gemini CLI) using its own official authentication.
       </p>
 
@@ -887,7 +887,7 @@ export function renderAiSettingsTab(
         if (keyVal) {
           pill.className = 'ai-key-pill ok';
           pill.textContent = '✓ Secret';
-          onNotify(`API key saved securely in ~/.eddy/secrets.json`);
+          onNotify(`API key encrypted and saved in ~/.eddy/secrets.json`);
         } else {
           const hasEnv = updated?.apiKeySource === 'env';
           pill.className = `ai-key-pill ${hasEnv ? 'ok' : 'missing'}`;

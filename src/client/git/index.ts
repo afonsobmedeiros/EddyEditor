@@ -12,8 +12,8 @@ import { GitSidebar } from './GitSidebar.js';
 export interface GitHostBridge {
   isSidebarVisible: () => boolean;
   setSidebarVisible: (visible: boolean) => void;
-  getSidebarTab: () => 'explorer' | 'debug' | 'git';
-  setSidebarTab: (tab: 'explorer' | 'debug' | 'git') => void;
+  getSidebarTab: () => 'explorer' | 'debug' | 'git' | 'jira';
+  setSidebarTab: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
   openFile: (path: string) => void;
   onWorkspaceMutated: () => void;
   onStatusChanged: (
@@ -27,7 +27,7 @@ export interface GitHostBridge {
 
 export interface GitFeatureHandle {
   onBootstrap: () => void;
-  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git') => void;
+  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
   scheduleRefresh: (delayMs?: number) => void;
   refreshNow: () => void;
   openOperation: (op: GitOperationKind) => void;

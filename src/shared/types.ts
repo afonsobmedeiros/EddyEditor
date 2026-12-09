@@ -11,10 +11,12 @@ import type {
   DebugWsServerMessage,
   DetectedDebugAdapter,
 } from './debugTypes.js';
+import type { JiraConfig } from './jiraTypes.js';
 
 export type * from './aiTypes.js';
 export type * from './debugTypes.js';
 export type * from './gitTypes.js';
+export type * from './jiraTypes.js';
 
 export type BrowserMode = 'default' | 'custom' | 'none';
 
@@ -149,6 +151,8 @@ export interface EddyConfig {
   server: {
     port: number;
     openOnStart: boolean;
+    /** Automatically shut down the local Eddy server when the last editor window closes (default: true) */
+    shutdownOnClose?: boolean;
   };
   browser: BrowserConfig;
   editor: EditorConfig;
@@ -157,6 +161,7 @@ export interface EddyConfig {
   python: PythonConfig;
   debug: DebugConfig;
   ai: AiConfig;
+  jira: JiraConfig;
   terminal: TerminalConfig;
   explorer: ExplorerConfig;
 }

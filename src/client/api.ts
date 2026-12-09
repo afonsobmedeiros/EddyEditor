@@ -37,6 +37,7 @@ class EddyApiClient {
   private pendingQueue: WsClientMessage[] = [];
   private reconnectTimer: number | null = null;
   private connected = false;
+  private unloading = false;
 
   public initAuthToken(): string {
     const params = new URLSearchParams(window.location.search);
@@ -235,6 +236,7 @@ class EddyApiClient {
     ws.onclose = () => {
       this.connected = false;
       this.emitStatus(false);
+      if (this.unloading) return;
       if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = window.setTimeout(() => this.connectWs(), 1500);
     };
@@ -242,6 +244,28 @@ class EddyApiClient {
     ws.onerror = () => {
       ws.close();
     };
+  }
+
+  public disconnectCleanly() {
+    this.unloading = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.token && typeof navigator.sendBeacon === 'function') {
+      try {
+        navigator.sendBeacon(`/api/client/closing?token=${encodeURIComponent(this.token)}`);
+      } catch {
+        // ignore beacon failure
+      }
+    }
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      try {
+        this.ws.close(1000, 'Window closing');
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public sendWs(msg: WsClientMessage) {

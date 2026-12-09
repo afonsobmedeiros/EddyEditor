@@ -15,6 +15,7 @@ import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
 import { mountGitFeature, type GitFeatureHandle } from './git/index.js';
+import { mountJiraFeature, type JiraFeatureHandle } from './jira/index.js';
 import { iconSvg } from './icons.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type MarkdownViewMode, type OpenTab, type SidebarTab } from './state.js';
@@ -70,6 +71,10 @@ function createLayout(): HTMLElement {
               ${iconSvg('gitBranch', 13)}<span>Git</span>
               <span class="git-tab-badge hidden" id="git-tab-badge"></span>
             </button>
+            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-jira" data-sidebar-tab="jira" aria-selected="false" title="Jira Tasks (Ctrl+Shift+J)">
+              ${iconSvg('jira', 13)}<span>Jira</span>
+              <span class="jira-tab-badge hidden" id="jira-tab-badge"></span>
+            </button>
           </div>
           <div class="sidebar-header">
             <span>Explorer</span>
@@ -87,6 +92,7 @@ function createLayout(): HTMLElement {
           <div class="tree-container" id="tree-container"></div>
           <div id="dbg-sidebar-mount"></div>
           <div id="git-sidebar-mount"></div>
+          <div id="jira-sidebar-mount"></div>
         </aside>
 
         <div class="sidebar-resizer" id="sidebar-resizer"></div>
@@ -124,6 +130,7 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+S</span><span>Save current file</span>
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
                     <span class="kbd">Ctrl+Shift+G</span><span>Toggle Git source control</span>
+                    <span class="kbd">Ctrl+Shift+J</span><span>Toggle Jira tasks</span>
                     <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
                     <span class="kbd">Ctrl+L</span><span>Toggle AI chat panel</span>
                     <span class="kbd">Ctrl+K</span><span>AI inline code edit</span>
@@ -346,7 +353,7 @@ async function bootstrapApp() {
 
   const saveFile = async (relPath: string) => {
     const tab = store.get().tabs.find((t) => t.path === relPath);
-    if (!tab || tab.isBinary) return;
+    if (!tab || tab.isBinary || tab.kind === 'jira') return;
     if (store.get().readOnly) {
       notify('Editor is in Read-Only mode');
       return;
@@ -393,6 +400,7 @@ async function bootstrapApp() {
   let debugFeature: DebugFeatureHandle | null = null;
   let aiFeature: AiFeatureHandle | null = null;
   let gitFeature: GitFeatureHandle | null = null;
+  let jiraFeature: JiraFeatureHandle | null = null;
 
   const getAuxEditorExtensions = (filePath: string, cfg: EddyConfig) => [
     ...(debugFeature ? [debugFeature.getEditorExtension(filePath, cfg)] : []),
@@ -568,6 +576,62 @@ async function bootstrapApp() {
     }
   };
 
+  const openJiraTab = (issueKey: string, summary?: string) => {
+    const key = issueKey.trim().toUpperCase();
+    if (!key) return;
+    const virtualPath = `jira:${key}`;
+    const label = summary ? `${key}: ${summary}` : key;
+    const existing = store.get().tabs.find((t) => t.path === virtualPath);
+    if (existing) {
+      store.update((prev) => ({
+        ...prev,
+        activeTabPath: virtualPath,
+        focusedPane: 'primary',
+        tabs: summary && existing.name !== label
+          ? prev.tabs.map((t) => (t.path === virtualPath ? { ...t, name: label } : t))
+          : prev.tabs,
+      }));
+      return;
+    }
+
+    const jiraTab: OpenTab = {
+      path: virtualPath,
+      name: label,
+      kind: 'jira',
+      jiraKey: key,
+      languageId: 'jira',
+      languageLabel: 'Jira Issue',
+      content: '',
+      savedContent: '',
+      dirty: false,
+      isPreview: false,
+      isBinary: true,
+      size: 0,
+      mtimeMs: Date.now(),
+      cursorLine: 1,
+      cursorCol: 1,
+    };
+
+    store.update((prev) => ({
+      ...prev,
+      tabs: [...prev.tabs, jiraTab],
+      activeTabPath: virtualPath,
+      focusedPane: 'primary',
+    }));
+  };
+
+  const updateJiraTabTitle = (issueKey: string, summary: string) => {
+    const key = issueKey.trim().toUpperCase();
+    const virtualPath = `jira:${key}`;
+    const label = `${key}: ${summary}`;
+    const existing = store.get().tabs.find((t) => t.path === virtualPath);
+    if (!existing || existing.name === label) return;
+    store.update((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((t) => (t.path === virtualPath ? { ...t, name: label } : t)),
+    }));
+  };
+
   const closeTab = (relPath: string) => {
     const tab = store.get().tabs.find((t) => t.path === relPath);
     if (tab?.dirty && !window.confirm(`Discard unsaved changes in "${tab.name}"?`)) {
@@ -575,7 +639,7 @@ async function bootstrapApp() {
     }
     editorPane.dropCachedTab(relPath);
     secondaryPane.dropCachedTab(relPath);
-    if (tab && !tab.isBinary) {
+    if (tab && !tab.isBinary && tab.kind !== 'jira') {
       lspClient.notifyClose(tab.path, tab.languageId);
     }
     store.update((prev) => {
@@ -651,6 +715,7 @@ async function bootstrapApp() {
     },
     onOpenToSide: (p) => toggleSplit(p),
     onRevealInFolder: (p) => void revealInFolder(p),
+    onOpenJiraInBrowser: (key) => jiraFeature?.openInBrowser(key),
     onClose: closeTab,
     onCloseOthers: (keepPath) => {
       for (const t of store.get().tabs) {
@@ -790,6 +855,7 @@ async function bootstrapApp() {
     });
     debugFeature?.onSidebarTabChanged(state.sidebarTab);
     gitFeature?.onSidebarTabChanged(state.sidebarTab);
+    jiraFeature?.onSidebarTabChanged(state.sidebarTab);
     shellEl.classList.toggle('zen', state.zenMode);
     btnReadOnly.classList.toggle('active', state.readOnly);
     btnZen.classList.toggle('active', state.zenMode);
@@ -797,7 +863,8 @@ async function bootstrapApp() {
     btnSplit.classList.toggle('active', state.splitOpen);
 
     const active = store.getActiveTab();
-    const isMdActive = Boolean(active && active.languageId === 'markdown' && !active.isBinary);
+    const isJiraActive = Boolean(active && active.kind === 'jira');
+    const isMdActive = Boolean(active && !isJiraActive && active.languageId === 'markdown' && !active.isBinary);
     const activeMdMode: MarkdownViewMode = isMdActive ? state.markdownMode : 'code';
     const showMdPreview = activeMdMode === 'preview' || activeMdMode === 'split';
     const showCodeSplit = state.splitOpen && !showMdPreview;
@@ -861,7 +928,13 @@ async function bootstrapApp() {
     tabBar.render(state.tabs, state.activeTabPath);
     fileTree.setSelected(active?.path ?? state.activeTabPath);
 
-    if (active) {
+    if (active && active.kind === 'jira') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = active.jiraKey || active.name;
+      statusLangEl.textContent = 'Jira';
+      statusCursorEl.textContent = '';
+      document.title = `${active.name} — eddy`;
+    } else if (active) {
       breadcrumbsEl.classList.remove('hidden');
       const parts = active.path.split('/');
       breadcrumbPathEl.innerHTML = parts
@@ -886,14 +959,21 @@ async function bootstrapApp() {
 
     if (config) {
       const primaryTab = store.getTabByPath(state.activeTabPath);
+      const isPrimaryJira = Boolean(primaryTab && primaryTab.kind === 'jira');
       const secondaryTab = state.splitOpen ? store.getTabByPath(state.secondaryTabPath) : null;
       const configOrRoChanged = config !== lastConfig || state.readOnly !== lastReadOnly;
 
-      if (state.activeTabPath !== lastPrimaryPath) {
+      if (isPrimaryJira && primaryTab?.jiraKey) {
+        jiraFeature?.showIssueTab(primaryTab.jiraKey);
         lastPrimaryPath = state.activeTabPath;
-        editorPane.showTab(primaryTab, config, state.readOnly);
-      } else if (configOrRoChanged) {
-        editorPane.applyConfig(config, state.readOnly);
+      } else {
+        jiraFeature?.showIssueTab(null);
+        if (state.activeTabPath !== lastPrimaryPath) {
+          lastPrimaryPath = state.activeTabPath;
+          editorPane.showTab(primaryTab, config, state.readOnly);
+        } else if (configOrRoChanged) {
+          editorPane.applyConfig(config, state.readOnly);
+        }
       }
 
       if (state.splitOpen !== lastSplitOpen || state.secondaryTabPath !== lastSecondaryPath) {
@@ -938,7 +1018,7 @@ async function bootstrapApp() {
 
   const reloadCleanOpenTabs = async () => {
     for (const openTab of store.get().tabs) {
-      if (openTab.dirty || openTab.isBinary) continue;
+      if (openTab.dirty || openTab.isBinary || openTab.kind === 'jira') continue;
       try {
         const fresh = await api.readFile(openTab.path);
         if (fresh.content !== openTab.content) {
@@ -982,6 +1062,31 @@ async function bootstrapApp() {
     modalBackdrop,
   });
 
+  jiraFeature = mountJiraFeature({
+    isSidebarVisible: () => store.get().sidebarVisible,
+    setSidebarVisible: (visible) => store.set({ sidebarVisible: visible }),
+    getSidebarTab: () => store.get().sidebarTab,
+    setSidebarTab: (tab) => store.set({ sidebarTab: tab }),
+    openJiraTab: (issueKey, summary) => openJiraTab(issueKey, summary),
+    updateJiraTabTitle: (issueKey, summary) => updateJiraTabTitle(issueKey, summary),
+    openFile: (relPath) => void openFile(relPath, true),
+    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
+    getConfig: () => store.get().config,
+    getAiProfiles: () => aiFeature?.getProfiles() || [],
+    runAiWorkflow: async (opts) => (aiFeature ? aiFeature.runWorkflowPrompt(opts) : false),
+    runInTerminal: (command, title) => {
+      store.set({ terminalVisible: true });
+      terminalPanel.runCommandInNewTerminal(command, title);
+    },
+    onGitBranchChanged: () => {
+      gitFeature?.refreshNow();
+      void fileTree.refresh('');
+      void reloadCleanOpenTabs();
+    },
+    notify,
+    modalBackdrop,
+  });
+
   sidebarEl.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.sidebarTab as SidebarTab | undefined;
@@ -993,7 +1098,7 @@ async function bootstrapApp() {
   aiFeature = mountAiFeature({
     getActiveFileInfo: () => {
       const tab = store.getActiveTab();
-      if (!tab) return null;
+      if (!tab || tab.kind === 'jira') return null;
       return {
         path: tab.path,
         languageId: tab.languageId,
@@ -1033,9 +1138,11 @@ async function bootstrapApp() {
     {
       renderDebugTab: debugFeature.renderSettingsTab,
       renderAiTab: aiFeature.renderSettingsTab,
+      renderJiraTab: jiraFeature.renderSettingsTab,
       onConfigSaved: (cfg, adapters, aiProfiles) => {
         debugFeature?.onConfigChanged(cfg, adapters);
         aiFeature?.onConfigChanged(cfg, aiProfiles);
+        jiraFeature?.onConfigChanged(cfg);
       },
     },
   );
@@ -1072,6 +1179,7 @@ async function bootstrapApp() {
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
     ...(debugFeature ? debugFeature.getPaletteCommands() : []),
     ...(gitFeature ? gitFeature.getPaletteCommands() : []),
+    ...(jiraFeature ? jiraFeature.getPaletteCommands() : []),
     ...(aiFeature ? aiFeature.getPaletteCommands() : []),
   ];
 
@@ -1245,6 +1353,9 @@ async function bootstrapApp() {
 
     if (msg.type === 'fs:change') {
       gitFeature?.scheduleRefresh(300);
+      if (msg.path.startsWith('.insights/') || msg.path === '.insights') {
+        jiraFeature?.onInsightsFsChanged();
+      }
       if (msg.event === 'add' || msg.event === 'addDir' || msg.event === 'unlink' || msg.event === 'unlinkDir') {
         void fileTree.refresh('');
       } else if (msg.event === 'change') {
@@ -1273,9 +1384,11 @@ async function bootstrapApp() {
   let sessionReady = false;
   store.subscribe((s) => {
     if (!sessionReady || !s.bootstrap) return;
+    const fileTabs = s.tabs.filter((t) => t.kind !== 'jira');
+    const activeIsFile = fileTabs.some((t) => t.path === s.activeTabPath);
     saveWorkspaceSession(s.bootstrap.rootPath, {
-      openTabs: s.tabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
-      activeTabPath: s.activeTabPath,
+      openTabs: fileTabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
+      activeTabPath: activeIsFile ? s.activeTabPath : fileTabs[0]?.path ?? null,
       secondaryTabPath: s.secondaryTabPath,
       splitOpen: s.splitOpen,
       sidebarVisible: s.sidebarVisible,
@@ -1308,8 +1421,10 @@ async function bootstrapApp() {
 
     debugFeature?.onBootstrap(boot.rootPath, boot.config, boot.debugAdapters || []);
     gitFeature?.onBootstrap();
+    jiraFeature?.onBootstrap(boot.config);
     aiFeature?.onBootstrap(boot.rootPath, boot.config, boot.aiProfiles || [], boot.aiStoragePaths);
     api.connectWs();
+    window.addEventListener('pagehide', () => api.disconnectCleanly());
     await fileTree.refresh('');
 
     if (savedSession && savedSession.openTabs.length > 0) {

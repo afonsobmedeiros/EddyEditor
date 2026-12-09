@@ -1,9 +1,12 @@
 import type {
+  AiChatMode,
+  AiContextAttachment,
   AiProfileStatus,
   AiStoragePaths,
   AiWsServerMessage,
   EddyConfig,
 } from '../../shared/types.js';
+import { api } from '../api.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
 import { iconSvg } from '../icons.js';
 import './ai.css';
@@ -26,6 +29,14 @@ export interface AiHostBridge {
   notify: (msg: string) => void;
 }
 
+export interface AiWorkflowLaunchOptions {
+  title: string;
+  prompt: string;
+  profileId?: string;
+  mode?: AiChatMode;
+  attachmentPaths?: string[];
+}
+
 export interface AiFeatureHandle {
   onBootstrap: (
     workspaceRoot: string,
@@ -39,6 +50,8 @@ export interface AiFeatureHandle {
   getPaletteCommands: () => PaletteCommand[];
   renderSettingsTab: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
   togglePanel: () => void;
+  getProfiles: () => AiProfileStatus[];
+  runWorkflowPrompt: (opts: AiWorkflowLaunchOptions) => Promise<boolean>;
 }
 
 /**
@@ -269,5 +282,65 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
       }),
 
     togglePanel: () => togglePanel(false),
+
+    getProfiles: () => aiStore.get().profiles,
+
+    runWorkflowPrompt: async (opts) => {
+      const st = aiStore.get();
+      if (!st.enabled) {
+        host.notify('AI Chat is disabled. Enable it in Settings → AI Chat.');
+        return false;
+      }
+      if (st.streaming) {
+        host.notify('AI Chat is already running a response. Wait or stop the current run first.');
+        aiStore.set({ panelOpen: true });
+        return false;
+      }
+
+      const targetProfileId =
+        opts.profileId && st.profiles.some((p) => p.id === opts.profileId)
+          ? opts.profileId
+          : st.activeProfileId || st.profiles[0]?.id || '';
+
+      aiStore.set({
+        panelOpen: true,
+        mode: opts.mode || 'agent',
+        ...(targetProfileId ? { activeProfileId: targetProfileId } : {}),
+      });
+      void ensureChatsLoaded();
+
+      // Load markdown context files as attachments (bounded cleanly to avoid oversized payloads)
+      const attachments: AiContextAttachment[] = [];
+      let totalChars = 0;
+      const MAX_TOTAL_CHARS = 40_000;
+      const MAX_FILE_CHARS = 12_000;
+      for (const relPath of opts.attachmentPaths || []) {
+        if (totalChars >= MAX_TOTAL_CHARS) break;
+        try {
+          const file = await api.readFile(relPath);
+          if (file.isBinary || !file.content.trim()) continue;
+          const content =
+            file.content.length > MAX_FILE_CHARS
+              ? file.content.slice(0, MAX_FILE_CHARS) + '\n... [truncated]'
+              : file.content;
+          totalChars += content.length;
+          attachments.push({
+            kind: 'file',
+            path: relPath,
+            languageId: relPath.toLowerCase().endsWith('.md') ? 'markdown' : 'plaintext',
+            content,
+          });
+        } catch {
+          // skip unreadable files
+        }
+      }
+
+      const chat = await aiClient.createChat(st.scope, targetProfileId);
+      if (opts.title) {
+        await aiClient.renameChat(st.scope, chat.id, opts.title).catch(() => {});
+      }
+      await aiClient.sendPrompt(opts.prompt, attachments);
+      return true;
+    },
   };
 }

@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { EddyConfig } from '../shared/types.js';
+import { ensureSecretsMigrated, setSecret } from './secretsVault.js';
 
 export const DEFAULT_CONFIG: EddyConfig = {
   server: {
     port: 0,
     openOnStart: true,
+    shutdownOnClose: true,
   },
   browser: {
     mode: 'default',
@@ -74,6 +76,36 @@ export const DEFAULT_CONFIG: EddyConfig = {
       'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be concise, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
     profiles: [],
   },
+  jira: {
+    enabled: true,
+    baseUrl: '',
+    instanceType: 'auto',
+    authType: 'pat',
+    email: '',
+    tokenEnv: 'JIRA_TOKEN',
+    defaultProject: '',
+    defaultJql: 'assignee = currentUser() ORDER BY updated DESC',
+    maxResults: 50,
+    branchPrefix: 'feature/',
+    allowWriteActions: true,
+    workflow: {
+      runnerMode: 'ai-chat',
+      aiProfileId: '',
+      cliCommand: '',
+      showInsightsButton: true,
+      showDevelopButton: true,
+      autoDiscoverMdFiles: true,
+      projectMdFiles: [],
+      baseBranch: 'develop',
+      branchPattern: 'feature/{ID-TASK}-{slug-curto}',
+      commitPattern: 'Conventional Commits -> feat({ID-TASK}): descrição imperativa em minúsculo',
+      testCommand: '',
+      prTemplate: 'Resumo técnico, motivação, como testar e checklist de impacto',
+      defaultReviewers: '',
+      customInsightsPrompt: '',
+      customDevelopPrompt: '',
+    },
+  },
   terminal: {
     defaultShell: 'auto',
     fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
@@ -90,8 +122,9 @@ export const DEFAULT_CONFIG: EddyConfig = {
 };
 
 export function getConfigPaths(workspaceRoot: string) {
+  const globalDir = process.env.EDDY_HOME_DIR || path.join(os.homedir(), '.eddy');
   return {
-    global: path.join(os.homedir(), '.eddy', 'config.json'),
+    global: path.join(globalDir, 'config.json'),
     workspace: path.join(workspaceRoot, '.eddy', 'config.json'),
   };
 }
@@ -130,7 +163,42 @@ export function readJsonFileSafe(filePath: string): Record<string, unknown> {
   }
 }
 
+function sanitizeConfigSecrets(configData: Record<string, unknown>): Record<string, unknown> {
+  const clone = JSON.parse(JSON.stringify(configData)) as Record<string, unknown>;
+  // Never persist Jira token/password/passkey in config.json — move to encrypted vault
+  if (isPlainObject(clone.jira)) {
+    const jira = clone.jira as Record<string, unknown>;
+    for (const secretField of ['token', 'apiToken', 'pat', 'password', 'secret', 'passkey']) {
+      const val = jira[secretField];
+      if (typeof val === 'string' && val.trim()) {
+        setSecret('jira', 'token', val.trim());
+      }
+      if (secretField in jira) {
+        delete jira[secretField];
+      }
+    }
+  }
+  // Never persist AI profile apiKeys in config.json — move to encrypted vault
+  if (isPlainObject(clone.ai) && Array.isArray(clone.ai.profiles)) {
+    for (const prof of clone.ai.profiles) {
+      if (isPlainObject(prof) && typeof prof.id === 'string') {
+        for (const secretField of ['apiKey', 'token', 'password', 'secret', 'passkey']) {
+          const val = prof[secretField];
+          if (typeof val === 'string' && val.trim()) {
+            setSecret('ai', prof.id, val.trim());
+          }
+          if (secretField in prof) {
+            delete prof[secretField];
+          }
+        }
+      }
+    }
+  }
+  return clone;
+}
+
 export function loadConfig(workspaceRoot: string): EddyConfig {
+  ensureSecretsMigrated();
   const paths = getConfigPaths(workspaceRoot);
   const globalOverride = readJsonFileSafe(paths.global);
   const workspaceOverride = readJsonFileSafe(paths.workspace);
@@ -152,6 +220,7 @@ export function saveConfig(
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  fs.writeFileSync(targetPath, JSON.stringify(configData, null, 2) + '\n', 'utf8');
+  const sanitized = sanitizeConfigSecrets(configData);
+  fs.writeFileSync(targetPath, JSON.stringify(sanitized, null, 2) + '\n', 'utf8');
   return loadConfig(workspaceRoot);
 }

@@ -114,6 +114,16 @@ export interface GitHandlerHooks {
   ) => Promise<boolean>;
 }
 
+export interface JiraHandlerHooks {
+  handleRequest: (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    readBody: () => Promise<Record<string, unknown>>,
+  ) => Promise<boolean>;
+  onConfigChanged?: (config: EddyConfig) => void;
+}
+
 export interface EddyServerOptions {
   workspaceRoot: string;
   initialFile?: string;
@@ -125,6 +135,11 @@ export interface EddyServerOptions {
   debugHooks?: DebugHandlerHooks;
   aiHooks?: AiHandlerHooks;
   gitHooks?: GitHandlerHooks;
+  jiraHooks?: JiraHandlerHooks;
+  /** Called after all connected editor windows have closed and the grace period expires */
+  onAllClientsDisconnected?: () => void;
+  /** Grace period (ms) before triggering onAllClientsDisconnected to allow F5 page reloads (default: 2500) */
+  disconnectGraceMs?: number;
 }
 
 export interface EddyServerInstance {
@@ -169,6 +184,29 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   let currentConfig = options.config;
   const publicDir = path.resolve(__dirname, '../public');
   const clients = new Set<WebSocket>();
+  const disconnectGraceMs = options.disconnectGraceMs ?? 2500;
+  let hasHadClient = false;
+  let idleShutdownTimer: NodeJS.Timeout | null = null;
+
+  const cancelIdleShutdown = () => {
+    if (idleShutdownTimer) {
+      clearTimeout(idleShutdownTimer);
+      idleShutdownTimer = null;
+    }
+  };
+
+  const scheduleIdleShutdown = (delayMs = disconnectGraceMs) => {
+    if (!options.onAllClientsDisconnected || !hasHadClient) return;
+    if (clients.size > 0) return;
+    cancelIdleShutdown();
+    idleShutdownTimer = setTimeout(() => {
+      idleShutdownTimer = null;
+      if (clients.size === 0) {
+        options.onAllClientsDisconnected?.();
+      }
+    }, delayMs);
+    idleShutdownTimer.unref?.();
+  };
 
   const broadcast = (msg: WsServerMessage) => {
     const serialized = JSON.stringify(msg);
@@ -202,6 +240,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
         }
 
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
+          cancelIdleShutdown();
           const pyDiscovery = discoverPythonEnvironments(
             options.workspaceRoot,
             currentConfig.python?.interpreterPath || 'auto',
@@ -223,6 +262,19 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             configPaths: getConfigPaths(options.workspaceRoot),
           };
           sendJson(res, 200, bootstrap);
+          return;
+        }
+
+        if (pathname === '/api/client/closing' && req.method === 'POST') {
+          // Beacon fired on window/tab close; schedule grace shutdown once sockets drain
+          if (hasHadClient && clients.size <= 1) {
+            setTimeout(() => {
+              if (clients.size === 0) {
+                scheduleIdleShutdown(Math.min(1800, disconnectGraceMs));
+              }
+            }, 150).unref?.();
+          }
+          sendJson(res, 200, { ok: true });
           return;
         }
 
@@ -318,6 +370,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           options.lspHooks?.onConfigChanged?.(currentConfig);
           options.debugHooks?.onConfigChanged?.(currentConfig);
           options.aiHooks?.onConfigChanged?.(currentConfig);
+          options.jiraHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, {
             config: currentConfig,
             shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
@@ -335,6 +388,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           options.lspHooks?.onConfigChanged?.(currentConfig);
           options.debugHooks?.onConfigChanged?.(currentConfig);
           options.aiHooks?.onConfigChanged?.(currentConfig);
+          options.jiraHooks?.onConfigChanged?.(currentConfig);
           sendJson(res, 200, { config: currentConfig });
           return;
         }
@@ -351,6 +405,11 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (options.gitHooks) {
           const handled = await options.gitHooks.handleRequest(req, res, url, () => readJsonBody(req));
+          if (handled) return;
+        }
+
+        if (options.jiraHooks) {
+          const handled = await options.jiraHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
@@ -423,6 +482,8 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   });
 
   wss.on('connection', (ws) => {
+    hasHadClient = true;
+    cancelIdleShutdown();
     clients.add(ws);
     const send = (payload: WsServerMessage) => {
       if (ws.readyState === ws.OPEN) {
@@ -454,6 +515,9 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     ws.on('close', () => {
       clients.delete(ws);
       options.terminalHooks?.detachClient(ws);
+      if (clients.size === 0) {
+        scheduleIdleShutdown();
+      }
     });
   });
 
@@ -477,16 +541,29 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     authToken,
     broadcast,
     close: async () => {
+      cancelIdleShutdown();
       options.terminalHooks?.closeAll();
       options.lspHooks?.closeAll();
       options.debugHooks?.closeAll();
       options.aiHooks?.closeAll();
       await options.fsHooks?.close?.();
       for (const client of clients) {
-        client.close();
+        try {
+          client.terminate();
+        } catch {
+          // ignore
+        }
       }
-      await new Promise<void>((resolve) => wss.close(() => resolve()));
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      clients.clear();
+      server.closeIdleConnections?.();
+      server.closeAllConnections?.();
+      await Promise.race([
+        Promise.all([
+          new Promise<void>((resolve) => wss.close(() => resolve())),
+          new Promise<void>((resolve) => server.close(() => resolve())),
+        ]),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]);
     },
   };
 }

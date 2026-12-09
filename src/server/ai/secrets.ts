@@ -1,69 +1,21 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import type { AiModelProfile } from '../../shared/types.js';
+import {
+  deleteSecret,
+  getSecret,
+  getSecretsPath,
+  setSecret,
+} from '../secretsVault.js';
 
-interface EddySecretsFile {
-  aiApiKeys: Record<string, string>;
-}
+export { getSecretsPath };
 
-export function getSecretsPath(): string {
-  return path.join(os.homedir(), '.eddy', 'secrets.json');
-}
-
-function readSecretsFile(): EddySecretsFile {
-  const filePath = getSecretsPath();
-  try {
-    if (!fs.existsSync(filePath)) return { aiApiKeys: {} };
-    const raw = fs.readFileSync(filePath, 'utf8');
-    if (!raw.trim()) return { aiApiKeys: {} };
-    const parsed = JSON.parse(raw) as Partial<EddySecretsFile>;
-    const aiApiKeys =
-      parsed.aiApiKeys && typeof parsed.aiApiKeys === 'object' && !Array.isArray(parsed.aiApiKeys)
-        ? (parsed.aiApiKeys as Record<string, string>)
-        : {};
-    return { aiApiKeys };
-  } catch {
-    return { aiApiKeys: {} };
-  }
-}
-
-function writeSecretsFile(data: EddySecretsFile): void {
-  const filePath = getSecretsPath();
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
-    try {
-      fs.chmodSync(filePath, 0o600);
-    } catch {
-      // ignore chmod errors on unsupported filesystems
-    }
-  }
-}
+const AI_NAMESPACE = 'ai';
 
 export function setProfileApiKey(profileId: string, apiKey: string): void {
-  const secrets = readSecretsFile();
-  const trimmed = apiKey.trim();
-  if (!trimmed) {
-    delete secrets.aiApiKeys[profileId];
-  } else {
-    secrets.aiApiKeys[profileId] = trimmed;
-  }
-  writeSecretsFile(secrets);
+  setSecret(AI_NAMESPACE, profileId, apiKey);
 }
 
 export function deleteProfileApiKey(profileId: string): void {
-  const secrets = readSecretsFile();
-  if (profileId in secrets.aiApiKeys) {
-    delete secrets.aiApiKeys[profileId];
-    writeSecretsFile(secrets);
-  }
+  deleteSecret(AI_NAMESPACE, profileId);
 }
 
 export function isLocalBaseUrl(baseUrl?: string): boolean {
@@ -83,8 +35,7 @@ export interface ResolvedApiKey {
 }
 
 export function resolveProfileApiKey(profile: AiModelProfile): ResolvedApiKey {
-  const secrets = readSecretsFile();
-  const stored = secrets.aiApiKeys[profile.id];
+  const stored = getSecret(AI_NAMESPACE, profile.id);
   if (stored && stored.trim()) {
     return { key: stored.trim(), source: 'secret' };
   }

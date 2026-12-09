@@ -10,6 +10,8 @@ import type {
 export interface OpenTab {
   path: string;
   name: string;
+  kind?: 'file' | 'jira';
+  jiraKey?: string;
   languageId: string;
   languageLabel: string;
   content: string;
@@ -24,7 +26,7 @@ export interface OpenTab {
 }
 
 export type MarkdownViewMode = 'code' | 'split' | 'preview';
-export type SidebarTab = 'explorer' | 'debug' | 'git';
+export type SidebarTab = 'explorer' | 'debug' | 'git' | 'jira';
 
 export interface AppState {
   bootstrap: WorkspaceBootstrap | null;

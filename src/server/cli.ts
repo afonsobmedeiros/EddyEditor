@@ -8,12 +8,14 @@ import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
 import { FsService } from './fsService.js';
 import { createGitPlugin } from './git/index.js';
+import { createJiraPlugin } from './jira/index.js';
+import { runJiraCli } from './jira/jiraCli.js';
 import { LspManager } from './lspManager.js';
 import { startEddyServer } from './server.js';
 import { TerminalManager } from './terminalManager.js';
 import { startTrayIcon } from './tray.js';
 
-const EDDY_VERSION = '0.2.0-beta.1';
+const EDDY_VERSION = '0.3.0-beta.1';
 
 interface ParsedArgs {
   target: string;
@@ -24,6 +26,7 @@ interface ParsedArgs {
   userDataDir?: string;
   noOpen: boolean;
   noTray: boolean;
+  keepAlive: boolean;
   help: boolean;
   version: boolean;
 }
@@ -33,6 +36,7 @@ function parseCliArgs(argv: string[]): ParsedArgs {
     target: '.',
     noOpen: false,
     noTray: false,
+    keepAlive: false,
     help: false,
     version: false,
   };
@@ -55,6 +59,8 @@ function parseCliArgs(argv: string[]): ParsedArgs {
       result.noOpen = true;
     } else if (arg === '--no-tray') {
       result.noTray = true;
+    } else if (arg === '--keep-alive') {
+      result.keepAlive = true;
     } else if (arg === '--app') {
       result.appMode = true;
     } else if (arg === '--no-app') {
@@ -90,6 +96,7 @@ Eddy v${EDDY_VERSION} — Lightweight, reading-focused web code editor
 
 Usage:
   eddy [directory|file] [mode=app|mode=browser] [options]
+  eddy jira <action> [args] [options]
 
 Examples:
   eddy .                              Open current directory in dedicated App window (default)
@@ -98,6 +105,9 @@ Examples:
   eddy ./src/index.ts                 Open workspace with file focused
   eddy . --browser chrome             Launch using Chrome in App mode
   eddy . --no-open --port 4170        Start local server without opening a browser
+  eddy jira list --mine --open        List your open Jira tasks from the CLI
+  eddy jira view PROJ-123             Inspect a Jira issue from the CLI
+  eddy jira help                      Show all Jira CLI actions
 
 Options:
   mode=app | mode=browser    Launch mode (default: mode=app)
@@ -109,13 +119,20 @@ Options:
   --user-data-dir <path>     Isolated browser profile directory
   --no-open                  Do not launch a browser automatically
   --no-tray                  Disable system tray icon on Windows
+  --keep-alive               Keep server running in background after closing the editor window
   -v, --version              Show version
   -h, --help                 Show this help
 `.trim());
 }
 
 async function main() {
-  const args = parseCliArgs(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'jira') {
+    const exitCode = await runJiraCli(rawArgs.slice(1));
+    process.exit(exitCode);
+  }
+
+  const args = parseCliArgs(rawArgs);
 
   if (args.help) {
     printHelp();
@@ -151,6 +168,12 @@ async function main() {
   const debugPlugin = createDebugPlugin(workspaceRoot, config);
   const aiPlugin = createAiPlugin(workspaceRoot, config);
   const gitPlugin = createGitPlugin(workspaceRoot);
+  const jiraPlugin = createJiraPlugin(workspaceRoot, config);
+
+  const shouldShutdownOnClose =
+    !args.noOpen && !args.keepAlive && config.server.shutdownOnClose !== false;
+
+  let shutdownHandler: ((reason?: string) => Promise<void>) | null = null;
 
   const instance = await startEddyServer({
     workspaceRoot,
@@ -163,6 +186,12 @@ async function main() {
     debugHooks: debugPlugin,
     aiHooks: aiPlugin,
     gitHooks: gitPlugin,
+    jiraHooks: jiraPlugin,
+    onAllClientsDisconnected: shouldShutdownOnClose
+      ? () => {
+          void shutdownHandler?.('Editor window closed');
+        }
+      : undefined,
   });
 
   fsService.attachBroadcast(instance.broadcast);
@@ -174,16 +203,17 @@ async function main() {
   let shuttingDown = false;
   let trayHandle: ReturnType<typeof startTrayIcon> | null = null;
 
-  const shutdown = async () => {
+  const shutdown = async (reason?: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log('\n[eddy] Shutting down...');
+    console.log(reason ? `\n[eddy] ${reason} — shutting down...` : '\n[eddy] Shutting down...');
     if (trayHandle) {
       await trayHandle.dispose();
     }
     await instance.close();
     process.exit(0);
   };
+  shutdownHandler = shutdown;
 
   if (!args.noTray && process.platform === 'win32') {
     trayHandle = startTrayIcon({

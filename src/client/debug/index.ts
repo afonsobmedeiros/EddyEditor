@@ -22,8 +22,8 @@ export interface DebugHostBridge {
   getConfig: () => EddyConfig | null;
   isSidebarVisible: () => boolean;
   setSidebarVisible: (visible: boolean) => void;
-  getSidebarTab: () => 'explorer' | 'debug' | 'git';
-  setSidebarTab: (tab: 'explorer' | 'debug' | 'git') => void;
+  getSidebarTab: () => 'explorer' | 'debug' | 'git' | 'jira';
+  setSidebarTab: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
   openFileAtLine: (path: string, line: number, col?: number) => void;
   openSettingsTab: (tab: string) => void;
   notify: (msg: string) => void;
@@ -34,7 +34,7 @@ export interface DebugFeatureHandle {
   onBootstrap: (workspaceRoot: string, config: EddyConfig, adapters: DetectedDebugAdapter[]) => void;
   onConfigChanged: (config: EddyConfig, adapters?: DetectedDebugAdapter[]) => void;
   onFileOpened: (filePath: string) => void;
-  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git') => void;
+  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
   handleWsMessage: (msg: DebugWsServerMessage) => void;
   getEditorExtension: (filePath: string, config: EddyConfig) => Extension;
   getPaletteCommands: () => PaletteCommand[];
@@ -258,6 +258,17 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
       if (!debugStore.get().enabled) return [];
       return [
         { id: 'dbg-start', label: 'Debug: Start / Continue', shortcut: 'F5', run: startOrContinue },
+        {
+          id: 'dbg-start-iis',
+          label: 'Debug: Start .NET Web with IIS Express',
+          run: () => {
+            if (!debugStore.get().enabled) return;
+            debugStore.set({ selectedProfileId: '__auto_iis_express__', consoleOpen: true });
+            host.setSidebarVisible(true);
+            host.setSidebarTab('debug');
+            debugClient.start(host.getActiveFile());
+          },
+        },
         { id: 'dbg-stop', label: 'Debug: Stop Session', shortcut: 'Shift+F5', run: () => debugClient.stop() },
         { id: 'dbg-restart', label: 'Debug: Restart Session', shortcut: 'Ctrl+Shift+F5', run: () => debugClient.restart(host.getActiveFile()) },
         { id: 'dbg-sidebar', label: 'Debug: Toggle Run & Debug Sidebar', shortcut: 'Ctrl+Shift+D', run: toggleDebugSidebar },
