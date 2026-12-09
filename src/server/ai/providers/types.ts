@@ -1,4 +1,9 @@
-import type { AiImageAttachment, AiModelProfile } from '../../../shared/types.js';
+import type {
+  AiChatMode,
+  AiImageAttachment,
+  AiModelProfile,
+  AiToolCallRecord,
+} from '../../../shared/types.js';
 import type { AgentToolSchema } from '../toolRegistry.js';
 
 export interface ProviderToolCall {
@@ -16,6 +21,11 @@ export interface ProviderConversationMessage {
   toolName?: string;
 }
 
+export interface ProviderApprovalDecision {
+  decision: 'allow' | 'allow_always' | 'reject';
+  optionId?: string;
+}
+
 export interface ProviderStreamRequest {
   profile: AiModelProfile;
   apiKey: string;
@@ -24,14 +34,24 @@ export interface ProviderStreamRequest {
   tools?: AgentToolSchema[];
   workspaceRoot?: string;
   cliSessionId?: string;
+  mode?: AiChatMode;
+  autoApproveEdits?: boolean;
+  autoApproveCommands?: boolean;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
   onThoughtDelta?: (chunk: string) => void;
+  onToolUpdate?: (tool: AiToolCallRecord) => void;
+  requestApproval?: (
+    approvalId: string,
+    tool: AiToolCallRecord,
+    signal: AbortSignal,
+  ) => Promise<ProviderApprovalDecision>;
 }
 
 export interface ProviderStreamResult {
   content: string;
   toolCalls?: ProviderToolCall[];
+  recordedToolCalls?: AiToolCallRecord[];
   cliSessionId?: string;
 }
 

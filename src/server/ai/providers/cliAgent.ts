@@ -1,7 +1,13 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AiCliPreset, AiModelProfile } from '../../../shared/types.js';
+import type {
+  AiCliPreset,
+  AiModelProfile,
+  AiToolCallRecord,
+  AiToolKind,
+} from '../../../shared/types.js';
 import type { ProviderStreamRequest, ProviderStreamResult } from './types.js';
 
 function killProcessTree(child: ChildProcessWithoutNullStreams) {
@@ -83,13 +89,95 @@ function buildEffectivePrompt(req: ProviderStreamRequest, hasActiveSession: bool
     return latestText;
   }
 
-  // Otherwise format recent conversation context concisely so the CLI has full context
   const prior = req.messages
     .slice(0, -1)
     .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}:\n${m.content}`)
     .join('\n\n');
 
   return `Previous conversation context:\n${prior}\n\nCurrent request:\n${latestText}`;
+}
+
+function classifyClaudeToolKind(toolName: string): AiToolKind {
+  const n = (toolName || '').toLowerCase();
+  if (
+    n === 'write' ||
+    n === 'edit' ||
+    n === 'multiedit' ||
+    n === 'notebookedit' ||
+    n.includes('write') ||
+    n.includes('edit') ||
+    n.includes('delete')
+  ) {
+    return 'edit';
+  }
+  if (n === 'bash' || n === 'powershell' || n.includes('exec') || n.includes('shell') || n.includes('command')) {
+    return 'execute';
+  }
+  if (
+    n === 'read' ||
+    n === 'glob' ||
+    n === 'grep' ||
+    n === 'ls' ||
+    n === 'list' ||
+    n === 'websearch' ||
+    n === 'webfetch' ||
+    n.includes('read') ||
+    n.includes('search')
+  ) {
+    return 'read';
+  }
+  return 'other';
+}
+
+function extractFilePathFromInput(input: Record<string, unknown> | undefined, workspaceRoot?: string): string | undefined {
+  if (!input) return undefined;
+  const raw =
+    (typeof input.file_path === 'string' && input.file_path) ||
+    (typeof input.path === 'string' && input.path) ||
+    (typeof input.notebook_path === 'string' && input.notebook_path) ||
+    '';
+  if (!raw) return undefined;
+  if (workspaceRoot && path.isAbsolute(raw)) {
+    const rel = path.relative(workspaceRoot, raw);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return rel.split(path.sep).join('/');
+    }
+  }
+  return raw;
+}
+
+function buildToolTitle(toolName: string, input?: Record<string, unknown>, description?: string, workspaceRoot?: string): string {
+  if (description && description.trim()) {
+    return `${toolName}: ${description.trim()}`;
+  }
+  const fp = extractFilePathFromInput(input, workspaceRoot);
+  if (fp) return `${toolName} ${fp}`;
+  if (input && typeof input.command === 'string' && input.command.trim()) {
+    const cmd = input.command.trim();
+    return `${toolName}: ${cmd.length > 90 ? cmd.slice(0, 89) + '…' : cmd}`;
+  }
+  if (input && typeof input.pattern === 'string') {
+    return `${toolName}: ${input.pattern}`;
+  }
+  return toolName;
+}
+
+function summarizeToolResultContent(content: unknown): string {
+  if (typeof content === 'string') return content.slice(0, 2000);
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string') {
+          return (item as { text: string }).text;
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 2000);
+  }
+  return '';
 }
 
 export async function streamCliAgent(
@@ -109,6 +197,7 @@ export async function streamCliAgent(
   const canResume = Boolean(req.cliSessionId && (preset === 'antigravity' || preset === 'claude'));
   const prompt = buildEffectivePrompt(req, canResume);
   const extraArgs = req.profile.cliArgs || [];
+  const useInteractiveClaudeControl = preset === 'claude' && Boolean(req.requestApproval);
 
   let args: string[];
   if (preset === 'antigravity') {
@@ -122,34 +211,58 @@ export async function streamCliAgent(
       `--print=${prompt}`,
     ];
   } else if (preset === 'claude') {
-    args = [
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      ...(req.profile.model ? ['--model', req.profile.model] : []),
-      ...(canResume && req.cliSessionId ? ['--resume', req.cliSessionId] : []),
-      ...extraArgs,
-      '-p',
-      prompt,
-    ];
+    if (useInteractiveClaudeControl) {
+      // Bidirectional stream-json control protocol so Eddy prompts the user interactively for permissions!
+      args = [
+        '-p',
+        '--verbose',
+        '--output-format',
+        'stream-json',
+        '--input-format',
+        'stream-json',
+        '--permission-prompt-tool',
+        'stdio',
+        '--permission-prompts',
+        'host',
+        ...(req.profile.model ? ['--model', req.profile.model] : []),
+        ...(canResume && req.cliSessionId ? ['--resume', req.cliSessionId] : []),
+        ...extraArgs,
+      ];
+    } else {
+      args = [
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        ...(req.profile.model ? ['--model', req.profile.model] : []),
+        ...(canResume && req.cliSessionId ? ['--resume', req.cliSessionId] : []),
+        ...extraArgs,
+        '-p',
+        prompt,
+      ];
+    }
   } else if (preset === 'gemini-cli') {
+    const autoAll = req.mode !== 'ask' && Boolean(req.autoApproveEdits && req.autoApproveCommands);
+    const hasApprovalFlag = extraArgs.some((a) => a.includes('approval-mode') || a === '-y' || a === '--yolo');
     args = [
       '--output-format',
       'stream-json',
       ...(req.profile.model ? ['-m', req.profile.model] : []),
+      ...(autoAll && !hasApprovalFlag ? ['--approval-mode', 'yolo'] : []),
       ...extraArgs,
       '-p',
       prompt,
     ];
   } else if (preset === 'codex') {
+    const autoAll = req.mode !== 'ask' && Boolean(req.autoApproveEdits && req.autoApproveCommands);
+    const hasAutoFlag = extraArgs.some((a) => a.includes('full-auto') || a.includes('approval'));
     args = [
       'exec',
       ...(req.profile.model ? ['-m', req.profile.model] : []),
+      ...(autoAll && !hasAutoFlag ? ['--full-auto'] : []),
       ...extraArgs,
       prompt,
     ];
   } else {
-    // Custom CLI command: substitute {prompt} / {model} placeholders or append prompt
     const hasPlaceholder = extraArgs.some((a) => a.includes('{prompt}'));
     args = extraArgs.map((a) =>
       a.replace(/\{prompt\}/g, prompt).replace(/\{model\}/g, req.profile.model || ''),
@@ -170,11 +283,25 @@ export async function streamCliAgent(
       env: { ...process.env },
     });
 
-    // Close stdin immediately so non-interactive CLIs never hang waiting for EOF
-    try {
-      child.stdin.end();
-    } catch {
-      // ignore
+    if (useInteractiveClaudeControl) {
+      // Send initial user message via stream-json stdin and keep stdin open for control_response replies
+      try {
+        child.stdin.write(
+          JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: prompt },
+          }) + '\n',
+        );
+      } catch {
+        // ignore write failure; child.on('close') will surface error
+      }
+    } else {
+      // Close stdin immediately so non-interactive CLIs never hang waiting for EOF
+      try {
+        child.stdin.end();
+      } catch {
+        // ignore
+      }
     }
 
     let stdoutBuffer = '';
@@ -184,6 +311,9 @@ export async function streamCliAgent(
     let discoveredSessionId: string | undefined = req.cliSessionId;
     let streamError: string | null = null;
     let settled = false;
+
+    const toolRecords = new Map<string, AiToolCallRecord>();
+    const sessionAllowedKinds = new Set<AiToolKind>();
 
     const finishError = (err: Error) => {
       if (settled) return;
@@ -218,6 +348,134 @@ export async function streamCliAgent(
       req.onDelta(delta);
     };
 
+    const sendClaudeControlResponse = (requestId: string, body: Record<string, unknown>) => {
+      if (!child.stdin.writable) return;
+      try {
+        child.stdin.write(
+          JSON.stringify({
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: requestId,
+              response: body,
+            },
+          }) + '\n',
+        );
+      } catch {
+        // ignore closed stdin
+      }
+    };
+
+    const handleClaudePermissionRequest = async (obj: Record<string, unknown>) => {
+      const requestId = String(obj.request_id || '');
+      const cr = (obj.request && typeof obj.request === 'object' ? obj.request : {}) as Record<string, unknown>;
+      if (!requestId || cr.subtype !== 'can_use_tool') return;
+
+      const toolName = String(cr.tool_name || cr.display_name || 'Tool');
+      const input = (cr.input && typeof cr.input === 'object' ? cr.input : {}) as Record<string, unknown>;
+      const description = typeof cr.description === 'string' ? cr.description : undefined;
+      const toolId = String(cr.tool_use_id || `claude-perm-${requestId}`);
+      const toolKind = classifyClaudeToolKind(toolName);
+      const filePath = extractFilePathFromInput(input, req.workspaceRoot);
+      const title = buildToolTitle(toolName, input, description, req.workspaceRoot);
+
+      // Ask mode: allow read-only tools automatically, reject writes/commands
+      if (req.mode === 'ask') {
+        if (toolKind === 'read') {
+          sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        } else {
+          sendClaudeControlResponse(requestId, {
+            behavior: 'deny',
+            message: 'Ask mode is read-only. Switch to Agent mode to allow file writes or commands.',
+          });
+        }
+        return;
+      }
+
+      // Agent mode: auto-allow reads and user-configured/session-approved kinds
+      if (toolKind === 'read') {
+        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        return;
+      }
+      if (toolKind === 'edit' && (req.autoApproveEdits || sessionAllowedKinds.has('edit'))) {
+        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        return;
+      }
+      if (toolKind === 'execute' && (req.autoApproveCommands || sessionAllowedKinds.has('execute'))) {
+        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        return;
+      }
+      if (sessionAllowedKinds.has(toolKind)) {
+        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        return;
+      }
+
+      if (!req.requestApproval) {
+        sendClaudeControlResponse(requestId, { behavior: 'deny', message: 'No approval handler configured' });
+        return;
+      }
+
+      const approvalId = `claude-appr-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+      const existing = toolRecords.get(toolId);
+      const record: AiToolCallRecord = {
+        ...(existing || {
+          id: toolId,
+          name: toolName,
+          title,
+          kind: toolKind,
+          status: 'pending_approval',
+        }),
+        title,
+        args: input,
+        filePath: filePath || existing?.filePath,
+        status: 'pending_approval',
+        approvalId,
+        approvalOptions: [
+          { id: 'allow', label: 'Approve', kind: 'allow' },
+          { id: 'allow_always', label: 'Approve Always (Session)', kind: 'allow_always' },
+          { id: 'reject', label: 'Reject', kind: 'reject' },
+        ],
+      };
+
+      toolRecords.set(toolId, record);
+      req.onToolUpdate?.({ ...record });
+
+      try {
+        const decision = await req.requestApproval(approvalId, { ...record }, req.signal);
+        record.approvalId = undefined;
+        record.approvalOptions = undefined;
+
+        if (decision.decision === 'reject') {
+          record.status = 'rejected';
+          record.error = 'Rejected by user';
+          req.onToolUpdate?.({ ...record });
+          sendClaudeControlResponse(requestId, {
+            behavior: 'deny',
+            message: 'User rejected this action in Eddy.',
+          });
+        } else {
+          if (decision.decision === 'allow_always') {
+            sessionAllowedKinds.add(toolKind);
+          }
+          record.status = 'running';
+          req.onToolUpdate?.({ ...record });
+          sendClaudeControlResponse(requestId, {
+            behavior: 'allow',
+            updatedInput: input,
+          });
+        }
+      } catch {
+        record.approvalId = undefined;
+        record.approvalOptions = undefined;
+        record.status = 'rejected';
+        req.onToolUpdate?.({ ...record });
+        sendClaudeControlResponse(requestId, {
+          behavior: 'deny',
+          message: 'Approval cancelled.',
+        });
+      }
+    };
+
     const handleNdjsonLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed) return;
@@ -228,7 +486,6 @@ export async function streamCliAgent(
       }
 
       if (!trimmed.startsWith('{')) {
-        // Non-JSON status lines from some CLIs
         if (preset === 'gemini-cli') {
           emitDelta(line + '\n');
         }
@@ -238,7 +495,6 @@ export async function streamCliAgent(
       try {
         const obj = JSON.parse(trimmed) as Record<string, unknown>;
 
-        // Capture conversation/session ID
         if (typeof obj.conversation_id === 'string' && obj.conversation_id) {
           discoveredSessionId = obj.conversation_id;
         } else if (typeof obj.session_id === 'string' && obj.session_id) {
@@ -275,20 +531,101 @@ export async function streamCliAgent(
           return;
         }
 
-        // Claude Code stream-json format
+        // Claude Code stream-json + bidirectional control protocol
         if (preset === 'claude') {
+          if (obj.type === 'control_request') {
+            void handleClaudePermissionRequest(obj);
+            return;
+          }
+
           if (obj.type === 'content_block_delta') {
-            const delta = obj.delta as { type?: string; text?: string } | undefined;
+            const delta = obj.delta as { type?: string; text?: string; thinking?: string } | undefined;
             if (delta?.type === 'text_delta' && delta.text) emitDelta(delta.text);
-          } else if (obj.type === 'assistant' && obj.message && typeof obj.message === 'object') {
-            const message = obj.message as { content?: Array<{ type?: string; text?: string }> };
-            const text = (message.content || [])
-              .filter((c) => c.type === 'text' && typeof c.text === 'string')
-              .map((c) => c.text!)
-              .join('');
-            if (text && !fullContent) emitDelta(text);
-          } else if (obj.type === 'result' && typeof obj.result === 'string') {
-            finalResultText = obj.result;
+            else if (delta?.type === 'thinking_delta' && delta.thinking) req.onThoughtDelta?.(delta.thinking);
+            return;
+          }
+
+          if (obj.type === 'assistant' && obj.message && typeof obj.message === 'object') {
+            const message = obj.message as {
+              content?: Array<{
+                type?: string;
+                text?: string;
+                thinking?: string;
+                id?: string;
+                name?: string;
+                input?: Record<string, unknown>;
+              }>;
+            };
+            for (const block of message.content || []) {
+              if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) {
+                req.onThoughtDelta?.(block.thinking);
+              } else if (block.type === 'text' && typeof block.text === 'string' && block.text) {
+                // Separate multi-step assistant messages cleanly
+                emitDelta(fullContent && !fullContent.endsWith('\n') ? `\n\n${block.text}` : block.text);
+              } else if (block.type === 'tool_use' && block.id && block.name) {
+                const toolKind = classifyClaudeToolKind(block.name);
+                const filePath = extractFilePathFromInput(block.input, req.workspaceRoot);
+                const record: AiToolCallRecord = {
+                  id: block.id,
+                  name: block.name,
+                  title: buildToolTitle(block.name, block.input, undefined, req.workspaceRoot),
+                  kind: toolKind,
+                  status: 'running',
+                  args: block.input,
+                  filePath,
+                };
+                toolRecords.set(block.id, record);
+                req.onToolUpdate?.({ ...record });
+              }
+            }
+            return;
+          }
+
+          if (obj.type === 'user' && obj.message && typeof obj.message === 'object') {
+            const message = obj.message as {
+              content?: Array<{
+                type?: string;
+                tool_use_id?: string;
+                content?: unknown;
+                is_error?: boolean;
+              }>;
+            };
+            for (const block of message.content || []) {
+              if (block.type === 'tool_result' && block.tool_use_id) {
+                const existing = toolRecords.get(block.tool_use_id);
+                if (existing) {
+                  const summary = summarizeToolResultContent(block.content);
+                  existing.approvalId = undefined;
+                  existing.approvalOptions = undefined;
+                  if (block.is_error) {
+                    if (existing.status !== 'rejected') existing.status = 'failed';
+                    existing.error = summary || existing.error || 'Tool execution failed';
+                  } else {
+                    existing.status = 'completed';
+                    if (summary) existing.output = summary;
+                  }
+                  req.onToolUpdate?.({ ...existing });
+                }
+              }
+            }
+            return;
+          }
+
+          if (obj.type === 'result') {
+            if (typeof obj.result === 'string') {
+              finalResultText = obj.result;
+            }
+            if (obj.is_error === true && typeof obj.result === 'string' && obj.result) {
+              streamError = obj.result;
+            }
+            if (useInteractiveClaudeControl) {
+              try {
+                child.stdin.end();
+              } catch {
+                // ignore
+              }
+            }
+            return;
           }
           return;
         }
@@ -354,6 +691,7 @@ export async function streamCliAgent(
       finishOk({
         content: (fullContent || finalResultText).trimEnd(),
         cliSessionId: discoveredSessionId,
+        recordedToolCalls: toolRecords.size > 0 ? Array.from(toolRecords.values()) : undefined,
       });
     });
   });

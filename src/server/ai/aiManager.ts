@@ -835,6 +835,9 @@ export class AiManager {
           messages: providerMessages,
           workspaceRoot: this.workspaceRoot,
           cliSessionId: reusableCliSessionId,
+          mode,
+          autoApproveEdits: Boolean(this.config.ai?.autoApproveEdits),
+          autoApproveCommands: Boolean(this.config.ai?.autoApproveCommands),
           signal: controller.signal,
           onDelta: (delta) => {
             accumulated += delta;
@@ -847,10 +850,15 @@ export class AiManager {
             });
           },
           onThoughtDelta: emitThoughtDelta,
+          onToolUpdate: emitToolUpdate,
+          requestApproval: (approvalId, _tool, sig) => this.waitForApproval(approvalId, sig),
         });
         if (result.cliSessionId) {
           session.cliSessionId = result.cliSessionId;
           session.cliSessionProfileId = profile.id;
+        }
+        if (result.recordedToolCalls && result.recordedToolCalls.length > 0 && recordedToolCalls.length === 0) {
+          recordedToolCalls = result.recordedToolCalls;
         }
         finalText = result.content || accumulated;
       }
