@@ -1,6 +1,6 @@
 {
   "name": "eddy-editor",
-  "version": "0.2.0-beta.1",
+  "version": "0.3.0-beta.1",
   "description": "Eddy — Lightweight, customizable, reading-focused web code editor launched from the CLI",
   "type": "module",
   "bin": {

@@ -4,6 +4,41 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [v0.3.0-beta.1] — 2026-12-09
+
+> **Full Changelog / Diff:** [`v0.2.0-beta.1...v0.3.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.2.0-beta.1...v0.3.0-beta.1)
+
+### Novidades (Added)
+- **Plugin Isolado de Integração com Jira (`Ctrl+Shift+J` + CLI `eddy jira`):**
+  - Arquitetura 100% isolada (`src/shared/jiraTypes.ts`, `src/server/jira/`, `src/client/jira/`) com kill-switch (`jira.enabled`), suporte automático a **Jira Server / Data Center (REST v2 + PAT Bearer)** e **Jira Cloud (REST v3 + Basic Auth)**, além de modo somente leitura configurável (`allowWriteActions`).
+  - **Sidebar & Editor de Tasks:** aba **Jira** no topo da sidebar (`Explorer | Debug | Git | Jira`) agrupada por status, filtros rápidos (*Assigned to Me*, *Active Sprint*, *Open Tasks*) e busca JQL; abertura de cada task como aba rica com descrição em Markdown, transição de status, edição inline, comentários, vínculo/criação de branch Git, **Original Estimate & Time Tracking** e **Log Work** (modal + histórico de worklogs + permissão `WORK_ON_ISSUES`).
+  - **CLI `eddy jira <ação>` com verificação de permissões (`/mypermissions`):** subcomandos `status`, `config`, `list`, `view`, `create`, `edit`, `transition`, `comment`, `assign`, `worklog` (`log-work`), `link-branch`, `insights`, `approve-insights` e `develop`, bloqueando automaticamente qualquer ação não autorizada no servidor Jira (`JIRA_PERMISSION_DENIED`).
+- **Workflow de IA para Tasks do Jira (`Gerar Insights` & `Desenvolver Task`):**
+  - Cria automaticamente a pasta **não trackeada** `.insights/<JIRA_ID>/` na raiz do projeto (excluída via `.git/info/exclude`), salva o snapshot `00-jira-task.md`, descobre arquivos `.md` de documentação do projeto e executa a CLI de IA configurada (no **AI Chat Panel em modo Agent** ou no **Terminal Integrado**).
+  - **Trava de Aprovação dos Insights:** o botão **Desenvolver Task** só é habilitado quando existem arquivos reais de insights em `.insights/<JIRA_ID>/` **e** o usuário marca explicitamente **"Insights revisados e aprovados"** na seção *Insights & Contexto* (persistido em `.insights/<JIRA_ID>/.meta.json` e também controlável via `eddy jira approve-insights`).
+  - **Prompts 100% Customizáveis & Visibilidade Configurável:** em *Configurações → Jira*, o usuário pode exibir/ocultar individualmente os botões **Gerar Insights** e **Desenvolver Task**, editar livremente os prompts com variáveis (`{{KEY}}`, `{{SUMMARY}}`, `{{INSIGHTS_DIR}}`, `{{TEAM_STANDARDS}}`, etc.), carregar o modelo padrão ou restaurar o padrão com 1 clique.
+- **Cofre Unificado de Segredos Criptografado (`src/server/secretsVault.ts`):**
+  - Todo segredo do editor (tokens Jira PAT/API, chaves de API de IA, senhas, passkeys) passa a ser criptografado em repouso com **AES-256-GCM** (IV aleatório de 12 bytes + AAD por namespace) em `~/.eddy/secrets.json` (formato v2), com chave mestra protegida por **Windows DPAPI (`CurrentUser`)** em `~/.eddy/.vault.key` (e PBKDF2 + `0600` em POSIX).
+  - Migração automática de chaves legadas v1 em texto puro e sanitização automática de qualquer campo sensível em `config.json`.
+- **Permissões Interativas do Claude Code no AI Chat (Protocolo Bidirecional `stream-json`):**
+  - Reescrita do runner `claude` em `src/server/ai/providers/cliAgent.ts` usando `--output-format stream-json --input-format stream-json --permission-prompt-tool stdio --permission-prompts host`, convertendo cada `control_request` (`can_use_tool`) em cards interativos de **Approve / Approve Always / Reject** diretamente no painel AI Chat (com status ao vivo das ferramentas e reasoning/thinking), eliminando negações silenciosas de escrita de arquivos.
+- **Depuração .NET Web com IIS Express & Local IIS (`w3wp.exe`) + `netcoredbg` 1-Clique:**
+  - Novo módulo `src/server/debug/iisSupport.ts` com detecção automática de **IIS Express** e **AspNetCoreModuleV2**, geração de `applicationhost.config` temporário (sem sujar o repositório, com binding dual `localhost` + `127.0.0.1`), modelos In-Process e Out-of-Process, descoberta ao vivo de processos **`w3wp.exe`** do Local IIS para attach e templates `+ .NET IIS Express` / `+ .NET IIS (w3wp)` no modal de Launch Profiles.
+  - Instalador automático de 1 clique para **`netcoredbg`** (`src/server/debug/netcoredbgInstaller.ts` + `NetcoredbgPrompt.ts`) quando projetos `.NET` são abertos sem o depurador instalado.
+- **Plugin Isolado de Controle de Versão Git (`Ctrl+Shift+G`):**
+  - Aba dedicada **Git** na sidebar (`src/server/git/` + `src/client/git/`) com árvore/lista de arquivos alterados e criados, filtros (*All* / *Tracked* / *Created*), suporte completo a **monorepos** (detecção de `.git` ancestral + alternador de escopo **Repo | Folder** + herança de `.gitignore` pai + busca em listas com 1.000+ branches), visualizador de diff colorido (`gitDiffRenderer.ts`), indicadores visuais no Explorer, Abas, Status Bar e gutter do editor, e todas as **10 operações Git agrupadas** (Add, Commit, Amend, Pull, Push, Merge, Rebase, Squash, Reset, Revert).
+- **Roslyn LSP C# com Paridade Visual Studio 2026:**
+  - Detecção automática do `Microsoft.CodeAnalysis.LanguageServer` oficial (incluindo `BuildHost-net472` para `.NET Framework 4.x`), Pull Diagnostics (`textDocument/diagnostic`), resolução dinâmica de `.sln`/`.slnx`/`.csproj` em monorepos, namespaces não importados e `isIncomplete` para listas extensas de membros.
+- **Auto-Encerramento ao Fechar a Janela do Editor:**
+  - Ao fechar a última janela/aba do Eddy, o servidor aguarda um período de carência (permitindo recarregamentos `F5` sem queda) e encerra automaticamente o processo Node, ícone da bandeja, servidores LSP, depurador e terminais. Use `--keep-alive` ou `--no-open` para manter o servidor ativo em segundo plano.
+
+### Melhorias & Correções (Changed & Fixed)
+- Corrigida a geração de `applicationhost.config` do IIS Express para evitar duplicação de `AspNetCoreModuleV2` em `<modules>` (HTTP 500.19) e rejeição de `127.0.0.1` (HTTP 400).
+- Corrigido o layout de checkboxes com tags `<code>` em Configurações → Jira para evitar quebras de linha indesejadas.
+- Suporte a `EDDY_HOME_DIR` em `config.ts` e `secretsVault.ts` para testes e perfis completamente isolados.
+
+---
+
 ## [v0.2.0-beta.1] — 2026-12-08
 
 > **Full Changelog / Diff:** [`v0.1.0-beta.1...v0.2.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.1.0-beta.1...v0.2.0-beta.1)

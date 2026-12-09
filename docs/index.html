@@ -18,16 +18,16 @@
         <a class="brand" href="#">
           <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
           <span>Eddy</span>
-          <span class="badge">v0.2.0-beta.1</span>
+          <span class="badge">v0.3.0-beta.1</span>
         </a>
 
         <nav class="topnav" aria-label="Navegação principal">
           <a href="#screenshots">Screenshots</a>
           <a href="#instalacao">Instalação</a>
+          <a href="#jira">Jira &amp; Insights</a>
+          <a href="#git">Git</a>
           <a href="#ia">IA &amp; Ctrl+K</a>
-          <a href="#editor">Editor</a>
-          <a href="#lsp">LSP</a>
-          <a href="#debug">Debug</a>
+          <a href="#debug">Debug &amp; IIS</a>
           <a href="#atalhos">Atalhos</a>
           <a href="#changelog">Changelog</a>
         </nav>
@@ -53,14 +53,14 @@
         <img class="hero-logo" src="./assets/eddy.svg" alt="Eddy Logo" />
         <div class="hero-eyebrow">
           <span class="hero-dot"></span>
-          <span>Nova Release Beta v0.2.0-beta.1 — AI Chat &amp; Agent, Ctrl+K, Ícones SVG &amp; UI Responsiva</span>
+          <span>Nova Release Beta v0.3.0-beta.1 — Jira &amp; AI Insights, Git Monorepo, .NET IIS Debug &amp; Cofre AES-256-GCM</span>
         </div>
         <h1>Editor de código leve, focado em leitura e lançado pelo terminal.</h1>
         <p class="hero-sub">
-          Abra qualquer diretório com <code>eddy .</code> em uma janela dedicada de aplicativo, com
-          <strong>AI Chat &amp; Agent</strong> (Antigravity PRO, Gemini, Claude, Ollama, MCP), edição inline
-          <strong>Ctrl+K</strong> com diff, autocomplete multi-LSP, preview Markdown GFM, terminal
-          integrado e depurador plug &amp; play.
+          Abra qualquer diretório com <code>eddy .</code> em uma janela dedicada com encerramento automático ao fechar,
+          <strong>Integração Jira + AI Insights &amp; Log Work</strong>, <strong>Git Source Control</strong> completo,
+          <strong>AI Chat &amp; Agent</strong> (permissões interativas no Claude Code, Antigravity PRO, Gemini, MCP),
+          depuração <strong>.NET IIS Express / Local IIS</strong>, Roslyn LSP e preview Markdown GFM.
         </p>
 
         <div class="hero-cta">
@@ -70,11 +70,11 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            Baixar Eddy v0.2.0-beta.1
+            Baixar Eddy v0.3.0-beta.1
           </a>
           <a
             class="btn btn-secondary"
-            href="https://github.com/afonsobmedeiros/EddyEditor/releases/tag/v0.2.0-beta.1"
+            href="https://github.com/afonsobmedeiros/EddyEditor/releases/tag/v0.3.0-beta.1"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -84,21 +84,21 @@
 
         <div class="hero-terminal" aria-label="Exemplo de comando">
           <span class="prompt">$</span>
-          <span>eddy .</span>
+          <span>eddy . &nbsp;# ou: eddy jira list</span>
         </div>
 
         <p class="hero-meta">
-          Pacote standalone (Node.js embutido) &bull; Interface responsiva com ícones SVG &bull; 100% localhost seguro (<code>127.0.0.1</code>)
+          Pacote standalone (Node.js embutido) &bull; Cofre AES-256-GCM + DPAPI &bull; 100% localhost seguro (<code>127.0.0.1</code>)
         </p>
 
         <div
           class="hero-preview"
-          data-lightbox-src="./assets/screenshots/01-editor-ai-chat.png"
-          data-lightbox-caption="Eddy v0.2.0-beta.1 — Editor CodeMirror 6 com Explorer de ícones SVG e painel AI Chat & Agent (Thinking, seletor de esforço e regras do projeto)."
+          data-lightbox-src="./assets/screenshots/08-jira-integration.png"
+          data-lightbox-caption="Eddy v0.3.0-beta.1 — Integração completa com Jira: Sidebar agrupada, Original Estimate, Log Work, Insights & Contexto (.insights/<KEY>/) com aprovação obrigatória e prompts customizáveis."
         >
           <img
-            src="./assets/screenshots/01-editor-ai-chat.png"
-            alt="Eddy v0.2.0-beta.1 em execução com editor TypeScript e painel de AI Chat"
+            src="./assets/screenshots/08-jira-integration.png"
+            alt="Eddy v0.3.0-beta.1 em execução com Integração Jira, Insights aprovados, Original Estimate e Log Work"
             loading="eager"
           />
         </div>
@@ -106,51 +106,51 @@
 
       <section class="highlights" aria-label="Destaques do Eddy">
         <article class="card">
-          <h3>AI Chat, Agent Mode &amp; Ctrl+K</h3>
+          <h3>Jira, AI Insights &amp; Log Work</h3>
           <p>
-            Plugin isolado com suporte a <strong>Antigravity PRO (ACP)</strong>, Gemini, Claude, OpenAI e Ollama.
-            Inclui <strong>Ctrl+K</strong> com diff, cards de Thinking, anexos de imagem (<code>Ctrl+V</code>),
-            regras (<code>.eddy/rules.md</code>) e servidores <strong>MCP</strong>.
+            Aba <strong>Jira</strong> (<code>Ctrl+Shift+J</code>) e CLI <code>eddy jira</code> com verificação de permissões,
+            <strong>Original Estimate</strong>, <strong>Log Work</strong>, pasta não trackeada <code>.insights/&lt;KEY&gt;/</code>,
+            trava de aprovação humana e prompts 100% customizáveis.
           </p>
         </article>
 
         <article class="card">
-          <h3>Modo App, Ícones SVG &amp; UI Responsiva</h3>
+          <h3>AI Chat, Agent &amp; Permissões Interativas</h3>
           <p>
-            <code>eddy .</code> abre em janela dedicada com bandeja do sistema, ícones SVG nítidos em todos os
-            menus, <em>Open Containing Folder</em> e layout responsivo com drawers em telas estreitas.
+            Suporte a <strong>Claude Code</strong> (aprovação interativa bidirecional de ferramentas), <strong>Antigravity PRO (ACP)</strong>,
+            Gemini, OpenAI e Ollama, <strong>Ctrl+K</strong> com diff, Thinking, imagens (<code>Ctrl+V</code>), regras e <strong>MCP</strong>.
           </p>
         </article>
 
         <article class="card">
-          <h3>Multi-LSP &amp; Autocomplete</h3>
+          <h3>Git Source Control &amp; Monorepos</h3>
           <p>
-            Suporte nativo a 13 servidores LSP (C#, Python, JS/TS, HTML, CSS, JSON, SQL, Java, XML,
-            PowerShell) com <code>Ctrl+.</code> Quick Import, Signature Help, Hover e Go-to-Definition.
+            Aba <strong>Git</strong> (<code>Ctrl+Shift+G</code>) com árvore de alterações, alternador <code>Repo | Folder</code>,
+            herança de <code>.gitignore</code> pai, diff colorido, indicadores no Explorer/Gutter e todas as <strong>10 operações Git</strong>.
           </p>
         </article>
 
         <article class="card">
-          <h3>Markdown Preview (GFM)</h3>
+          <h3>Debug .NET IIS Express, w3wp &amp; DAP</h3>
           <p>
-            Modos <code>Code</code>, <code>Split</code> e <code>Preview</code> com tabelas, checklists,
-            GitHub Alerts, fórmulas KaTeX, diagramas Mermaid e imagens locais do workspace.
+            Depuração Plug &amp; Play para Python, Node/TS, Ruby e <strong>C#/.NET</strong> com instalador <code>netcoredbg</code>
+            1-clique, <strong>IIS Express</strong> automático e attach em <strong>Local IIS (<code>w3wp.exe</code>)</strong>.
           </p>
         </article>
 
         <article class="card">
-          <h3>Debug Plug &amp; Play (Aba DAP)</h3>
+          <h3>Cofre Criptografado AES-256-GCM</h3>
           <p>
-            Aba <strong>Explorer | Debug</strong> dedicada no topo da sidebar para Python, JS/TS, C#/.NET e Ruby
-            com breakpoints, Watch, Call Stack, Console REPL e kill-switch em Configurações.
+            Todos os tokens PAT, API keys e senhas são criptografados em repouso em <code>~/.eddy/secrets.json</code>
+            com chave protegida por <strong>Windows DPAPI</strong> (ou PBKDF2 em POSIX), nunca gravados em <code>config.json</code>.
           </p>
         </article>
 
         <article class="card">
-          <h3>Terminal Multi-Instância</h3>
+          <h3>Roslyn LSP, Markdown GFM &amp; Auto-Shutdown</h3>
           <p>
-            Terminais reais (<code>node-pty</code> + <code>xterm.js</code>) com múltiplas sessões,
-            PowerShell, CMD, Git Bash, WSL e ativação automática de <code>venv</code> Python.
+            Roslyn LSP com paridade Visual Studio 2026 (Pull Diagnostics + monorepos), preview Markdown (GFM + KaTeX + Mermaid),
+            terminal PTY multi-instância e encerramento automático limpo ao fechar a janela.
           </p>
         </article>
       </section>
@@ -159,11 +159,73 @@
         <div class="showcase-header">
           <h2>Demonstração das Principais Funcionalidades</h2>
           <p>
-            Capturas reais do Eddy <code>v0.2.0-beta.1</code> em execução. Clique em qualquer imagem para ampliar.
+            Capturas reais do Eddy <code>v0.3.0-beta.1</code> em execução. Clique em qualquer imagem para ampliar.
           </p>
         </div>
 
         <div class="showcase-grid">
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/08-jira-integration.png"
+              data-lightbox-caption="Integração Jira (Ctrl+Shift+J): Sidebar agrupada por status, Original Estimate, Log Work, vínculo de branch Git, pasta não trackeada .insights/<KEY>/ e trava de aprovação para habilitar Desenvolver Task."
+            >
+              <img src="./assets/screenshots/08-jira-integration.png" alt="Integração Jira no Eddy com Insights aprovados, Original Estimate e Log Work" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Jira, Insights &amp; Log Work</h3>
+                <span class="badge">Ctrl+Shift+J</span>
+              </div>
+              <p>
+                Gerencie tasks, registre horas (<strong>Log Work</strong>), gere documentos em <code>.insights/&lt;KEY&gt;/</code>
+                com prompts personalizáveis e aprove antes de liberar o botão <strong>Desenvolver Task</strong>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/07-git-source-control.png"
+              data-lightbox-caption="Git Source Control (Ctrl+Shift+G): árvore de alterações, filtros All/Tracked/Created, suporte completo a monorepos e 10 operações Git agrupadas com modais detalhados."
+            >
+              <img src="./assets/screenshots/07-git-source-control.png" alt="Aba Git Source Control do Eddy com 10 operações agrupadas e árvore de alterações" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Git Source Control</h3>
+                <span class="badge">Ctrl+Shift+G</span>
+              </div>
+              <p>
+                Árvore/lista de arquivos modificados, 10 operações Git agrupadas (Add, Commit, Amend, Pull, Push, Merge, Rebase,
+                Squash, Reset, Revert), busca rápida de branches e suporte nativo a monorepos.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/09-dotnet-iis-debug.png"
+              data-lightbox-caption="Depuração .NET Web com IIS Express & Local IIS (w3wp.exe): detecção automática de IIS Express + AspNetCoreModuleV2, applicationhost.config temporário e templates 1-clique."
+            >
+              <img src="./assets/screenshots/09-dotnet-iis-debug.png" alt="Modal de Launch Profiles do Eddy configurado para .NET Web com IIS Express" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Debug .NET: IIS Express &amp; w3wp</h3>
+                <span class="badge">F5 / IIS</span>
+              </div>
+              <p>
+                Detecta automaticamente <strong>IIS Express</strong> e <code>AspNetCoreModuleV2</code>, gera
+                <code>applicationhost.config</code> temporário sem sujar o repositório e faz attach em processos <code>w3wp.exe</code>.
+              </p>
+            </figcaption>
+          </figure>
           <figure class="shot-card">
             <button
               type="button"
@@ -303,12 +365,14 @@
             <li><a href="#markdown">5. Markdown Preview (GFM)</a></li>
             <li><a href="#lsp">6. Autocomplete &amp; LSP</a></li>
             <li><a href="#python">7. Ambientes Python</a></li>
-            <li><a href="#debug">8. Depuração (Aba DAP)</a></li>
-            <li><a href="#ia">9. AI Chat, Agent &amp; Ctrl+K</a></li>
-            <li><a href="#terminal">10. Terminal Integrado</a></li>
-            <li><a href="#atalhos">11. Atalhos de Teclado</a></li>
-            <li><a href="#configuracao">12. Configuração</a></li>
-            <li><a href="#changelog">13. Patch Notes &amp; Diff</a></li>
+            <li><a href="#debug">8. Depuração (DAP &amp; IIS)</a></li>
+            <li><a href="#git">9. Git Source Control</a></li>
+            <li><a href="#jira">10. Jira, AI Insights &amp; Log Work</a></li>
+            <li><a href="#ia">11. AI Chat, Agent &amp; Ctrl+K</a></li>
+            <li><a href="#terminal">12. Terminal Integrado</a></li>
+            <li><a href="#atalhos">13. Atalhos de Teclado</a></li>
+            <li><a href="#configuracao">14. Configuração &amp; Cofre</a></li>
+            <li><a href="#changelog">15. Patch Notes &amp; Diff</a></li>
           </ul>
         </aside>
 
@@ -319,7 +383,7 @@
             <h3>Windows — Release Oficial (Recomendado)</h3>
             <ol>
               <li>
-                Baixe a versão mais recente (<code>v0.2.0-beta.1</code>) na página de
+                Baixe a versão mais recente (<code>v0.3.0-beta.1</code>) na página de
                 <a
                   href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest"
                   target="_blank"
@@ -445,6 +509,14 @@ eddy . --no-open --port 4170</code></pre>
                   <tr>
                     <td><code>--no-tray</code></td>
                     <td>Desativa o ícone na bandeja do sistema (Windows).</td>
+                  </tr>
+                  <tr>
+                    <td><code>--keep-alive</code></td>
+                    <td>Mantém o servidor rodando após fechar a janela do editor (por padrão, o Eddy encerra automaticamente o servidor e a bandeja ao fechar a última janela).</td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy jira &lt;ação&gt;</code></td>
+                    <td>Executa ações Jira no terminal com verificação de permissões (<code>list</code>, <code>view</code>, <code>worklog</code>, <code>insights</code>, <code>approve-insights</code>, <code>develop</code>, etc.).</td>
                   </tr>
                   <tr>
                     <td><code>-v</code> / <code>--version</code></td>
@@ -635,9 +707,9 @@ npm i -g vscode-langservers-extracted</code></pre>
                   </tr>
                   <tr>
                     <td><strong>C# / .NET</strong></td>
-                    <td><code>netcoredbg</code></td>
-                    <td>Auto <code>dotnet build</code> + Launch e Attach por PID</td>
-                    <td><code>netcoredbg</code> no PATH ou <code>~/.eddy/tools/netcoredbg/</code></td>
+                    <td><code>netcoredbg</code> (instalador 1-clique integrado)</td>
+                    <td>Auto <code>dotnet build</code> + Launch, <strong>IIS Express</strong>, Attach em <strong>Local IIS (<code>w3wp.exe</code>)</strong> e PID</td>
+                    <td>Instalação automática via <em>Settings &rarr; Debug</em> ou <code>~/.eddy/tools/netcoredbg/</code></td>
                   </tr>
                   <tr>
                     <td><strong>Ruby</strong></td>
@@ -651,17 +723,47 @@ npm i -g vscode-langservers-extracted</code></pre>
 
             <h3>Recursos da Sessão de Debug</h3>
             <ul>
+              <li><strong>Depuração .NET Web com IIS Express &amp; Local IIS:</strong> detecta automaticamente <code>iisexpress.exe</code> e <code>AspNetCoreModuleV2</code>, gera <code>applicationhost.config</code> temporário sem modificar o repositório (com binding <code>localhost</code> e <code>127.0.0.1</code>) e descobre processos <code>w3wp.exe</code> ativos para attach imediato.</li>
               <li><strong>Breakpoints:</strong> clique na margem esquerda (gutter) para adicionar ou remover pontos de parada.</li>
               <li><strong>Toolbar flutuante:</strong> Continue (<kbd>F5</kbd>), Pause (<kbd>F6</kbd>), Step Over (<kbd>F10</kbd>), Step Into (<kbd>F11</kbd>), Step Out (<kbd>Shift</kbd>+<kbd>F11</kbd>), Restart (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>) e Stop (<kbd>Shift</kbd>+<kbd>F5</kbd>).</li>
               <li><strong>Painéis dedicados:</strong> Variables (árvore expansível), Watch Expressions, Call Stack, Breakpoints e Debug Console com REPL interativo.</li>
-              <li><strong>Perfis de Execução (<code>.eddy/launch.json</code>):</strong> crie e edite perfis estilo Visual Studio com suporte a variáveis como <code>${workspaceFolder}</code>, <code>${file}</code>, <code>${fileDirname}</code>, <code>${python}</code> e <code>${dotnetAssembly}</code>.</li>
-              <li><strong>Desativação total (Kill-Switch):</strong> caso queira usar o Eddy apenas para leitura/edição, desative <code>debug.enabled</code> em <em>Configurações &rarr; Debug</em> para ocultar toda a interface de depuração sem carregar o módulo.</li>
+              <li><strong>Perfis de Execução (<code>.eddy/launch.json</code>):</strong> crie e edite perfis estilo Visual Studio com templates 1-clique (incluindo <code>+ .NET IIS Express</code> e <code>+ .NET IIS (w3wp)</code>).</li>
+              <li><strong>Desativação total (Kill-Switch):</strong> caso queira usar o Eddy apenas para leitura/edição, desative <code>debug.enabled</code> em <em>Configurações &rarr; Debug</em>.</li>
             </ul>
           </section>
 
-          <!-- 9. IA -->
+          <!-- 9. Git Source Control -->
+          <section class="doc-section" id="git">
+            <h2>9. Git Source Control &amp; Monorepos</h2>
+            <p>
+              Aba dedicada <strong>Git</strong> no topo da sidebar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>),
+              totalmente isolada em <code>src/server/git/</code> + <code>src/client/git/</code>:
+            </p>
+            <ul>
+              <li><strong>Suporte Completo a Monorepos:</strong> detecta automaticamente o repositório <code>.git</code> ancestral ao abrir qualquer subpasta, exibe o alternador <strong>Repo | Folder</strong>, herda regras de <code>.gitignore</code> pai e filtra instantaneamente listas com 1.000+ branches.</li>
+              <li><strong>10 Operações Git Agrupadas:</strong> <em>Stage &amp; Commit</em> (Add, Commit, Amend), <em>Remote Sync</em> (Pull, Push), <em>Branch &amp; History</em> (Merge, Rebase, Squash) e <em>Undo &amp; Recovery</em> (Reset, Revert) — cada uma com modal de opções, preview do comando e confirmação para ações destrutivas.</li>
+              <li><strong>Indicadores Visuais &amp; Diff Colorido:</strong> badges <code>M/A/U/D/R</code> no Explorer e nas Abas, marcadores de gutter no CodeMirror, pílula clicável de branch na Status Bar e visualizador de diff colorido.</li>
+            </ul>
+          </section>
+
+          <!-- 10. Jira & AI Insights -->
+          <section class="doc-section" id="jira">
+            <h2>10. Integração Jira, AI Insights &amp; Log Work</h2>
+            <p>
+              Plugin 100% isolado (<code>src/server/jira/</code> + <code>src/client/jira/</code>) acessível pela aba
+              <strong>Jira</strong> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>) e pelo comando de terminal <code>eddy jira</code>:
+            </p>
+            <ul>
+              <li><strong>Server/DC &amp; Cloud com Segurança:</strong> detecta automaticamente Jira Server/Data Center (REST v2 + PAT Bearer) e Jira Cloud (REST v3 + Basic Auth), armazena o token criptografado com <strong>AES-256-GCM + DPAPI</strong> em <code>~/.eddy/secrets.json</code>, valida permissões reais via <code>/mypermissions</code> antes de qualquer escrita e suporta modo somente leitura.</li>
+              <li><strong>Original Estimate, Time Tracking &amp; Log Work:</strong> visualize e edite estimativas, acompanhe o histórico de worklogs e registre horas diretamente pelo modal <strong>Log Work</strong> ou via <code>eddy jira worklog &lt;KEY&gt; --time 2h</code> (verificando a permissão <code>WORK_ON_ISSUES</code>).</li>
+              <li><strong>Workflow de IA (<code>Gerar Insights</code> &amp; <code>Desenvolver Task</code>):</strong> cria a pasta não trackeada <code>.insights/&lt;JIRA_ID&gt;/</code> (excluída em <code>.git/info/exclude</code>), coleta os arquivos <code>.md</code> do projeto e executa sua CLI de IA. O botão <strong>Desenvolver Task</strong> só é desbloqueado quando há insights gerados <strong>e</strong> você marca a flag <strong>"Insights revisados e aprovados"</strong>.</li>
+              <li><strong>Prompts Customizáveis &amp; Visibilidade:</strong> em <em>Configurações &rarr; Jira</em>, personalize completamente os prompts usando variáveis (<code>{{KEY}}</code>, <code>{{SUMMARY}}</code>, <code>{{INSIGHTS_DIR}}</code>, <code>{{TEAM_STANDARDS}}</code>, etc.) e escolha individualmente quais botões exibir.</li>
+            </ul>
+          </section>
+
+          <!-- 11. IA -->
           <section class="doc-section" id="ia">
-            <h2>9. AI Chat, Agent Mode &amp; Ctrl+K Inline Edit</h2>
+            <h2>11. AI Chat, Agent Mode &amp; Ctrl+K Inline Edit</h2>
             <p>
               O plugin de IA do Eddy é 100% isolado (<code>src/server/ai/</code> + <code>src/client/ai/</code>)
               com kill-switch geral em <em>Configurações &rarr; AI Chat</em> e zero dependências externas adicionais.
@@ -670,10 +772,11 @@ npm i -g vscode-langservers-extracted</code></pre>
             <h3>Provedores &amp; Auto-Import com Privacidade</h3>
             <ul>
               <li>
-                <strong>CLI Agents (sem chave manual):</strong> integração persistente com
-                <strong>Antigravity PRO (<code>agy acp --stdio</code>)</strong>, além de Claude Code,
-                Gemini CLI, Codex e CLIs customizados. Inclui login com 1 clique (<code>agy acp --login</code>)
-                direto no terminal integrado.
+                <strong>CLI Agents com Permissões Interativas:</strong> integração persistente com
+                <strong>Antigravity PRO (<code>agy acp --stdio</code>)</strong> e protocolo bidirecional
+                <code>stream-json</code> para <strong>Claude Code</strong> (solicitando aprovação interativa
+                <em>Approve / Approve Always / Reject</em> diretamente no AI Chat para cada escrita ou comando),
+                além de Gemini CLI, Codex e CLIs customizados.
               </li>
               <li>
                 <strong>APIs HTTP &amp; Modelos Locais:</strong> Google Gemini API, Anthropic Claude API e
@@ -685,8 +788,9 @@ npm i -g vscode-langservers-extracted</code></pre>
                 convencionais e arquivos JSON.
               </li>
               <li>
-                <strong>Cofre Seguro de Chaves:</strong> chaves de API salvas pela interface ficam exclusivamente
-                em <code>~/.eddy/secrets.json</code> — nunca são gravadas no <code>.eddy/config.json</code> do projeto.
+                <strong>Cofre Unificado Criptografado (AES-256-GCM + DPAPI):</strong> todas as chaves de API,
+                tokens PAT e senhas ficam criptografadas em <code>~/.eddy/secrets.json</code> (com chave protegida
+                por Windows DPAPI / PBKDF2) — nunca em texto puro nem no <code>.eddy/config.json</code> do projeto.
               </li>
             </ul>
 
@@ -720,9 +824,9 @@ npm i -g vscode-langservers-extracted</code></pre>
             </ul>
           </section>
 
-          <!-- 10. Terminal -->
+          <!-- 12. Terminal -->
           <section class="doc-section" id="terminal">
-            <h2>10. Terminal Integrado</h2>
+            <h2>12. Terminal Integrado</h2>
             <p>
               Abra ou recolha o painel de terminal com <kbd>Ctrl</kbd>+<kbd>'</kbd>. Você pode criar
               múltiplas instâncias simultâneas no mesmo workspace e alternar entre elas via abas:
@@ -734,9 +838,9 @@ npm i -g vscode-langservers-extracted</code></pre>
             </ul>
           </section>
 
-          <!-- 11. Atalhos -->
+          <!-- 13. Atalhos -->
           <section class="doc-section" id="atalhos">
-            <h2>11. Atalhos de Teclado</h2>
+            <h2>13. Atalhos de Teclado</h2>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -807,6 +911,14 @@ npm i -g vscode-langservers-extracted</code></pre>
                     <td>Alternar sidebar para a aba Run &amp; Debug</td>
                   </tr>
                   <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd></td>
+                    <td>Alternar sidebar para a aba Git Source Control</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>J</kbd></td>
+                    <td>Alternar sidebar para a aba Jira</td>
+                  </tr>
+                  <tr>
                     <td><kbd>Ctrl</kbd> + <kbd>Space</kbd></td>
                     <td>Disparar autocomplete (LSP + local)</td>
                   </tr>
@@ -855,9 +967,9 @@ npm i -g vscode-langservers-extracted</code></pre>
             </div>
           </section>
 
-          <!-- 12. Configuração -->
+          <!-- 14. Configuração -->
           <section class="doc-section" id="configuracao">
-            <h2>12. Configuração</h2>
+            <h2>14. Configuração &amp; Cofre Criptografado</h2>
             <p>
               Todas as opções podem ser editadas pela interface gráfica (<kbd>Ctrl</kbd>+<kbd>,</kbd>)
               ou diretamente nos arquivos JSON:
@@ -908,29 +1020,32 @@ npm i -g vscode-langservers-extracted</code></pre>
             </div>
           </section>
 
-          <!-- 13. Changelog & Patch Notes -->
+          <!-- 15. Changelog & Patch Notes -->
           <section class="doc-section" id="changelog">
-            <h2>13. Novidades da v0.2.0-beta.1 (Patch Notes &amp; Diff)</h2>
+            <h2>15. Novidades da v0.3.0-beta.1 (Patch Notes &amp; Diff)</h2>
             <div class="callout">
-              <strong>Release <code>v0.2.0-beta.1</code> (vs <code>v0.1.0-beta.1</code>):</strong>
-              Introdução completa do plugin isolado de <strong>AI Chat &amp; Agent</strong> (Fases 1–4 +
-              <code>Ctrl+K</code> Inline Edit), nova linguagem visual com <strong>ícones SVG</strong>,
-              <strong>Open Containing Folder</strong>, correção da <strong>aba Debug</strong> e layout
-              totalmente <strong>responsivo</strong>.
+              <strong>Release <code>v0.3.0-beta.1</code> (vs <code>v0.2.0-beta.1</code>):</strong>
+              Integração completa com <strong>Jira</strong> (UI + CLI <code>eddy jira</code> + <strong>Original Estimate</strong> +
+              <strong>Log Work</strong> + Workflow de IA com <code>.insights/&lt;KEY&gt;/</code>, aprovação obrigatória e prompts customizáveis),
+              <strong>Cofre Criptografado AES-256-GCM + DPAPI</strong>, <strong>Permissões Interativas do Claude Code</strong>,
+              <strong>Git Source Control</strong> com suporte completo a monorepos, <strong>Debug .NET Web com IIS Express &amp; Local IIS (<code>w3wp.exe</code>)</strong>,
+              <strong>Roslyn LSP paridade VS 2026</strong> e <strong>Auto-Encerramento</strong> ao fechar a janela.
               <br />
               <a
-                href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.1.0-beta.1...v0.2.0-beta.1"
+                href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.2.0-beta.1...v0.3.0-beta.1"
                 target="_blank"
                 rel="noopener noreferrer"
-                >Ver diff completo no GitHub (v0.1.0-beta.1 &rarr; v0.2.0-beta.1) &rarr;</a
+                >Ver diff completo no GitHub (v0.2.0-beta.1 &rarr; v0.3.0-beta.1) &rarr;</a
               >
             </div>
             <ul>
-              <li><strong>AI Chat &amp; Agent Plugin (Fases 1–4):</strong> Antigravity PRO (<code>agy acp --stdio</code>), Gemini, Anthropic Claude, OpenAI-compatible/Ollama, Auto-Import sob demanda, Import/Export JSON, cofre <code>~/.eddy/secrets.json</code>, escopo Project/Editor, ferramentas com diff + aprovação + Undo, Regras (<code>.eddy/rules.md</code>), MCP stdio, cards de Thinking, anexos de imagem (<code>Ctrl+V</code>), agrupamento de esforço e slash commands.</li>
-              <li><strong><code>Ctrl+K</code> AI Inline Edit:</strong> edição/geração inline sobre o CodeMirror 6 com diff colorido e Accept/Retry/Reject preservando <code>Ctrl+Z</code>.</li>
-              <li><strong>Ícones SVG &amp; Open Containing Folder:</strong> registro SVG zero-dependências em todos os menus, Explorer, Abas e AI Chat + ação <em>Open Containing Folder</em> (<code>POST /api/fs/reveal</code>).</li>
-              <li><strong>Aba Debug Corrigida:</strong> barra <strong>Explorer | Debug</strong> movida para o topo da sidebar substituindo corretamente a árvore de arquivos (+ atalho <code>Ctrl+Shift+E</code>).</li>
-              <li><strong>Responsividade Completa:</strong> Topbar adaptativa com ícones abaixo de <code>1220px</code>, drawers flutuantes para Sidebar e AI Panel em telas estreitas, <code>@container</code> no painel de IA, Split View empilhado verticalmente e correções de layout no modal de Configurações.</li>
+              <li><strong>Integração Jira &amp; CLI (<code>Ctrl+Shift+J</code> / <code>eddy jira</code>):</strong> suporte automático a Server/DC (PAT) e Cloud (Basic), verificação de permissões via <code>/mypermissions</code>, Original Estimate, <strong>Log Work</strong> (modal + CLI), vínculo de branches Git e modo somente leitura.</li>
+              <li><strong>AI Insights &amp; Desenvolver Task:</strong> pasta não trackeada <code>.insights/&lt;JIRA_ID&gt;/</code> (<code>.git/info/exclude</code>), trava de aprovação obrigatória (<code>.meta.json</code>), prompts 100% customizáveis com variáveis <code>{{...}}</code> e controle de visibilidade de cada botão em <em>Configurações &rarr; Jira</em>.</li>
+              <li><strong>Cofre Unificado Criptografado:</strong> todos os tokens, chaves de API e senhas criptografados em repouso com AES-256-GCM + Windows DPAPI (ou PBKDF2 em POSIX) em <code>~/.eddy/secrets.json</code>.</li>
+              <li><strong>Permissões Interativas no Claude Code:</strong> protocolo bidirecional <code>stream-json</code> solicitando <em>Approve / Approve Always / Reject</em> diretamente no AI Chat para cada ferramenta bloqueada por permissão.</li>
+              <li><strong>Debug .NET Web (IIS Express &amp; Local IIS <code>w3wp.exe</code>) + <code>netcoredbg</code> 1-clique:</strong> auto-detecção de IIS Express e <code>AspNetCoreModuleV2</code>, geração de <code>applicationhost.config</code> temporário e attach em <code>w3wp.exe</code>.</li>
+              <li><strong>Git Source Control &amp; Roslyn VS 2026:</strong> aba Git (<code>Ctrl+Shift+G</code>) com 10 operações agrupadas e suporte a monorepos (<code>Repo | Folder</code>) + Roslyn LSP com Pull Diagnostics e troca dinâmica de <code>.sln</code>/<code>.slnx</code>.</li>
+              <li><strong>Auto-Encerramento ao Fechar:</strong> fechar a última janela do editor encerra automaticamente o servidor Node, bandeja do sistema, LSPs, depurador e terminais (com carência para <code>F5</code> e flag <code>--keep-alive</code>).</li>
             </ul>
             <p>
               Encontrou algum problema ou tem uma sugestão? Abra uma issue em:
@@ -954,7 +1069,7 @@ npm i -g vscode-langservers-extracted</code></pre>
 
     <footer class="footer">
       <p>
-        Eddy v0.2.0-beta.1 &bull;
+        Eddy v0.3.0-beta.1 &bull;
         <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer"
           >Repositório GitHub</a
         >
@@ -967,10 +1082,10 @@ npm i -g vscode-langservers-extracted</code></pre>
         >
         &bull;
         <a
-          href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.1.0-beta.1...v0.2.0-beta.1"
+          href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.2.0-beta.1...v0.3.0-beta.1"
           target="_blank"
           rel="noopener noreferrer"
-          >Diff v0.1.0-beta.1...v0.2.0-beta.1</a
+          >Diff v0.2.0-beta.1...v0.3.0-beta.1</a
         >
       </p>
     </footer>
