@@ -16,12 +16,21 @@ import type {
   DetectedDebugAdapter,
 } from '../../shared/debugTypes.js';
 import type { EddyConfig } from '../../shared/types.js';
+import { openInBrowser } from '../browser.js';
 import {
   detectDebugAdapters,
   findRubyExecutable,
   resolvePythonForDebugpy,
 } from './adapters.js';
 import { DapClient, killProcessTree, type DapRequest } from './dapClient.js';
+import {
+  findChildDotnetPid,
+  findIisExpressExecutable,
+  listIisWorkerProcesses,
+  loadIisExpressLaunchSettings,
+  prepareIisExpressSite,
+  waitForPortListening,
+} from './iisSupport.js';
 import {
   buildAutoPlugAndPlayProfile,
   discoverExecutableCsproj,
@@ -101,6 +110,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     env: NodeJS.ProcessEnv;
     tcpSpawn?: { command: string; args: string[]; port: number };
     attachTcp?: { host: string; port: number };
+    helperProc?: ChildProcessWithoutNullStreams;
     autoContinueEntry?: boolean;
   }) {
     super();
@@ -113,6 +123,7 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     this.env = opts.env;
     this.tcpSpawn = opts.tcpSpawn;
     this.attachTcp = opts.attachTcp;
+    this.helperProc = opts.helperProc || null;
     this.autoContinueEntry = Boolean(opts.autoContinueEntry);
   }
 
@@ -838,8 +849,234 @@ export class DebugManager {
           : {}),
       });
     }
-    // 3. C# (.NET via netcoredbg)
+    // 3. C# (.NET via netcoredbg — Kestrel, IIS Express, or Local IIS w3wp.exe Attach)
     else if (profile.type === 'csharp') {
+      const iisCfg = profile.iis;
+
+      // 3a. Local IIS / IIS Express Attach (w3wp.exe or running iisexpress.exe)
+      if (iisCfg?.mode === 'attach-w3wp') {
+        let targetPid = profile.processId;
+        if (!targetPid) {
+          const workers = listIisWorkerProcesses();
+          const poolNeedle = (iisCfg.appPool || '').trim().toLowerCase();
+          const siteNeedle = (iisCfg.siteName || '').trim().toLowerCase();
+          const matched = poolNeedle
+            ? workers.find((w) => (w.appPool || '').toLowerCase() === poolNeedle)
+            : siteNeedle
+              ? workers.find((w) => (w.site || '').toLowerCase() === siteNeedle)
+              : workers.find((w) => w.name.toLowerCase() === 'w3wp.exe') || workers[0];
+
+          if (!matched) {
+            const detail = poolNeedle
+              ? `No running IIS worker process found for Application Pool "${iisCfg.appPool}".`
+              : 'No running IIS worker processes (w3wp.exe / iisexpress.exe) found.';
+            throw new Error(
+              `${detail} Make sure the site is started (hit it once in a browser to wake w3wp.exe) or pick a PID in Launch Profiles.`,
+            );
+          }
+          targetPid = matched.pid;
+          this.emitOutput(
+            'console',
+            `[IIS] Resolved ${matched.name} PID ${matched.pid}${matched.appPool ? ` (AppPool: ${matched.appPool})` : ''}${matched.site ? ` (Site: ${matched.site})` : ''}\n`,
+          );
+        }
+
+        const attachArgs: Record<string, unknown> = {
+          processId: targetPid,
+          justMyCode,
+          ...(profile.extraArgs || {}),
+        };
+        session = new DapBackedSession({
+          workspaceRoot: this.workspaceRoot,
+          adapter,
+          adapterID: 'coreclr',
+          launchRequestType: 'attach',
+          launchArgs: attachArgs,
+          cwd,
+          env: mergedEnv,
+        });
+      }
+      // 3b. IIS Express Build & Launch (Visual Studio-style ASP.NET Core hosting on IIS Express)
+      else if (iisCfg?.mode === 'express') {
+        if (process.platform !== 'win32') {
+          throw new Error('IIS Express debugging is only supported on Windows.');
+        }
+        const iisExe = findIisExpressExecutable(iisCfg.iisExpressPath);
+        if (!iisExe) {
+          throw new Error(
+            'IIS Express (iisexpress.exe) was not found in "C:\\Program Files\\IIS Express". Install IIS Express or specify iis.iisExpressPath in launch.json.',
+          );
+        }
+
+        let dllPath = programAbs;
+        let csprojAbs: string | null = null;
+        if (!dllPath || !dllPath.toLowerCase().endsWith('.dll')) {
+          csprojAbs = profile.module
+            ? this.resolveAbsPath(expandVariables(profile.module, this.workspaceRoot, activeFileAbs))
+            : discoverExecutableCsproj(this.workspaceRoot, activeFileAbs);
+          if (!csprojAbs || !fs.existsSync(csprojAbs)) {
+            throw new Error(
+              'Could not locate a .NET Web .csproj to run with IIS Express. Specify "module" (.csproj) in your Launch Profile.',
+            );
+          }
+          const projInfo = inspectDotnetProject(csprojAbs);
+          if (projInfo.isNetFramework) {
+            throw new Error(
+              `Project "${path.basename(csprojAbs)}" targets .NET Framework (${projInfo.targetFrameworks.join(', ') || 'Legacy MSBuild'}). ` +
+                'Open-source netcoredbg supports .NET Core / .NET 5–11 only; debug legacy .NET Framework 4.x projects in Visual Studio.',
+            );
+          }
+
+          this.emitOutput('console', `[IIS Express] Building ${path.basename(csprojAbs)} (Debug)...\n`);
+          const buildCode = await runShellCommand(
+            `dotnet build "${csprojAbs}" -c Debug --nologo`,
+            path.dirname(csprojAbs),
+            mergedEnv,
+            (cat, text) => this.emitOutput(cat, text),
+          );
+          if (buildCode !== 0) {
+            throw new Error(`dotnet build failed with exit code ${buildCode}`);
+          }
+          const builtDll = resolveBuiltDotnetDll(csprojAbs);
+          if (!builtDll) {
+            throw new Error(`Build succeeded but output .dll was not found under ${path.dirname(csprojAbs)}\\bin\\Debug`);
+          }
+          dllPath = builtDll;
+          this.emitOutput('console', `[IIS Express] Resolved .NET binary: ${dllPath}\n`);
+        }
+
+        const projectDir = csprojAbs ? path.dirname(csprojAbs) : profile.cwd ? cwd : path.dirname(dllPath);
+        const lsIis = csprojAbs ? loadIisExpressLaunchSettings(csprojAbs) : null;
+        if (lsIis) {
+          this.emitOutput('console', `[IIS Express] Loaded launchSettings.json (${lsIis.profileName || 'IIS Express'})\n`);
+        }
+
+        const hostingModel = iisCfg.hostingModel === 'outofprocess' ? 'outofprocess' : 'inprocess';
+        const site = await prepareIisExpressSite({
+          iisExpressExe: iisExe,
+          projectDir,
+          dllPath,
+          siteName: iisCfg.siteName || path.basename(projectDir),
+          applicationUrl: iisCfg.applicationUrl || lsIis?.applicationUrl,
+          sslPort: iisCfg.sslPort ?? lsIis?.sslPort,
+          hostingModel,
+          customConfigPath: iisCfg.configPath
+            ? this.resolveAbsPath(expandVariables(iisCfg.configPath, this.workspaceRoot, activeFileAbs))
+            : undefined,
+          launchUrl: iisCfg.launchUrl ?? lsIis?.launchUrl,
+        });
+
+        const iisEnv: NodeJS.ProcessEnv = {
+          ...mergedEnv,
+          ASPNETCORE_ENVIRONMENT: 'Development',
+          ...(lsIis?.env || {}),
+          ...(profile.env || {}),
+          LAUNCHER_PATH: 'dotnet',
+          LAUNCHER_ARGS: `"${dllPath}"`,
+        };
+
+        const iisArgs = [
+          `/config:${site.configPath}`,
+          `/site:${site.siteName}`,
+          '/apppool:Clr4IntegratedAppPool',
+        ];
+        this.emitOutput(
+          'console',
+          `[IIS Express] Starting site "${site.siteName}" (${hostingModel}) at ${site.applicationUrl}${site.sslPort ? ` (HTTPS :${site.sslPort})` : ''}\n`,
+        );
+
+        const iisProc = spawn(iisExe, iisArgs, {
+          cwd: projectDir,
+          env: iisEnv,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true,
+        });
+
+        let iisEarlyExit: { code: number | null; stderr: string } | null = null;
+        let iisStderrBuf = '';
+        iisProc.stdout.on('data', (d: Buffer) => {
+          this.emitOutput('stdout', d.toString('utf8'));
+        });
+        iisProc.stderr.on('data', (d: Buffer) => {
+          const txt = d.toString('utf8');
+          iisStderrBuf += txt;
+          this.emitOutput('stderr', txt);
+        });
+        iisProc.on('exit', (code) => {
+          iisEarlyExit = { code, stderr: iisStderrBuf };
+        });
+
+        const ready = await waitForPortListening('127.0.0.1', site.httpPort, 15_000);
+        if (!ready || iisEarlyExit) {
+          await killProcessTree(iisProc);
+          const extra = iisStderrBuf.trim() ? `\n${iisStderrBuf.trim().slice(0, 400)}` : '';
+          throw new Error(
+            `IIS Express failed to start listening on port ${site.httpPort}.${extra}`,
+          );
+        }
+
+        // Warm up IIS Express so AspNetCoreModuleV2 initializes CLR / spawns child dotnet.exe
+        this.emitOutput('console', `[IIS Express] Listening on ${site.applicationUrl} — initializing ASP.NET Core runtime...\n`);
+        try {
+          const ac = new AbortController();
+          const t = setTimeout(() => ac.abort(), 3000);
+          await fetch(site.applicationUrl, { method: 'HEAD', signal: ac.signal }).catch(() => {});
+          clearTimeout(t);
+        } catch {
+          // ignore warmup error
+        }
+
+        let attachPid = iisProc.pid!;
+        if (hostingModel === 'outofprocess' && iisProc.pid) {
+          for (let attempt = 0; attempt < 20; attempt++) {
+            const childPid = findChildDotnetPid(iisProc.pid);
+            if (childPid) {
+              attachPid = childPid;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        }
+
+        this.emitOutput(
+          'console',
+          `[IIS Express] Attaching netcoredbg to PID ${attachPid} (${hostingModel === 'outofprocess' && attachPid !== iisProc.pid ? 'dotnet.exe' : 'iisexpress.exe'})...\n`,
+        );
+
+        const attachArgs: Record<string, unknown> = {
+          processId: attachPid,
+          justMyCode,
+          ...(profile.extraArgs || {}),
+        };
+
+        session = new DapBackedSession({
+          workspaceRoot: this.workspaceRoot,
+          adapter,
+          adapterID: 'coreclr',
+          launchRequestType: 'attach',
+          launchArgs: attachArgs,
+          cwd: projectDir,
+          env: iisEnv,
+          helperProc: iisProc,
+        });
+
+        const shouldOpenBrowser = iisCfg.launchBrowser ?? lsIis?.launchBrowser ?? false;
+        if (shouldOpenBrowser) {
+          setTimeout(() => {
+            if (this.activeSession === session) {
+              openInBrowser(site.browseUrl, {
+                mode: 'default',
+                customExecutable: '',
+                appMode: false,
+                userDataDir: '',
+                extraArgs: [],
+              });
+            }
+          }, 800);
+        }
+      }
+      // 3c. Direct Kestrel / .NET Executable launch or PID attach
+      else {
       let dllPath = programAbs;
       let launchSettingsEnv: Record<string, string> = {};
       let launchSettingsArgs: string[] = [];
@@ -918,6 +1155,7 @@ export class DebugManager {
         cwd: profile.cwd ? cwd : path.dirname(dllPath || this.workspaceRoot),
         env: { ...mergedEnv, ...finalDotnetEnv },
       });
+      }
     }
     // 4. Ruby (rdbg DAP over TCP)
     else if (profile.type === 'ruby') {

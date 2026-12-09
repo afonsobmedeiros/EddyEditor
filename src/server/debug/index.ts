@@ -8,6 +8,7 @@ import type {
   EddyConfig,
 } from '../../shared/types.js';
 import { DebugManager } from './debugManager.js';
+import { getIisEnvironmentWithProcesses } from './iisSupport.js';
 import { getLaunchJsonPath } from './launchProfiles.js';
 import { detectWorkspaceDotnetStatus, installNetcoredbg } from './netcoredbgInstaller.js';
 
@@ -108,6 +109,11 @@ export function createDebugPlugin(workspaceRoot: string, config: EddyConfig): De
 
       if (pathname === '/api/debug/state' && req.method === 'GET') {
         sendJson(res, 200, { snapshot: manager.getSnapshot() });
+        return true;
+      }
+
+      if (pathname === '/api/debug/iis/info' && req.method === 'GET') {
+        sendJson(res, 200, getIisEnvironmentWithProcesses());
         return true;
       }
 

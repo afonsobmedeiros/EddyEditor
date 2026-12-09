@@ -70,9 +70,10 @@ export class DebugSidebar {
     const activeSession = state.snapshot.state === 'starting' || state.snapshot.state === 'running' || state.snapshot.state === 'paused';
     const profileOptions = [
       `<option value="__auto__" ${state.selectedProfileId === '__auto__' ? 'selected' : ''}>⚡ Plug & Play (Current File / Project)</option>`,
+      `<option value="__auto_iis_express__" ${state.selectedProfileId === '__auto_iis_express__' ? 'selected' : ''}>🌐 .NET Web: IIS Express (Auto)</option>`,
       ...state.profiles.map(
         (p) =>
-          `<option value="${escapeHtml(p.id)}" ${state.selectedProfileId === p.id ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.type)})</option>`,
+          `<option value="${escapeHtml(p.id)}" ${state.selectedProfileId === p.id ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.iis ? `IIS:${p.iis.mode}` : p.type)})</option>`,
       ),
     ].join('');
 

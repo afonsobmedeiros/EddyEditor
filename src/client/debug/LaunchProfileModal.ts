@@ -1,4 +1,4 @@
-import type { DebugLaunchProfile } from '../../shared/debugTypes.js';
+import type { DebugIisHostingModel, DebugLaunchProfile, IisEnvironmentInfo } from '../../shared/debugTypes.js';
 import { debugClient } from './debugClient.js';
 import { debugStore } from './debugStore.js';
 
@@ -60,6 +60,35 @@ const PROFILE_TEMPLATES: Record<string, () => DebugLaunchProfile> = {
     justMyCode: true,
     stopOnEntry: false,
   }),
+  csharpIisExpress: () => ({
+    id: `cs-iis-${Date.now()}`,
+    name: '.NET Web: IIS Express',
+    type: 'csharp',
+    request: 'launch',
+    module: '',
+    cwd: '${workspaceFolder}',
+    env: { ASPNETCORE_ENVIRONMENT: 'Development' },
+    justMyCode: true,
+    stopOnEntry: false,
+    iis: {
+      mode: 'express',
+      hostingModel: 'inprocess',
+      applicationUrl: '',
+      launchBrowser: true,
+      launchUrl: '',
+    },
+  }),
+  csharpIisAttach: () => ({
+    id: `cs-w3wp-${Date.now()}`,
+    name: '.NET Web: Attach Local IIS (w3wp)',
+    type: 'csharp',
+    request: 'attach',
+    justMyCode: true,
+    iis: {
+      mode: 'attach-w3wp',
+      appPool: '',
+    },
+  }),
   javascript: () => ({
     id: `js-${Date.now()}`,
     name: 'Node.js: Launch JS / TS',
@@ -104,6 +133,7 @@ export class LaunchProfileModal {
   private viewTab: 'form' | 'json' = 'form';
   private rawJsonText = '';
   private launchJsonPath = '';
+  private iisInfo: IisEnvironmentInfo | null = null;
 
   constructor(backdrop: HTMLElement, onNotify: (msg: string) => void) {
     this.backdrop = backdrop;
@@ -111,10 +141,14 @@ export class LaunchProfileModal {
   }
 
   public async open() {
-    const res = await debugClient.loadProfiles().catch(() => ({
-      profiles: debugStore.get().profiles,
-      launchJsonPath: debugStore.get().launchJsonPath,
-    }));
+    const [res, iisInfo] = await Promise.all([
+      debugClient.loadProfiles().catch(() => ({
+        profiles: debugStore.get().profiles,
+        launchJsonPath: debugStore.get().launchJsonPath,
+      })),
+      debugClient.fetchIisInfo().catch(() => null),
+    ]);
+    this.iisInfo = iisInfo;
     this.draft = JSON.parse(JSON.stringify(res.profiles || [])) as DebugLaunchProfile[];
     this.launchJsonPath = res.launchJsonPath || '.eddy/launch.json';
     this.selectedId = this.draft[0]?.id || null;
@@ -174,6 +208,36 @@ export class LaunchProfileModal {
     cur.port = Number.isFinite(portNum) && portNum > 0 ? portNum : undefined;
     const pidNum = Number(val('lp-pid'));
     cur.processId = Number.isFinite(pidNum) && pidNum > 0 ? pidNum : undefined;
+
+    // Capture IIS / IIS Express hosting fields for C# / .NET profiles
+    const iisModeEl = modal.querySelector<HTMLSelectElement>('#lp-iis-mode');
+    if (cur.type === 'csharp' && iisModeEl) {
+      const iisMode = iisModeEl.value;
+      if (iisMode === 'express') {
+        const sslNum = Number(val('lp-iis-ssl'));
+        cur.request = 'launch';
+        cur.iis = {
+          mode: 'express',
+          hostingModel: (val('lp-iis-hosting') === 'outofprocess' ? 'outofprocess' : 'inprocess') as DebugIisHostingModel,
+          applicationUrl: val('lp-iis-url') || undefined,
+          sslPort: Number.isFinite(sslNum) && sslNum > 0 ? sslNum : undefined,
+          siteName: val('lp-iis-site') || undefined,
+          configPath: val('lp-iis-config') || undefined,
+          launchUrl: val('lp-iis-launch-url') || undefined,
+          launchBrowser: chk('lp-iis-browser'),
+        };
+      } else if (iisMode === 'attach-w3wp') {
+        cur.request = 'attach';
+        cur.iis = {
+          mode: 'attach-w3wp',
+          appPool: val('lp-iis-apppool') || undefined,
+        };
+      } else {
+        cur.iis = undefined;
+      }
+    } else if (cur.type !== 'csharp') {
+      cur.iis = undefined;
+    }
   }
 
   private render() {
@@ -233,6 +297,96 @@ export class LaunchProfileModal {
         ),
       ].join('');
 
+      const iisMode = selected.type === 'csharp' ? (selected.iis?.mode || 'none') : 'none';
+      const iisStatusText = this.iisInfo
+        ? this.iisInfo.iisExpressDetected
+          ? `IIS Express detected${this.iisInfo.hasAspNetCoreModuleV2 ? ' (AspNetCoreModuleV2 ✓)' : ''}`
+          : 'IIS Express not found in Program Files'
+        : '';
+
+      const workerOpts = [
+        `<option value="">-- Select running IIS worker process (w3wp / iisexpress) --</option>`,
+        ...(this.iisInfo?.processes || []).map((p) => {
+          const label = `${p.name} (PID ${p.pid})${p.appPool ? ` — AppPool: ${p.appPool}` : ''}${p.site ? ` — Site: ${p.site}` : ''}`;
+          return `<option value="${p.pid}" data-apppool="${escapeHtml(p.appPool || '')}">${escapeHtml(label)}</option>`;
+        }),
+      ].join('');
+
+      const iisSectionHtml =
+        selected.type === 'csharp'
+          ? `
+            <div style="border:1px solid var(--border);border-radius:6px;padding:10px 12px;background:var(--bg-editor);display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <strong style="font-size:12px">IIS / IIS Express Hosting (.NET Web)</strong>
+                ${iisStatusText ? `<span style="font-size:11px;color:${this.iisInfo?.iisExpressDetected ? 'var(--success)' : 'var(--fg-dim)'}">${escapeHtml(iisStatusText)}</span>` : ''}
+              </div>
+              <div class="dbg-lp-grid">
+                <label>Web Server Mode
+                  <select id="lp-iis-mode">
+                    <option value="none" ${iisMode === 'none' ? 'selected' : ''}>Kestrel / Direct Executable (Default)</option>
+                    <option value="express" ${iisMode === 'express' ? 'selected' : ''}>IIS Express (Build &amp; Launch)</option>
+                    <option value="attach-w3wp" ${iisMode === 'attach-w3wp' ? 'selected' : ''}>Local IIS (Attach to w3wp.exe)</option>
+                  </select>
+                </label>
+                ${
+                  iisMode === 'express'
+                    ? `<label>ASP.NET Core Hosting Model
+                        <select id="lp-iis-hosting">
+                          <option value="inprocess" ${(selected.iis?.hostingModel || 'inprocess') === 'inprocess' ? 'selected' : ''}>In-Process (Default — inside iisexpress.exe)</option>
+                          <option value="outofprocess" ${selected.iis?.hostingModel === 'outofprocess' ? 'selected' : ''}>Out-of-Process (child dotnet.exe)</option>
+                        </select>
+                      </label>`
+                    : iisMode === 'attach-w3wp'
+                      ? `<label>IIS Application Pool Name (auto-finds w3wp PID)
+                          <input type="text" id="lp-iis-apppool" value="${escapeHtml(selected.iis?.appPool || '')}" placeholder="e.g. DefaultAppPool or MyApiPool" />
+                        </label>`
+                      : `<div></div>`
+                }
+              </div>
+              ${
+                iisMode === 'express'
+                  ? `
+                    <div class="dbg-lp-grid three">
+                      <label>Application URL (blank = launchSettings.json)
+                        <input type="text" id="lp-iis-url" value="${escapeHtml(selected.iis?.applicationUrl || '')}" placeholder="http://localhost:51234" />
+                      </label>
+                      <label>SSL Port (optional)
+                        <input type="number" id="lp-iis-ssl" value="${selected.iis?.sslPort ?? ''}" placeholder="44321" />
+                      </label>
+                      <label>Launch URL Path (optional)
+                        <input type="text" id="lp-iis-launch-url" value="${escapeHtml(selected.iis?.launchUrl || '')}" placeholder="swagger" />
+                      </label>
+                    </div>
+                    <div class="dbg-lp-grid">
+                      <label>Site Name (optional)
+                        <input type="text" id="lp-iis-site" value="${escapeHtml(selected.iis?.siteName || '')}" placeholder="Auto from project folder" />
+                      </label>
+                      <label>Custom applicationhost.config (optional)
+                        <input type="text" id="lp-iis-config" value="${escapeHtml(selected.iis?.configPath || '')}" placeholder="Auto-generated in temp dir" />
+                      </label>
+                    </div>
+                    <div class="dbg-lp-checks">
+                      <label><input type="checkbox" id="lp-iis-browser" ${selected.iis?.launchBrowser !== false ? 'checked' : ''} /> Open Browser Automatically when IIS Express Starts</label>
+                    </div>
+                  `
+                  : ''
+              }
+              ${
+                iisMode === 'attach-w3wp'
+                  ? `
+                    <div style="display:flex;gap:8px;align-items:end">
+                      <label style="flex:1">Running IIS Processes (click to fill PID &amp; AppPool)
+                        <select id="lp-iis-proc-picker">${workerOpts}</select>
+                      </label>
+                      <button type="button" class="btn" id="lp-iis-refresh-procs" style="height:30px">↻ Refresh</button>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          `
+          : '';
+
       rightPaneHtml = `
         <div class="dbg-lp-form">
           ${wildcardChipsHtml}
@@ -253,6 +407,8 @@ export class LaunchProfileModal {
               <select id="lp-adapter">${adapterOpts}</select>
             </label>
           </div>
+
+          ${iisSectionHtml}
 
           <div class="dbg-lp-grid">
             <label title="${escapeHtml(WILDCARD_TOOLTIP)}">Program / Script / DLL <span class="dbg-field-help">?</span>
@@ -335,6 +491,8 @@ export class LaunchProfileModal {
                 <button type="button" class="btn" data-tpl="python">+ Python</button>
                 <button type="button" class="btn" data-tpl="bottle">+ Bottle / Web</button>
                 <button type="button" class="btn" data-tpl="csharp">+ C# / .NET</button>
+                <button type="button" class="btn" data-tpl="csharpIisExpress">+ .NET IIS Express</button>
+                <button type="button" class="btn" data-tpl="csharpIisAttach">+ .NET IIS (w3wp)</button>
                 <button type="button" class="btn" data-tpl="javascript">+ JS / TS</button>
                 <button type="button" class="btn" data-tpl="ruby">+ Ruby</button>
                 <button type="button" class="btn" data-tpl="attach">+ Attach</button>
@@ -357,6 +515,30 @@ export class LaunchProfileModal {
   private bindEvents() {
     this.backdrop.querySelector('#lp-close')?.addEventListener('click', () => this.close());
     this.backdrop.querySelector('#lp-cancel')?.addEventListener('click', () => this.close());
+
+    // Re-render dynamically when switching Language or IIS Hosting Mode
+    this.backdrop.querySelector('#lp-type')?.addEventListener('change', () => {
+      this.captureFormToSelected();
+      this.render();
+    });
+    this.backdrop.querySelector('#lp-iis-mode')?.addEventListener('change', () => {
+      this.captureFormToSelected();
+      this.render();
+    });
+    this.backdrop.querySelector('#lp-iis-proc-picker')?.addEventListener('change', (e) => {
+      const sel = e.target as HTMLSelectElement;
+      const opt = sel.selectedOptions[0];
+      const pidInput = this.backdrop.querySelector<HTMLInputElement>('#lp-pid');
+      const apInput = this.backdrop.querySelector<HTMLInputElement>('#lp-iis-apppool');
+      if (pidInput && sel.value) pidInput.value = sel.value;
+      if (apInput && opt?.dataset.apppool) apInput.value = opt.dataset.apppool;
+    });
+    this.backdrop.querySelector('#lp-iis-refresh-procs')?.addEventListener('click', async () => {
+      this.captureFormToSelected();
+      this.iisInfo = await debugClient.fetchIisInfo().catch(() => this.iisInfo);
+      this.render();
+      this.onNotify(`Found ${this.iisInfo?.processes.length || 0} running IIS worker process(es)`);
+    });
 
     this.backdrop.querySelectorAll<HTMLButtonElement>('[data-copy-wc]').forEach((chip) => {
       chip.addEventListener('click', () => {

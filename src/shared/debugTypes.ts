@@ -36,6 +36,49 @@ export interface NetcoredbgInstallResult {
   assetName: string;
 }
 
+export type DebugIisMode = 'express' | 'attach-w3wp';
+export type DebugIisHostingModel = 'inprocess' | 'outofprocess';
+
+export interface DebugIisConfig {
+  /** 'express' builds & launches IIS Express then attaches netcoredbg; 'attach-w3wp' attaches to Local IIS w3wp.exe */
+  mode: DebugIisMode;
+  /** ASP.NET Core hosting model for IIS Express (default: 'inprocess') */
+  hostingModel?: DebugIisHostingModel;
+  /** Local HTTP URL (defaults to Properties/launchSettings.json iisSettings.iisExpress.applicationUrl or auto port) */
+  applicationUrl?: string;
+  /** Optional HTTPS SSL port (from launchSettings.json iisSettings.iisExpress.sslPort) */
+  sslPort?: number;
+  /** Site name inside applicationhost.config */
+  siteName?: string;
+  /** Optional custom applicationhost.config path (auto-generated in temp dir when omitted) */
+  configPath?: string;
+  /** Optional custom iisexpress.exe path */
+  iisExpressPath?: string;
+  /** Local IIS Application Pool name for w3wp.exe auto-PID resolution when mode === 'attach-w3wp' */
+  appPool?: string;
+  /** Automatically open browser when IIS Express starts */
+  launchBrowser?: boolean;
+  /** Optional relative path appended to applicationUrl (e.g. 'swagger') */
+  launchUrl?: string;
+}
+
+export interface IisWorkerProcessInfo {
+  pid: number;
+  name: string;
+  appPool?: string;
+  site?: string;
+  commandLine: string;
+}
+
+export interface IisEnvironmentInfo {
+  supported: boolean;
+  iisExpressDetected: boolean;
+  iisExpressPath?: string;
+  hasAspNetCoreModuleV2: boolean;
+  localIisDetected: boolean;
+  processes: IisWorkerProcessInfo[];
+}
+
 export interface DebugLaunchProfile {
   id: string;
   name: string;
@@ -68,6 +111,8 @@ export interface DebugLaunchProfile {
   justMyCode?: boolean;
   /** Explicit adapter ID override from Debug Adapters table */
   adapterId?: string;
+  /** Optional IIS Express / Local IIS (w3wp.exe) hosting configuration for .NET Web projects */
+  iis?: DebugIisConfig;
   /** Extra adapter-specific raw DAP launch/attach properties */
   extraArgs?: Record<string, unknown>;
 }

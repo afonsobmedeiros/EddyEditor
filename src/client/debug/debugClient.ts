@@ -6,6 +6,7 @@ import type {
   DebugWsServerMessage,
   DetectedDebugAdapter,
   DotnetWorkspaceInfo,
+  IisEnvironmentInfo,
   NetcoredbgInstallResult,
 } from '../../shared/debugTypes.js';
 import { api } from '../api.js';
@@ -99,13 +100,30 @@ class DebugClientService {
     return res;
   }
 
+  public async fetchIisInfo(): Promise<IisEnvironmentInfo> {
+    return this.rest<IisEnvironmentInfo>('/api/debug/iis/info');
+  }
+
   public start(activeFile?: string, explicitProfile?: DebugLaunchProfile) {
     const st = debugStore.get();
-    const profile =
-      explicitProfile ||
-      (st.selectedProfileId !== '__auto__'
-        ? st.profiles.find((p) => p.id === st.selectedProfileId)
-        : undefined);
+    let profile: DebugLaunchProfile | undefined = explicitProfile;
+    if (!profile) {
+      if (st.selectedProfileId === '__auto_iis_express__') {
+        profile = {
+          id: '__auto_iis_express__',
+          name: '.NET: IIS Express (Auto)',
+          type: 'csharp',
+          request: 'launch',
+          iis: {
+            mode: 'express',
+            hostingModel: 'inprocess',
+            launchBrowser: true,
+          },
+        };
+      } else if (st.selectedProfileId !== '__auto__') {
+        profile = st.profiles.find((p) => p.id === st.selectedProfileId);
+      }
+    }
     api.sendWs({
       type: 'debug:start',
       profile,
