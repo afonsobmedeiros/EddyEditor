@@ -102,21 +102,119 @@ export function inferDebugLanguageFromFile(relPath?: string): string | null {
   return null;
 }
 
+export interface DotnetProjectInfo {
+  csprojPath: string;
+  assemblyName: string;
+  isSdkStyle: boolean;
+  isNetFramework: boolean;
+  targetFrameworks: string[];
+  isExecutable: boolean;
+}
+
+export function inspectDotnetProject(csprojPath: string): DotnetProjectInfo {
+  const defaultAssembly = path.basename(csprojPath, path.extname(csprojPath));
+  let assemblyName = defaultAssembly;
+  let isSdkStyle = false;
+  let isNetFramework = false;
+  let targetFrameworks: string[] = [];
+  let isExecutable = false;
+
+  try {
+    const xml = fs.readFileSync(csprojPath, 'utf8');
+    isSdkStyle = /<Project\s+[^>]*Sdk\s*=/i.test(xml);
+
+    const asmMatch = xml.match(/<AssemblyName>\s*([^<]+?)\s*<\/AssemblyName>/i);
+    if (asmMatch) assemblyName = asmMatch[1].trim();
+
+    const tfmsMatch = xml.match(/<TargetFrameworks>\s*([^<]+?)\s*<\/TargetFrameworks>/i);
+    const tfmMatch = xml.match(/<TargetFramework>\s*([^<]+?)\s*<\/TargetFramework>/i);
+    const tfVerMatch = xml.match(/<TargetFrameworkVersion>\s*([^<]+?)\s*<\/TargetFrameworkVersion>/i);
+
+    if (tfmsMatch) {
+      targetFrameworks = tfmsMatch[1].split(';').map((s) => s.trim()).filter(Boolean);
+    } else if (tfmMatch) {
+      targetFrameworks = [tfmMatch[1].trim()];
+    } else if (tfVerMatch) {
+      targetFrameworks = [tfVerMatch[1].trim()];
+    }
+
+    isNetFramework =
+      !isSdkStyle ||
+      (targetFrameworks.length > 0 && targetFrameworks.every((t) => /^(?:v?4\.\d|v?3\.\d|net4\d|net35)/i.test(t)));
+
+    isExecutable =
+      /Sdk\s*=\s*["']Microsoft\.NET\.Sdk\.(?:Web|Worker)["']/i.test(xml) ||
+      /<OutputType>\s*(?:Exe|WinExe)\s*<\/OutputType>/i.test(xml);
+  } catch {
+    // ignore unreadable csproj
+  }
+
+  return {
+    csprojPath,
+    assemblyName,
+    isSdkStyle,
+    isNetFramework,
+    targetFrameworks,
+    isExecutable,
+  };
+}
+
+export interface DotnetLaunchSettingsDefaults {
+  profileName?: string;
+  env: Record<string, string>;
+  args: string[];
+}
+
+/**
+ * Reads Visual Studio's Properties/launchSettings.json (first "Project" profile)
+ * so ASPNETCORE_ENVIRONMENT, ASPNETCORE_URLS, and commandLineArgs match F5 in VS 2026!
+ */
+export function loadDotnetLaunchSettings(csprojPath: string): DotnetLaunchSettingsDefaults | null {
+  const lsPath = path.join(path.dirname(csprojPath), 'Properties', 'launchSettings.json');
+  try {
+    if (!fs.existsSync(lsPath)) return null;
+    const raw = fs.readFileSync(lsPath, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      profiles?: Record<
+        string,
+        {
+          commandName?: string;
+          applicationUrl?: string;
+          commandLineArgs?: string;
+          environmentVariables?: Record<string, string>;
+        }
+      >;
+    };
+    const entries = Object.entries(parsed.profiles || {});
+    const chosen = entries.find(([, p]) => p?.commandName === 'Project') || entries[0];
+    if (!chosen) return null;
+    const [profileName, prof] = chosen;
+    const env: Record<string, string> = {};
+    if (prof.applicationUrl) {
+      env.ASPNETCORE_URLS = prof.applicationUrl;
+    }
+    if (prof.environmentVariables) {
+      for (const [k, v] of Object.entries(prof.environmentVariables)) {
+        if (v !== undefined && v !== null) env[k] = String(v);
+      }
+    }
+    const args: string[] = [];
+    if (typeof prof.commandLineArgs === 'string' && prof.commandLineArgs.trim()) {
+      const m = prof.commandLineArgs.match(/(?:[^\s"]+|"[^"]*")+/g);
+      if (m) args.push(...m.map((s) => s.replace(/^"|"$/g, '')));
+    }
+    return { profileName, env, args };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Finds the nearest executable .csproj for a given .cs file or workspace root.
- * Prefers Web SDK / OutputType=Exe projects over class libraries!
+ * Prefers Web/Worker SDK / OutputType=Exe projects over class libraries!
  */
 export function discoverExecutableCsproj(workspaceRoot: string, activeFileAbs?: string): string | null {
-  const isExecutableProject = (csprojPath: string): boolean => {
-    try {
-      const xml = fs.readFileSync(csprojPath, 'utf8');
-      if (/Sdk\s*=\s*["']Microsoft\.NET\.Sdk\.Web["']/i.test(xml)) return true;
-      if (/<OutputType>\s*(?:Exe|WinExe)\s*<\/OutputType>/i.test(xml)) return true;
-      return false;
-    } catch {
-      return false;
-    }
-  };
+  const isExecutableProject = (csprojPath: string): boolean => inspectDotnetProject(csprojPath).isExecutable;
 
   // 1. Walk upward from active .cs file first
   if (activeFileAbs) {
@@ -138,11 +236,11 @@ export function discoverExecutableCsproj(workspaceRoot: string, activeFileAbs?: 
     }
   }
 
-  // 2. Scan workspace up to depth 3 for all .csproj files
+  // 2. Scan workspace up to depth 4 for all .csproj files
   const allCsprojs: string[] = [];
   const skip = new Set(['node_modules', '.git', 'bin', 'obj', '.vs', 'dist']);
   const scan = (dir: string, depth: number) => {
-    if (depth > 3) return;
+    if (depth > 4) return;
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -166,40 +264,63 @@ export function discoverExecutableCsproj(workspaceRoot: string, activeFileAbs?: 
 
 /**
  * Resolves the compiled Debug `.dll` path for a `.csproj` after `dotnet build`.
+ * Supports single/multi-target frameworks, RID subfolders (win-x64), and platform folders (x64/AnyCPU).
  */
 export function resolveBuiltDotnetDll(csprojPath: string): string | null {
   const projDir = path.dirname(csprojPath);
-  const defaultAssembly = path.basename(csprojPath, path.extname(csprojPath));
-  let assemblyName = defaultAssembly;
-  let targetFramework = '';
+  const info = inspectDotnetProject(csprojPath);
+  const dllName = `${info.assemblyName}.dll`;
 
-  try {
-    const xml = fs.readFileSync(csprojPath, 'utf8');
-    const asmMatch = xml.match(/<AssemblyName>\s*([^<]+?)\s*<\/AssemblyName>/i);
-    if (asmMatch) assemblyName = asmMatch[1].trim();
-    const tfmMatch = xml.match(/<TargetFramework>\s*([^<]+?)\s*<\/TargetFramework>/i);
-    if (tfmMatch) targetFramework = tfmMatch[1].trim();
-  } catch {
-    // ignore
-  }
+  const candidateRoots = [
+    path.join(projDir, 'bin', 'Debug'),
+    path.join(projDir, 'bin', 'x64', 'Debug'),
+    path.join(projDir, 'bin', 'AnyCPU', 'Debug'),
+  ];
 
-  const binDebug = path.join(projDir, 'bin', 'Debug');
-  if (targetFramework) {
-    const direct = path.join(binDebug, targetFramework, `${assemblyName}.dll`);
-    if (fs.existsSync(direct)) return direct;
-  }
+  // 1. Direct TFM match (prefer modern net* TFMs over net4* when multi-targeting)
+  const sortedTfms = [...info.targetFrameworks].sort((a, b) => {
+    const aNetCore = /^net\d+\./i.test(a) ? 1 : 0;
+    const bNetCore = /^net\d+\./i.test(b) ? 1 : 0;
+    return bNetCore - aNetCore || b.localeCompare(a, undefined, { numeric: true });
+  });
 
-  // Fallback: inspect bin/Debug/<any-tfm>/<assemblyName>.dll
-  try {
-    if (fs.existsSync(binDebug)) {
-      const tfmDirs = fs.readdirSync(binDebug, { withFileTypes: true }).filter((d) => d.isDirectory());
-      for (const d of tfmDirs) {
-        const candidate = path.join(binDebug, d.name, `${assemblyName}.dll`);
-        if (fs.existsSync(candidate)) return candidate;
+  for (const binDebug of candidateRoots) {
+    for (const tfm of sortedTfms) {
+      const direct = path.join(binDebug, tfm, dllName);
+      if (fs.existsSync(direct)) return direct;
+      // Check RID subfolder (e.g. bin/Debug/net8.0/win-x64/App.dll)
+      const tfmDir = path.join(binDebug, tfm);
+      try {
+        if (fs.existsSync(tfmDir)) {
+          for (const sub of fs.readdirSync(tfmDir, { withFileTypes: true })) {
+            if (!sub.isDirectory()) continue;
+            const ridDll = path.join(tfmDir, sub.name, dllName);
+            if (fs.existsSync(ridDll)) return ridDll;
+          }
+        }
+      } catch {
+        // ignore
       }
     }
-  } catch {
-    // ignore
+
+    // 2. Fallback: scan any TFM subdir under bin/Debug
+    try {
+      if (fs.existsSync(binDebug)) {
+        const tfmDirs = fs.readdirSync(binDebug, { withFileTypes: true }).filter((d) => d.isDirectory());
+        for (const d of tfmDirs) {
+          const candidate = path.join(binDebug, d.name, dllName);
+          if (fs.existsSync(candidate)) return candidate;
+          const subDir = path.join(binDebug, d.name);
+          for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
+            if (!sub.isDirectory()) continue;
+            const ridDll = path.join(subDir, sub.name, dllName);
+            if (fs.existsSync(ridDll)) return ridDll;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
   }
   return null;
 }

@@ -26,6 +26,8 @@ import {
   buildAutoPlugAndPlayProfile,
   discoverExecutableCsproj,
   expandVariables,
+  inspectDotnetProject,
+  loadDotnetLaunchSettings,
   loadEnvFile,
   loadLaunchProfiles,
   resolveBuiltDotnetDll,
@@ -839,6 +841,9 @@ export class DebugManager {
     // 3. C# (.NET via netcoredbg)
     else if (profile.type === 'csharp') {
       let dllPath = programAbs;
+      let launchSettingsEnv: Record<string, string> = {};
+      let launchSettingsArgs: string[] = [];
+
       if (profile.request === 'launch') {
         if (!dllPath || !dllPath.toLowerCase().endsWith('.dll')) {
           const csprojAbs = profile.module
@@ -849,6 +854,22 @@ export class DebugManager {
               'Could not locate an executable .csproj to build/debug. Specify "program" (.dll) or "module" (.csproj) in a Launch Profile.',
             );
           }
+          const projInfo = inspectDotnetProject(csprojAbs);
+          if (projInfo.isNetFramework) {
+            throw new Error(
+              `Project "${path.basename(csprojAbs)}" targets .NET Framework (${projInfo.targetFrameworks.join(', ') || 'Legacy MSBuild'}). ` +
+                'Open-source netcoredbg supports .NET Core / .NET 5–11 only; debug legacy .NET Framework 4.x projects in Visual Studio.',
+            );
+          }
+
+          // Load Visual Studio Properties/launchSettings.json defaults (ASPNETCORE_ENVIRONMENT, ASPNETCORE_URLS, args)
+          const ls = loadDotnetLaunchSettings(csprojAbs);
+          if (ls) {
+            launchSettingsEnv = ls.env;
+            launchSettingsArgs = ls.args;
+            this.emitOutput('console', `Loaded launchSettings.json profile: ${ls.profileName}\n`);
+          }
+
           this.emitOutput('console', `Building ${path.basename(csprojAbs)} (Debug)...\n`);
           const buildCode = await runShellCommand(
             `dotnet build "${csprojAbs}" -c Debug --nologo`,
@@ -868,14 +889,20 @@ export class DebugManager {
         }
       }
 
+      const finalDotnetEnv: Record<string, string> = {
+        ...launchSettingsEnv,
+        ...(profile.env || {}),
+      };
+      const finalDotnetArgs = expandedArgs.length > 0 ? expandedArgs : launchSettingsArgs;
+
       const launchArgs: Record<string, unknown> =
         profile.request === 'attach'
           ? { processId: profile.processId, ...(profile.extraArgs || {}) }
           : {
               program: dllPath,
-              args: expandedArgs,
+              args: finalDotnetArgs,
               cwd: profile.cwd ? cwd : path.dirname(dllPath),
-              env: profile.env || {},
+              env: finalDotnetEnv,
               console: 'internalConsole',
               stopAtEntry: Boolean(profile.stopOnEntry),
               justMyCode,
@@ -889,7 +916,7 @@ export class DebugManager {
         launchRequestType: profile.request,
         launchArgs,
         cwd: profile.cwd ? cwd : path.dirname(dllPath || this.workspaceRoot),
-        env: mergedEnv,
+        env: { ...mergedEnv, ...finalDotnetEnv },
       });
     }
     // 4. Ruby (rdbg DAP over TCP)

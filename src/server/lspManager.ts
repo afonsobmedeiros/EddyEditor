@@ -22,7 +22,16 @@ import { discoverPythonEnvironments } from './pythonEnv.js';
 import type { LspHandlerHooks } from './server.js';
 
 export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
-  // C# (.NET) — 2 servers: csharp-ls (default, full .sln/.slnx/.csproj member completion) + Microsoft Roslyn LSP
+  // C# (.NET) — Microsoft Roslyn LSP (default, Visual Studio 2026 engine: .sln/.slnx/.NET 5-11 + .NET Framework 4.x) + csharp-ls
+  {
+    id: 'roslyn',
+    languageId: 'csharp',
+    name: 'Microsoft Roslyn LSP',
+    command: 'Microsoft.CodeAnalysis.LanguageServer',
+    args: ['--stdio', '--logLevel=Warning', '--telemetryLevel=off', '--sourceGeneratorExecutionPreference=Automatic'],
+    builtIn: true,
+    installHint: 'Auto-detected from VS Code C# extension or: dotnet tool install -g roslyn-language-server',
+  },
   {
     id: 'csharp-ls',
     languageId: 'csharp',
@@ -31,15 +40,6 @@ export const BUILTIN_LSP_SERVERS: LspServerDefinition[] = [
     args: [],
     builtIn: true,
     installHint: 'dotnet tool install -g csharp-ls',
-  },
-  {
-    id: 'roslyn',
-    languageId: 'csharp',
-    name: 'Microsoft Roslyn LSP',
-    command: 'roslyn-language-server',
-    args: ['--stdio', '--logLevel=Warning'],
-    builtIn: true,
-    installHint: 'dotnet tool install -g roslyn-language-server',
   },
   // Python — 2 servers: Microsoft Pyright + Python LSP (pylsp)
   {
@@ -165,6 +165,56 @@ function unwrapWindowsCmdShim(resolvedPath: string): string {
   return resolvedPath;
 }
 
+/**
+ * Discovers Microsoft's official Roslyn Language Server (the same compiler engine as Visual Studio 2026)
+ * from installed VS Code / Cursor / Antigravity C# extensions or dotnet global tools.
+ */
+function findMicrosoftRoslynServer(): string | null {
+  const home = os.homedir();
+  const exeName = process.platform === 'win32'
+    ? 'Microsoft.CodeAnalysis.LanguageServer.exe'
+    : 'Microsoft.CodeAnalysis.LanguageServer';
+
+  const extRoots = [
+    path.join(home, '.vscode', 'extensions'),
+    path.join(home, '.vscode-insiders', 'extensions'),
+    path.join(home, '.cursor', 'extensions'),
+    path.join(home, '.antigravity', 'extensions'),
+  ];
+
+  const candidates: string[] = [];
+  for (const extRoot of extRoots) {
+    try {
+      if (!fs.existsSync(extRoot)) continue;
+      const dirs = fs.readdirSync(extRoot, { withFileTypes: true });
+      for (const d of dirs) {
+        if (!d.isDirectory() || !/^ms-dotnettools\.csharp-/i.test(d.name)) continue;
+        const binPaths = [
+          path.join(extRoot, d.name, '.roslyn', exeName),
+          path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server.exe'),
+          path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server'),
+        ];
+        for (const p of binPaths) {
+          if (fs.existsSync(p) && fs.statSync(p).isFile()) {
+            candidates.push(p);
+            break;
+          }
+        }
+      }
+    } catch {
+      // ignore unreadable extension directories
+    }
+  }
+
+  if (candidates.length > 0) {
+    // Prefer newest extension version (descending natural sort)
+    candidates.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    return candidates[0];
+  }
+
+  return null;
+}
+
 function resolveCommandInPath(cmd: string): string | null {
   if (!cmd) return null;
   const trimmed = cmd.trim();
@@ -180,6 +230,12 @@ function resolveCommandInPath(cmd: string): string | null {
     }
   }
 
+  // Special auto-discovery for Microsoft Roslyn Language Server (extension bundle or global tool)
+  if (trimmed === 'Microsoft.CodeAnalysis.LanguageServer' || trimmed === 'roslyn-language-server') {
+    const extRoslyn = findMicrosoftRoslynServer();
+    if (extRoslyn) return extRoslyn;
+  }
+
   const pathEnv = process.env.PATH || process.env.Path || '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
 
@@ -189,23 +245,30 @@ function resolveCommandInPath(cmd: string): string | null {
     dirs.push(dotnetTools);
   }
 
-  const hasExt = /\.[a-z0-9]+$/i.test(trimmed);
-  const exts =
-    process.platform === 'win32'
-      ? hasExt
-        ? ['']
-        : ['.exe', '.cmd', '.bat', '']
-      : [''];
+  const probeNames =
+    trimmed === 'Microsoft.CodeAnalysis.LanguageServer'
+      ? ['Microsoft.CodeAnalysis.LanguageServer', 'roslyn-language-server']
+      : [trimmed];
 
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const full = path.join(dir, trimmed + ext);
-      try {
-        if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-          return unwrapWindowsCmdShim(full);
+  for (const name of probeNames) {
+    const hasExt = /\.[a-z0-9]+$/i.test(name);
+    const exts =
+      process.platform === 'win32'
+        ? hasExt
+          ? ['']
+          : ['.exe', '.cmd', '.bat', '']
+        : [''];
+
+    for (const dir of dirs) {
+      for (const ext of exts) {
+        const full = path.join(dir, name + ext);
+        try {
+          if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+            return unwrapWindowsCmdShim(full);
+          }
+        } catch {
+          // skip
         }
-      } catch {
-        // skip
       }
     }
   }
@@ -250,13 +313,125 @@ interface WorkspaceProjectContext {
   pythonVenvDir: string | null;
 }
 
+interface DotnetTarget {
+  kind: 'solution' | 'project';
+  key: string;
+  solutionPath?: string;
+  projectPaths?: string[];
+}
+
+function collectTransitiveProjectRefs(entryCsproj: string, maxDepth = 4): string[] {
+  const visited = new Set<string>();
+  const ordered: string[] = [];
+  const visit = (projPath: string, depth: number) => {
+    const resolved = path.resolve(projPath);
+    const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (visited.has(norm) || !fs.existsSync(resolved)) return;
+    visited.add(norm);
+    ordered.push(resolved);
+    if (depth >= maxDepth) return;
+    try {
+      const xml = fs.readFileSync(resolved, 'utf8');
+      const re = /<ProjectReference\s+[^>]*Include\s*=\s*["']([^"']+)["']/gi;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(xml)) !== null) {
+        const refRel = m[1].replace(/\\/g, path.sep);
+        const refAbs = path.resolve(path.dirname(resolved), refRel);
+        visit(refAbs, depth + 1);
+      }
+    } catch {
+      // ignore unreadable csproj
+    }
+  };
+  visit(entryCsproj, 0);
+  return ordered;
+}
+
+function solutionReferencesCsproj(slnPath: string, csprojPath: string): boolean {
+  try {
+    const content = fs.readFileSync(slnPath, 'utf8').toLowerCase();
+    const csprojName = path.basename(csprojPath).toLowerCase();
+    return content.includes(csprojName);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the exact .sln/.slnx (or .csproj + transitive ProjectReferences) owning a given .cs file.
+ * Critical for Visual Studio-style monorepos (like brazil-services) containing dozens of solutions.
+ */
+function resolveDotnetTargetForFile(absFilePath: string, workspaceRoot: string): DotnetTarget | null {
+  const rootNorm = process.platform === 'win32' ? path.resolve(workspaceRoot).toLowerCase() : path.resolve(workspaceRoot);
+  let cur = path.dirname(path.resolve(absFilePath));
+  let owningCsproj: string | null = null;
+
+  // 1. Walk upward from the .cs file to find its enclosing .csproj
+  while (true) {
+    try {
+      const entries = fs.readdirSync(cur, { withFileTypes: true });
+      const csproj = entries.find((e) => e.isFile() && e.name.toLowerCase().endsWith('.csproj'));
+      if (csproj) {
+        owningCsproj = path.join(cur, csproj.name);
+        break;
+      }
+    } catch {
+      break;
+    }
+    const curNorm = process.platform === 'win32' ? cur.toLowerCase() : cur;
+    if (curNorm === rootNorm) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+
+  // 2. Walk upward from the owning .csproj (or file dir) to find the nearest .sln/.slnx referencing it
+  let slnCur = owningCsproj ? path.dirname(owningCsproj) : path.dirname(path.resolve(absFilePath));
+  let fallbackSln: string | null = null;
+  while (true) {
+    try {
+      const entries = fs.readdirSync(slnCur, { withFileTypes: true });
+      const slns = entries
+        .filter((e) => e.isFile() && (e.name.toLowerCase().endsWith('.sln') || e.name.toLowerCase().endsWith('.slnx')))
+        .map((e) => path.join(slnCur, e.name))
+        .sort((a, b) => a.localeCompare(b));
+
+      if (slns.length > 0) {
+        if (owningCsproj) {
+          const matching = slns.find((s) => solutionReferencesCsproj(s, owningCsproj!));
+          if (matching) {
+            return { kind: 'solution', key: `sln:${matching.toLowerCase()}`, solutionPath: matching };
+          }
+        }
+        if (!fallbackSln) fallbackSln = slns[0];
+      }
+    } catch {
+      break;
+    }
+    const curNorm = process.platform === 'win32' ? slnCur.toLowerCase() : slnCur;
+    if (curNorm === rootNorm) break;
+    const parent = path.dirname(slnCur);
+    if (parent === slnCur) break;
+    slnCur = parent;
+  }
+
+  if (owningCsproj) {
+    const projects = collectTransitiveProjectRefs(owningCsproj);
+    return { kind: 'project', key: `proj:${owningCsproj.toLowerCase()}`, projectPaths: projects };
+  }
+  if (fallbackSln) {
+    return { kind: 'solution', key: `sln:${fallbackSln.toLowerCase()}`, solutionPath: fallbackSln };
+  }
+  return null;
+}
+
 function discoverProjectContext(workspaceRoot: string, configuredPythonPath = 'auto'): WorkspaceProjectContext {
   const dotnetSolutions: string[] = [];
   const dotnetProjects: string[] = [];
   const skipDirs = new Set(['node_modules', '.git', 'bin', 'obj', '.vs', '__pycache__', '.venv', 'venv', 'dist']);
 
   const scan = (dir: string, depth: number) => {
-    if (depth > 3) return;
+    if (depth > 4) return;
     let dirents: fs.Dirent[];
     try {
       dirents = fs.readdirSync(dir, { withFileTypes: true });
@@ -300,10 +475,12 @@ interface PendingRpc {
 class LspProcess {
   public readonly languageId: string;
   public readonly server: DetectedLspServer;
+  public readonly isRoslyn: boolean;
   public triggerCharacters: string[] = ['.'];
   public signatureTriggerCharacters: string[] = ['(', ','];
   public supportsCompletionResolve = false;
   public supportsCodeActionResolve = false;
+  public supportsPullDiagnostics = false;
 
   private proc: ChildProcessWithoutNullStreams;
   private buffer = Buffer.alloc(0);
@@ -311,6 +488,8 @@ class LspProcess {
   private pending = new Map<number, PendingRpc>();
   private inflightByMethod = new Map<string, number>();
   private activeProgressTokens = new Set<string>();
+  private projectInitPending = false;
+  private loadedDotnetTargetKey: string | null = null;
   private indexingResolvers: Array<() => void> = [];
   private initializedPromise: Promise<void>;
   private projectCtx: WorkspaceProjectContext;
@@ -325,26 +504,35 @@ class LspProcess {
     projectCtx: WorkspaceProjectContext,
     onNotification: (method: string, params: unknown) => void,
     onExitCb: () => void,
+    initialDotnetTarget?: DotnetTarget | null,
   ) {
     this.languageId = languageId;
     this.server = server;
     this.projectCtx = projectCtx;
     this.onNotification = onNotification;
     this.onExitCb = onExitCb;
+    this.isRoslyn =
+      languageId === 'csharp' &&
+      (server.id === 'roslyn' ||
+        command.toLowerCase().includes('roslyn-language-server') ||
+        command.toLowerCase().includes('microsoft.codeanalysis.languageserver'));
 
     const finalArgs = [...args];
-    // Roslyn LSP requires --extensionLogDirectory on many builds when --stdio is used
-    if (
-      (server.id === 'roslyn' || command.toLowerCase().includes('roslyn-language-server')) &&
-      !finalArgs.some((a) => a.startsWith('--extensionLogDirectory'))
-    ) {
-      const logDir = path.join(os.tmpdir(), 'eddy-roslyn-logs');
-      try {
-        fs.mkdirSync(logDir, { recursive: true });
-      } catch {
-        // ignore
+    // Roslyn LSP requires --extensionLogDirectory and benefits from --clientProcessId & --telemetryLevel=off
+    if (this.isRoslyn) {
+      if (!finalArgs.some((a) => a === '--stdio')) finalArgs.push('--stdio');
+      if (!finalArgs.some((a) => a.startsWith('--logLevel'))) finalArgs.push('--logLevel=Warning');
+      if (!finalArgs.some((a) => a.startsWith('--telemetryLevel'))) finalArgs.push('--telemetryLevel=off');
+      if (!finalArgs.some((a) => a.startsWith('--clientProcessId'))) finalArgs.push(`--clientProcessId=${process.pid}`);
+      if (!finalArgs.some((a) => a.startsWith('--extensionLogDirectory'))) {
+        const logDir = path.join(os.tmpdir(), 'eddy-roslyn-logs');
+        try {
+          fs.mkdirSync(logDir, { recursive: true });
+        } catch {
+          // ignore
+        }
+        finalArgs.push(`--extensionLogDirectory=${logDir}`);
       }
-      finalArgs.push(`--extensionLogDirectory=${logDir}`);
     }
 
     // Fast-path: unwrap pip's pyright-langserver.exe wrapper directly to Node.js + langserver.index.js (~10x faster boot!)
@@ -405,10 +593,14 @@ class LspProcess {
       this.onExitCb();
     });
 
-    // Pick best root directory (e.g., .sln folder for C# if single solution lives inside workspace)
+    // Pick best root directory (prefer the exact solution directory for the initial C# file when known)
     let effectiveRoot = projectCtx.rootPath;
-    if (languageId === 'csharp' && projectCtx.dotnetSolutions.length === 1) {
-      effectiveRoot = path.dirname(projectCtx.dotnetSolutions[0]);
+    if (languageId === 'csharp') {
+      if (initialDotnetTarget?.solutionPath) {
+        effectiveRoot = path.dirname(initialDotnetTarget.solutionPath);
+      } else if (projectCtx.dotnetSolutions.length === 1) {
+        effectiveRoot = path.dirname(projectCtx.dotnetSolutions[0]);
+      }
     }
     const rootUri = pathToFileURL(effectiveRoot).href;
 
@@ -493,6 +685,10 @@ class LspProcess {
                 },
               },
             },
+            diagnostic: {
+              dynamicRegistration: false,
+              relatedDocumentSupport: false,
+            },
             publishDiagnostics: {
               relatedInformation: true,
               tagSupport: { valueSet: [1, 2] },
@@ -519,6 +715,7 @@ class LspProcess {
 
         const caProvider = caps.codeActionProvider as { resolveProvider?: boolean } | boolean | undefined;
         this.supportsCodeActionResolve = typeof caProvider === 'object' && Boolean(caProvider?.resolveProvider);
+        this.supportsPullDiagnostics = Boolean(caps.diagnosticProvider);
       }
 
       this.notify('initialized', {});
@@ -531,21 +728,56 @@ class LspProcess {
       }
 
       // Microsoft Roslyn LSP expects explicit solution/open or project/open notification to load .NET references!
-      if (
-        languageId === 'csharp' &&
-        (server.id === 'roslyn' || command.toLowerCase().includes('roslyn-language-server'))
-      ) {
-        if (projectCtx.dotnetSolutions.length > 0) {
-          this.notify('solution/open', {
-            solution: pathToFileURL(projectCtx.dotnetSolutions[0]).href,
-          });
-        } else if (projectCtx.dotnetProjects.length > 0) {
-          this.notify('project/open', {
-            projects: projectCtx.dotnetProjects.map((p) => pathToFileURL(p).href),
-          });
+      if (this.isRoslyn) {
+        const target =
+          initialDotnetTarget ||
+          (projectCtx.dotnetSolutions.length === 1
+            ? {
+                kind: 'solution' as const,
+                key: `sln:${projectCtx.dotnetSolutions[0].toLowerCase()}`,
+                solutionPath: projectCtx.dotnetSolutions[0],
+              }
+            : projectCtx.dotnetProjects.length > 0 && projectCtx.dotnetSolutions.length === 0
+              ? {
+                  kind: 'project' as const,
+                  key: `proj:${projectCtx.dotnetProjects[0].toLowerCase()}`,
+                  projectPaths: projectCtx.dotnetProjects,
+                }
+              : null);
+        if (target) {
+          this.openDotnetTarget(target);
         }
       }
     });
+  }
+
+  public openDotnetTarget(target: DotnetTarget): boolean {
+    if (!this.isRoslyn) return false;
+    if (this.loadedDotnetTargetKey === target.key) return false;
+    this.loadedDotnetTargetKey = target.key;
+    this.projectInitPending = true;
+    if (target.kind === 'solution' && target.solutionPath) {
+      this.notify('solution/open', {
+        solution: pathToFileURL(target.solutionPath).href,
+      });
+      return true;
+    }
+    if (target.kind === 'project' && target.projectPaths?.length) {
+      this.notify('project/open', {
+        projects: target.projectPaths.map((p) => pathToFileURL(p).href),
+      });
+      return true;
+    }
+    this.projectInitPending = false;
+    return false;
+  }
+
+  public markProjectInitComplete() {
+    this.projectInitPending = false;
+    if (this.activeProgressTokens.size === 0) {
+      const list = this.indexingResolvers.splice(0);
+      for (const r of list) r();
+    }
   }
 
   private buildPythonSettings() {
@@ -572,18 +804,18 @@ class LspProcess {
   }
 
   public hasActiveIndexing(): boolean {
-    return this.activeProgressTokens.size > 0;
+    return this.activeProgressTokens.size > 0 || this.projectInitPending;
   }
 
   public trackProgress(token: string, kind: string, label = '') {
     if (kind === 'begin' || kind === 'report') {
       // Only gate completion on actual solution/project loading progress (ignore background lint/analyzer tokens)
-      if (/load|carreg|project|projeto|solution|restor|restaur/i.test(label)) {
+      if (/load|carreg|project|projeto|solution|solu|restor|restaur/i.test(label)) {
         this.activeProgressTokens.add(token);
       }
     } else if (kind === 'end') {
       this.activeProgressTokens.delete(token);
-      if (this.activeProgressTokens.size === 0) {
+      if (this.activeProgressTokens.size === 0 && !this.projectInitPending) {
         const list = this.indexingResolvers.splice(0);
         for (const r of list) r();
       }
@@ -591,8 +823,8 @@ class LspProcess {
   }
 
   /** If the server is actively loading a project (.sln/.csproj), wait briefly so completion doesn't return empty */
-  public waitIfIndexing(maxWaitMs = 2500): Promise<void> {
-    if (this.activeProgressTokens.size === 0) return Promise.resolve();
+  public waitIfIndexing(maxWaitMs = 8000): Promise<void> {
+    if (!this.hasActiveIndexing()) return Promise.resolve();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         const idx = this.indexingResolvers.indexOf(done);
@@ -679,6 +911,16 @@ class LspProcess {
           if (sec === 'python') return pyCfg.python;
           if (sec === 'python.analysis') return (pyCfg.python as Record<string, unknown>).analysis;
           if (sec === '' || sec === 'pyright') return pyCfg;
+        }
+        // Visual Studio 2026-aligned Roslyn settings: unimported namespaces, reference assembly search, open-file analyzers
+        if (this.isRoslyn) {
+          if (sec.includes('dotnet_show_completion_items_from_unimported_namespaces')) return true;
+          if (sec.includes('dotnet_show_name_completion_suggestions')) return true;
+          if (sec.includes('dotnet_search_reference_assemblies')) return true;
+          if (sec.includes('dotnet_provide_regex_completions')) return true;
+          if (sec.includes('dotnet_analyzer_diagnostics_scope')) return 'openFiles';
+          if (sec.includes('dotnet_compiler_diagnostics_scope')) return 'openFiles';
+          if (sec.includes('dotnet_enable_references_code_lens')) return false;
         }
         return null;
       });
@@ -773,6 +1015,7 @@ export class LspManager {
   private processes = new Map<string, LspProcess>();
   private openedDocs = new Map<string, { languageId: string; path: string; text: string; version: number }>();
   private rawDiagnosticsByPath = new Map<string, Array<Record<string, unknown>>>();
+  private pullDiagTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private completionCache = new Map<string, Record<string, unknown>>();
   private codeActionCache = new Map<string, Record<string, unknown>>();
   private cacheSeq = 0;
@@ -830,6 +1073,12 @@ export class LspManager {
     }
     for (const [key, doc] of Array.from(this.openedDocs.entries())) {
       if (doc.languageId === languageId) this.openedDocs.delete(key);
+    }
+    for (const [key, timer] of Array.from(this.pullDiagTimers.entries())) {
+      if (key.startsWith(`${languageId}:`)) {
+        clearTimeout(timer);
+        this.pullDiagTimers.delete(key);
+      }
     }
     this.broadcast?.({ type: 'lsp:status', languageId, status: 'stopped' });
   }
@@ -910,10 +1159,30 @@ export class LspManager {
     return null;
   }
 
-  private async ensureProcess(languageId: string): Promise<LspProcess | null> {
+  private async ensureProcess(languageId: string, contextFileRelPath?: string): Promise<LspProcess | null> {
+    const targetForFile =
+      languageId === 'csharp' && contextFileRelPath
+        ? resolveDotnetTargetForFile(path.resolve(this.workspaceRoot, contextFileRelPath), this.workspaceRoot)
+        : null;
+
     const existing = this.processes.get(languageId);
     if (existing) {
       await existing.waitReady();
+      if (targetForFile && existing.isRoslyn && existing.openDotnetTarget(targetForFile)) {
+        const label = targetForFile.solutionPath
+          ? path.basename(targetForFile.solutionPath)
+          : targetForFile.projectPaths?.[0]
+            ? path.basename(targetForFile.projectPaths[0])
+            : 'project';
+        this.broadcast?.({
+          type: 'lsp:status',
+          languageId,
+          serverId: existing.server.id,
+          serverName: existing.server.name,
+          status: 'indexing',
+          message: `Loading ${label}...`,
+        });
+      }
       return existing;
     }
 
@@ -946,6 +1215,7 @@ export class LspManager {
           status: 'stopped',
         });
       },
+      targetForFile,
     );
 
     this.processes.set(languageId, proc);
@@ -956,7 +1226,8 @@ export class LspManager {
         languageId,
         serverId: spec.server.id,
         serverName: spec.server.name,
-        status: 'ready',
+        status: proc.hasActiveIndexing() ? 'indexing' : 'ready',
+        message: proc.hasActiveIndexing() ? 'Loading .NET solution...' : undefined,
         triggerCharacters: proc.triggerCharacters,
         signatureTriggerCharacters: proc.signatureTriggerCharacters,
       });
@@ -976,12 +1247,104 @@ export class LspManager {
     }
   }
 
+  private publishRawDiagnostics(relPath: string, rawList: Array<Record<string, unknown>>) {
+    const rawDiags = rawList.slice(0, 120);
+    this.rawDiagnosticsByPath.set(relPath, rawDiags);
+
+    const sevMap: Record<number, LspDiagnostic['severity']> = {
+      1: 'error',
+      2: 'warning',
+      3: 'info',
+      4: 'hint',
+    };
+
+    const diagnostics: LspDiagnostic[] = rawDiags.map((raw) => {
+      const d = raw as {
+        range?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
+        severity?: number;
+        message?: string;
+        source?: string;
+        code?: string | number;
+      };
+      return {
+        line: (d.range?.start?.line ?? 0) + 1,
+        col: (d.range?.start?.character ?? 0) + 1,
+        endLine: (d.range?.end?.line ?? d.range?.start?.line ?? 0) + 1,
+        endCol: (d.range?.end?.character ?? (d.range?.start?.character ?? 0) + 1) + 1,
+        severity: sevMap[d.severity ?? 2] || 'warning',
+        message: d.message || '',
+        source: d.source,
+        code: d.code,
+      };
+    });
+
+    this.broadcast?.({ type: 'lsp:diagnostics', path: relPath, diagnostics });
+  }
+
+  /**
+   * LSP 3.17 Pull Diagnostics (`textDocument/diagnostic`) — required by Microsoft Roslyn LSP
+   * so compiler errors, warnings, and Ctrl+. Quick Fix diagnostics match Visual Studio 2026!
+   */
+  private schedulePullDiagnostics(languageId: string, relPath: string, delayMs = 350) {
+    const proc = this.processes.get(languageId);
+    if (!proc || !proc.supportsPullDiagnostics) return;
+
+    const timerKey = `${languageId}:${relPath}`;
+    const prev = this.pullDiagTimers.get(timerKey);
+    if (prev) clearTimeout(prev);
+
+    const timer = setTimeout(() => {
+      this.pullDiagTimers.delete(timerKey);
+      const currentProc = this.processes.get(languageId);
+      if (!currentProc || !currentProc.supportsPullDiagnostics) return;
+      const uri = this.toFileUri(relPath);
+      if (!this.openedDocs.has(`${languageId}:${uri}`)) return;
+      void currentProc
+        .request('textDocument/diagnostic', { textDocument: { uri } }, 15000, false)
+        .then((res) => {
+          const r = res as { items?: Array<Record<string, unknown>> } | null;
+          if (r && Array.isArray(r.items)) {
+            this.publishRawDiagnostics(relPath, r.items);
+          }
+        })
+        .catch(() => {
+          // ignore transient pull diagnostic cancellations while typing
+        });
+    }, delayMs);
+
+    this.pullDiagTimers.set(timerKey, timer);
+  }
+
   private handleNotification(
     languageId: string,
     server: DetectedLspServer,
     method: string,
     params: unknown,
   ) {
+    // Microsoft Roslyn LSP signals full solution/project load via workspace/projectInitializationComplete
+    if (method === 'workspace/projectInitializationComplete') {
+      const proc = this.processes.get(languageId);
+      if (proc) {
+        proc.markProjectInitComplete();
+        this.broadcast?.({
+          type: 'lsp:status',
+          languageId,
+          serverId: server.id,
+          serverName: server.name,
+          status: 'ready',
+          triggerCharacters: proc.triggerCharacters,
+          signatureTriggerCharacters: proc.signatureTriggerCharacters,
+        });
+        // Pull fresh diagnostics for every open document of this language now that compilation is ready!
+        for (const doc of this.openedDocs.values()) {
+          if (doc.languageId === languageId) {
+            this.schedulePullDiagnostics(languageId, doc.path, 80);
+          }
+        }
+      }
+      return;
+    }
+
     if (method === '$/progress' && params && typeof params === 'object') {
       const p = params as { token?: string | number; value?: { kind?: string; title?: string; message?: string } };
       const val = p.value;
@@ -1043,6 +1406,14 @@ export class LspManager {
             return;
           }
         }
+        // After Roslyn finishes loading or restoring a solution, refresh pull diagnostics for all open docs!
+        if (proc?.supportsPullDiagnostics) {
+          for (const doc of this.openedDocs.values()) {
+            if (doc.languageId === languageId) {
+              this.schedulePullDiagnostics(languageId, doc.path, 150);
+            }
+          }
+        }
         this.broadcast?.({
           type: 'lsp:status',
           languageId,
@@ -1065,37 +1436,7 @@ export class LspManager {
     const relPath = this.fromFileUri(p.uri);
     if (!relPath) return;
 
-    const rawDiags = (p.diagnostics || []).slice(0, 100);
-    this.rawDiagnosticsByPath.set(relPath, rawDiags);
-
-    const sevMap: Record<number, LspDiagnostic['severity']> = {
-      1: 'error',
-      2: 'warning',
-      3: 'info',
-      4: 'hint',
-    };
-
-    const diagnostics: LspDiagnostic[] = rawDiags.map((raw) => {
-      const d = raw as {
-        range?: { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
-        severity?: number;
-        message?: string;
-        source?: string;
-        code?: string | number;
-      };
-      return {
-        line: (d.range?.start?.line ?? 0) + 1,
-        col: (d.range?.start?.character ?? 0) + 1,
-        endLine: (d.range?.end?.line ?? d.range?.start?.line ?? 0) + 1,
-        endCol: (d.range?.end?.character ?? (d.range?.start?.character ?? 0) + 1) + 1,
-        severity: sevMap[d.severity ?? 2] || 'warning',
-        message: d.message || '',
-        source: d.source,
-        code: d.code,
-      };
-    });
-
-    this.broadcast?.({ type: 'lsp:diagnostics', path: relPath, diagnostics });
+    this.publishRawDiagnostics(relPath, p.diagnostics || []);
   }
 
   private normalizeCompletionItem(raw: Record<string, unknown>, canResolve: boolean): LspCompletionItem {
@@ -1217,7 +1558,7 @@ export class LspManager {
       }
 
       if (msg.type === 'lsp:open') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) return;
         const uri = this.toFileUri(msg.path);
         const key = `${msg.languageId}:${uri}`;
@@ -1236,6 +1577,10 @@ export class LspManager {
               text: msg.text,
             },
           });
+          // Pull diagnostics for LSP 3.17 servers (Roslyn) once ready
+          if (proc.supportsPullDiagnostics && !proc.hasActiveIndexing()) {
+            this.schedulePullDiagnostics(msg.languageId, msg.path, 200);
+          }
           // Silent background warm-up so Pyright parses typeshed before the user's first Ctrl+Space!
           if (msg.languageId === 'python') {
             proc
@@ -1244,7 +1589,7 @@ export class LspManager {
           }
         }
       } else if (msg.type === 'lsp:change') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) return;
         const uri = this.toFileUri(msg.path);
         const key = `${msg.languageId}:${uri}`;
@@ -1270,6 +1615,9 @@ export class LspManager {
             contentChanges: [{ text: msg.text }],
           });
         }
+        if (proc.supportsPullDiagnostics) {
+          this.schedulePullDiagnostics(msg.languageId, msg.path, 450);
+        }
       } else if (msg.type === 'lsp:save') {
         const proc = this.processes.get(msg.languageId);
         if (!proc) return;
@@ -1277,20 +1625,29 @@ export class LspManager {
           textDocument: { uri: this.toFileUri(msg.path) },
           text: msg.text,
         });
+        if (proc.supportsPullDiagnostics) {
+          this.schedulePullDiagnostics(msg.languageId, msg.path, 150);
+        }
       } else if (msg.type === 'lsp:close') {
         const proc = this.processes.get(msg.languageId);
         const uri = this.toFileUri(msg.path);
         this.openedDocs.delete(`${msg.languageId}:${uri}`);
         this.rawDiagnosticsByPath.delete(msg.path);
+        const timerKey = `${msg.languageId}:${msg.path}`;
+        const t = this.pullDiagTimers.get(timerKey);
+        if (t) {
+          clearTimeout(t);
+          this.pullDiagTimers.delete(timerKey);
+        }
         proc?.notify('textDocument/didClose', { textDocument: { uri } });
       } else if (msg.type === 'lsp:completion') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) {
           send({ type: 'lsp:completionResult', requestId: msg.requestId, items: [] });
           return;
         }
-        // Wait briefly if project (.sln/.csproj) is currently loading so we don't return empty prematurely
-        await proc.waitIfIndexing(2500);
+        // Wait briefly if project (.sln/.slnx/.csproj) is currently loading so we don't return empty prematurely
+        await proc.waitIfIndexing(8000);
         const context: Record<string, unknown> = {
           triggerKind: msg.triggerKind ?? (msg.triggerCharacter ? 2 : 1),
         };
@@ -1303,7 +1660,7 @@ export class LspManager {
             position: { line: msg.line, character: msg.character },
             context,
           },
-          12000,
+          15000,
           true, // Cancel stale in-flight completion request on the LSP server!
         )) as
           | { items?: Array<Record<string, unknown>>; isIncomplete?: boolean }
@@ -1311,11 +1668,12 @@ export class LspManager {
           | null;
 
         let rawItems = Array.isArray(raw) ? raw : raw?.items || [];
-        const isIncomplete = !Array.isArray(raw) ? Boolean(raw?.isIncomplete) : false;
+        const serverIncomplete = !Array.isArray(raw) ? Boolean(raw?.isIncomplete) : false;
 
         // Backend-side prefix filtering & VS Code ranking so huge Roslyn/Pyright lists don't flood WebSocket/DOM
         const prefixLower = (msg.prefix || '').trim().toLowerCase();
-        const maxItems = Math.max(10, Math.min(120, msg.maxResults || 50));
+        const maxItems = Math.max(10, Math.min(150, msg.maxResults || 60));
+        let truncated = false;
 
         if (prefixLower) {
           const scored: Array<{ raw: Record<string, unknown>; score: number; sortKey: string }> = [];
@@ -1345,20 +1703,26 @@ export class LspManager {
             }
           }
           scored.sort((a, b) => b.score - a.score || a.sortKey.localeCompare(b.sortKey));
+          truncated = scored.length > maxItems;
           rawItems = scored.slice(0, maxItems).map((s) => s.raw);
         } else {
-          rawItems = [...rawItems]
-            .sort((a, b) => {
-              if (Boolean(a.preselect) !== Boolean(b.preselect)) return a.preselect ? -1 : 1;
-              return String(a.sortText || a.label || '').localeCompare(String(b.sortText || b.label || ''));
-            })
-            .slice(0, maxItems);
+          const sorted = [...rawItems].sort((a, b) => {
+            if (Boolean(a.preselect) !== Boolean(b.preselect)) return a.preselect ? -1 : 1;
+            return String(a.sortText || a.label || '').localeCompare(String(b.sortText || b.label || ''));
+          });
+          truncated = sorted.length > maxItems;
+          rawItems = sorted.slice(0, maxItems);
         }
 
         const items = rawItems.map((it) =>
           this.normalizeCompletionItem(it, proc.supportsCompletionResolve),
         );
-        send({ type: 'lsp:completionResult', requestId: msg.requestId, items, isIncomplete });
+        send({
+          type: 'lsp:completionResult',
+          requestId: msg.requestId,
+          items,
+          isIncomplete: serverIncomplete || truncated,
+        });
       } else if (msg.type === 'lsp:completionResolve') {
         const proc = this.processes.get(msg.languageId);
         const cachedRaw = this.completionCache.get(msg.itemId);
@@ -1376,7 +1740,7 @@ export class LspManager {
           item: resolved ? this.normalizeCompletionItem(resolved, false) : null,
         });
       } else if (msg.type === 'lsp:hover') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) {
           send({ type: 'lsp:hoverResult', requestId: msg.requestId, contents: null });
           return;
@@ -1397,7 +1761,7 @@ export class LspManager {
           contents: formatHoverContents(raw?.contents),
         });
       } else if (msg.type === 'lsp:signatureHelp') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) {
           send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help: null });
           return;
@@ -1437,7 +1801,7 @@ export class LspManager {
         };
         send({ type: 'lsp:signatureHelpResult', requestId: msg.requestId, help });
       } else if (msg.type === 'lsp:definition') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) {
           send({ type: 'lsp:definitionResult', requestId: msg.requestId, locations: [] });
           return;
@@ -1468,7 +1832,7 @@ export class LspManager {
         }
         send({ type: 'lsp:definitionResult', requestId: msg.requestId, locations });
       } else if (msg.type === 'lsp:codeAction') {
-        const proc = await this.ensureProcess(msg.languageId);
+        const proc = await this.ensureProcess(msg.languageId, msg.path);
         if (!proc) {
           send({ type: 'lsp:codeActionResult', requestId: msg.requestId, actions: [] });
           return;

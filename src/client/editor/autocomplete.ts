@@ -512,6 +512,7 @@ export function createAutocompleteExtension(
 
     // 1. Layer 2: Semantic LSP completions
     let lspReturnedItems = false;
+    let lspIsIncomplete = false;
     if (useLsp && filePath) {
       const lineObj = context.state.doc.lineAt(context.pos);
       const docText = context.state.doc.toString();
@@ -529,7 +530,8 @@ export function createAutocompleteExtension(
       }
 
       try {
-        const { items } = await lspClient.requestCompletion(
+        const requestLimit = isTriggerChar ? Math.max(maxResults, 80) : maxResults;
+        const { items, isIncomplete } = await lspClient.requestCompletion(
           filePath,
           languageId,
           docText,
@@ -537,16 +539,17 @@ export function createAutocompleteExtension(
           context.pos - lineObj.from,
           {
             prefix,
-            maxResults,
+            maxResults: requestLimit,
             triggerCharacter: isTriggerChar ? charBefore : undefined,
           },
         );
 
         if (context.aborted) return null;
 
+        lspIsIncomplete = Boolean(isIncomplete);
         if (items.length > 0) {
           lspReturnedItems = true;
-          items.slice(0, maxResults).forEach((item, idx) => {
+          items.slice(0, requestLimit).forEach((item, idx) => {
             const key = `${item.label}:${item.kind ?? 0}`;
             if (seenLabels.has(key)) return;
             seenLabels.add(key);
@@ -619,10 +622,13 @@ export function createAutocompleteExtension(
       return null;
     }
 
+    const resultLimit = isTriggerChar ? Math.max(maxResults, 80) : maxResults;
+    // When the LSP result was truncated/incomplete (e.g. DbContext with 300+ entities),
+    // omit validFor so CodeMirror re-queries the LSP as the user types the member prefix!
     return {
       from,
-      options: options.slice(0, maxResults),
-      validFor: /^[\w$]*$/,
+      options: options.slice(0, resultLimit),
+      ...(lspIsIncomplete ? {} : { validFor: /^[\w$]*$/ }),
     };
   };
 
