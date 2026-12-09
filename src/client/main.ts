@@ -14,9 +14,10 @@ import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
+import { mountGitFeature, type GitFeatureHandle } from './git/index.js';
 import { iconSvg } from './icons.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
-import { store, type MarkdownViewMode, type OpenTab } from './state.js';
+import { store, type MarkdownViewMode, type OpenTab, type SidebarTab } from './state.js';
 
 function createLayout(): HTMLElement {
   const root = document.getElementById('app')!;
@@ -57,6 +58,19 @@ function createLayout(): HTMLElement {
       <div class="workspace-body">
         <div class="drawer-scrim hidden" id="drawer-scrim"></div>
         <aside class="sidebar" id="sidebar">
+          <div class="sidebar-tabs" id="sidebar-tabs" role="tablist">
+            <button type="button" role="tab" class="sidebar-tab-btn active" id="btn-tab-explorer" data-sidebar-tab="explorer" aria-selected="true" title="Explorer (Ctrl+Shift+E)">
+              ${iconSvg('folder', 13)}<span>Explorer</span>
+            </button>
+            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-debug" data-sidebar-tab="debug" aria-selected="false" title="Debug (Ctrl+Shift+D)">
+              ${iconSvg('bug', 13)}<span>Debug</span>
+              <span class="dbg-switch-dot hidden" id="dbg-switch-dot"></span>
+            </button>
+            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-git" data-sidebar-tab="git" aria-selected="false" title="Git Source Control (Ctrl+Shift+G)">
+              ${iconSvg('gitBranch', 13)}<span>Git</span>
+              <span class="git-tab-badge hidden" id="git-tab-badge"></span>
+            </button>
+          </div>
           <div class="sidebar-header">
             <span>Explorer</span>
             <div class="sidebar-actions">
@@ -71,6 +85,8 @@ function createLayout(): HTMLElement {
             <span class="sidebar-filter-icon">${iconSvg('search', 13)}</span>
           </div>
           <div class="tree-container" id="tree-container"></div>
+          <div id="dbg-sidebar-mount"></div>
+          <div id="git-sidebar-mount"></div>
         </aside>
 
         <div class="sidebar-resizer" id="sidebar-resizer"></div>
@@ -107,6 +123,7 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+G</span><span>Go to line</span>
                     <span class="kbd">Ctrl+S</span><span>Save current file</span>
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
+                    <span class="kbd">Ctrl+Shift+G</span><span>Toggle Git source control</span>
                     <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
                     <span class="kbd">Ctrl+L</span><span>Toggle AI chat panel</span>
                     <span class="kbd">Ctrl+K</span><span>AI inline code edit</span>
@@ -155,6 +172,7 @@ function createLayout(): HTMLElement {
       <footer class="statusbar">
         <div class="status-left">
           <span><span class="status-dot" id="ws-dot"></span><span id="ws-label">Connecting...</span></span>
+          <button class="status-git-btn hidden" id="status-git" title="Git Source Control (Ctrl+Shift+G)"></button>
           <span id="status-file">No file open</span>
         </div>
         <div class="status-right">
@@ -345,6 +363,7 @@ async function bootstrapApp() {
       }));
       notify(`Saved ${tab.name}`);
       lspClient.notifySave(tab.path, tab.languageId, tab.content, store.get().config);
+      gitFeature?.scheduleRefresh(200);
     } catch (err) {
       notify(`Save failed: ${(err as Error).message}`);
     }
@@ -373,6 +392,12 @@ async function bootstrapApp() {
 
   let debugFeature: DebugFeatureHandle | null = null;
   let aiFeature: AiFeatureHandle | null = null;
+  let gitFeature: GitFeatureHandle | null = null;
+
+  const getAuxEditorExtensions = (filePath: string, cfg: EddyConfig) => [
+    ...(debugFeature ? [debugFeature.getEditorExtension(filePath, cfg)] : []),
+    ...(gitFeature ? [gitFeature.getEditorExtension(filePath)] : []),
+  ];
 
   const editorPane = new EditorPane(
     document.getElementById('editor-mount')!,
@@ -403,7 +428,7 @@ async function bootstrapApp() {
           (loc) => void openFile(loc.path, true, loc.line, loc.column),
           notify,
         ),
-      getDebugExtension: (filePath, cfg) => (debugFeature ? debugFeature.getEditorExtension(filePath, cfg) : []),
+      getDebugExtension: (filePath, cfg) => getAuxEditorExtensions(filePath, cfg),
     },
   );
 
@@ -430,7 +455,7 @@ async function bootstrapApp() {
           (loc) => void openFile(loc.path, true, loc.line, loc.column),
           notify,
         ),
-      getDebugExtension: (filePath, cfg) => (debugFeature ? debugFeature.getEditorExtension(filePath, cfg) : []),
+      getDebugExtension: (filePath, cfg) => getAuxEditorExtensions(filePath, cfg),
     },
   );
 
@@ -752,6 +777,19 @@ async function bootstrapApp() {
 
     sidebarEl.classList.toggle('hidden', !state.sidebarVisible);
     sidebarResizerEl.classList.toggle('hidden', !state.sidebarVisible);
+
+    // Sync unified Explorer | Debug | Git sidebar tabs
+    const showingExplorer = state.sidebarTab === 'explorer';
+    sidebarEl.querySelector<HTMLElement>('.sidebar-header')?.classList.toggle('hidden', !showingExplorer);
+    sidebarEl.querySelector<HTMLElement>('.sidebar-filter')?.classList.toggle('hidden', !showingExplorer);
+    document.getElementById('tree-container')?.classList.toggle('hidden', !showingExplorer);
+    sidebarEl.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
+      const isAct = btn.dataset.sidebarTab === state.sidebarTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+    debugFeature?.onSidebarTabChanged(state.sidebarTab);
+    gitFeature?.onSidebarTabChanged(state.sidebarTab);
     shellEl.classList.toggle('zen', state.zenMode);
     btnReadOnly.classList.toggle('active', state.readOnly);
     btnZen.classList.toggle('active', state.zenMode);
@@ -890,10 +928,66 @@ async function bootstrapApp() {
     getConfig: () => store.get().config,
     isSidebarVisible: () => store.get().sidebarVisible,
     setSidebarVisible: (visible) => store.set({ sidebarVisible: visible }),
+    getSidebarTab: () => store.get().sidebarTab,
+    setSidebarTab: (tab) => store.set({ sidebarTab: tab }),
     openFileAtLine: (filePath, line, col) => void openFile(filePath, true, line, col || 1),
     openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
     notify,
     modalBackdrop,
+  });
+
+  const reloadCleanOpenTabs = async () => {
+    for (const openTab of store.get().tabs) {
+      if (openTab.dirty || openTab.isBinary) continue;
+      try {
+        const fresh = await api.readFile(openTab.path);
+        if (fresh.content !== openTab.content) {
+          store.update((prev) => ({
+            ...prev,
+            tabs: prev.tabs.map((t) =>
+              t.path === openTab.path
+                ? { ...t, content: fresh.content, savedContent: fresh.content, mtimeMs: fresh.mtimeMs }
+                : t,
+            ),
+          }));
+          editorPane.updateExternalContent(openTab.path, fresh.content);
+          secondaryPane.updateExternalContent(openTab.path, fresh.content);
+        }
+      } catch {
+        // file may have been removed on branch switch/reset
+      }
+    }
+  };
+
+  gitFeature = mountGitFeature({
+    isSidebarVisible: () => store.get().sidebarVisible,
+    setSidebarVisible: (visible) => store.set({ sidebarVisible: visible }),
+    getSidebarTab: () => store.get().sidebarTab,
+    setSidebarTab: (tab) => store.set({ sidebarTab: tab }),
+    openFile: (filePath) => {
+      void openFile(filePath, true);
+      if (window.innerWidth <= 860 && store.get().sidebarVisible) {
+        store.set({ sidebarVisible: false });
+      }
+    },
+    onWorkspaceMutated: () => {
+      void fileTree.refresh('');
+      void reloadCleanOpenTabs();
+    },
+    onStatusChanged: (_status, statusByPath, dirtyDirs) => {
+      fileTree.setGitStatus(statusByPath, dirtyDirs);
+      tabBar.setGitStatus(statusByPath);
+    },
+    notify,
+    modalBackdrop,
+  });
+
+  sidebarEl.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.sidebarTab as SidebarTab | undefined;
+      if (!tab) return;
+      store.set({ sidebarVisible: true, sidebarTab: tab });
+    });
   });
 
   aiFeature = mountAiFeature({
@@ -977,6 +1071,7 @@ async function bootstrapApp() {
     { id: 'python-env', label: 'Python: Select Interpreter / Virtual Environment', run: () => void pythonEnvModal.open() },
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
     ...(debugFeature ? debugFeature.getPaletteCommands() : []),
+    ...(gitFeature ? gitFeature.getPaletteCommands() : []),
     ...(aiFeature ? aiFeature.getPaletteCommands() : []),
   ];
 
@@ -1149,6 +1244,7 @@ async function bootstrapApp() {
     }
 
     if (msg.type === 'fs:change') {
+      gitFeature?.scheduleRefresh(300);
       if (msg.event === 'add' || msg.event === 'addDir' || msg.event === 'unlink' || msg.event === 'unlinkDir') {
         void fileTree.refresh('');
       } else if (msg.event === 'change') {
@@ -1211,6 +1307,7 @@ async function bootstrapApp() {
     });
 
     debugFeature?.onBootstrap(boot.rootPath, boot.config, boot.debugAdapters || []);
+    gitFeature?.onBootstrap();
     aiFeature?.onBootstrap(boot.rootPath, boot.config, boot.aiProfiles || [], boot.aiStoragePaths);
     api.connectWs();
     await fileTree.refresh('');

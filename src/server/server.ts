@@ -105,6 +105,15 @@ export interface AiHandlerHooks {
   closeAll: () => void;
 }
 
+export interface GitHandlerHooks {
+  handleRequest: (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    readBody: () => Promise<Record<string, unknown>>,
+  ) => Promise<boolean>;
+}
+
 export interface EddyServerOptions {
   workspaceRoot: string;
   initialFile?: string;
@@ -115,6 +124,7 @@ export interface EddyServerOptions {
   lspHooks?: LspHandlerHooks;
   debugHooks?: DebugHandlerHooks;
   aiHooks?: AiHandlerHooks;
+  gitHooks?: GitHandlerHooks;
 }
 
 export interface EddyServerInstance {
@@ -336,6 +346,11 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (options.aiHooks) {
           const handled = await options.aiHooks.handleRequest(req, res, url, () => readJsonBody(req));
+          if (handled) return;
+        }
+
+        if (options.gitHooks) {
+          const handled = await options.gitHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 

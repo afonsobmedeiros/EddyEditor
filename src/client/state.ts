@@ -24,6 +24,7 @@ export interface OpenTab {
 }
 
 export type MarkdownViewMode = 'code' | 'split' | 'preview';
+export type SidebarTab = 'explorer' | 'debug' | 'git';
 
 export interface AppState {
   bootstrap: WorkspaceBootstrap | null;
@@ -40,6 +41,7 @@ export interface AppState {
   focusedPane: 'primary' | 'secondary';
   markdownMode: MarkdownViewMode;
   sidebarVisible: boolean;
+  sidebarTab: SidebarTab;
   terminalVisible: boolean;
   zenMode: boolean;
   readOnly: boolean;
@@ -64,6 +66,7 @@ class Store {
     focusedPane: 'primary',
     markdownMode: 'code',
     sidebarVisible: true,
+    sidebarTab: 'explorer',
     terminalVisible: false,
     zenMode: false,
     readOnly: false,

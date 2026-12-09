@@ -22,6 +22,8 @@ export interface DebugHostBridge {
   getConfig: () => EddyConfig | null;
   isSidebarVisible: () => boolean;
   setSidebarVisible: (visible: boolean) => void;
+  getSidebarTab: () => 'explorer' | 'debug' | 'git';
+  setSidebarTab: (tab: 'explorer' | 'debug' | 'git') => void;
   openFileAtLine: (path: string, line: number, col?: number) => void;
   openSettingsTab: (tab: string) => void;
   notify: (msg: string) => void;
@@ -32,6 +34,7 @@ export interface DebugFeatureHandle {
   onBootstrap: (workspaceRoot: string, config: EddyConfig, adapters: DetectedDebugAdapter[]) => void;
   onConfigChanged: (config: EddyConfig, adapters?: DetectedDebugAdapter[]) => void;
   onFileOpened: (filePath: string) => void;
+  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git') => void;
   handleWsMessage: (msg: DebugWsServerMessage) => void;
   getEditorExtension: (filePath: string, config: EddyConfig) => Extension;
   getPaletteCommands: () => PaletteCommand[];
@@ -45,34 +48,19 @@ export interface DebugFeatureHandle {
  */
 export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
   const sidebarEl = document.getElementById('sidebar')!;
-  const sidebarHeaderEl = sidebarEl.querySelector<HTMLElement>('.sidebar-header');
-  const sidebarFilterEl = sidebarEl.querySelector<HTMLElement>('.sidebar-filter');
-  const treeContainerEl = document.getElementById('tree-container')!;
   const editorHostEl = document.getElementById('editor-host')!;
   const mainColEl = document.querySelector<HTMLElement>('.main-column')!;
 
-  // Inject isolated sidebar view container alongside Explorer tree
-  const dbgSidebarMount = document.createElement('div');
-  dbgSidebarMount.id = 'dbg-sidebar-mount';
-  sidebarEl.appendChild(dbgSidebarMount);
+  // Use the unified sidebar mount if present, otherwise create one cleanly
+  let dbgSidebarMount = document.getElementById('dbg-sidebar-mount');
+  if (!dbgSidebarMount) {
+    dbgSidebarMount = document.createElement('div');
+    dbgSidebarMount.id = 'dbg-sidebar-mount';
+    sidebarEl.appendChild(dbgSidebarMount);
+  }
 
-  // Inject sidebar tab bar ("Explorer" | "Debug") at the top of the sidebar so Debug acts as a true tab replacing the file tree
-  const viewSwitcher = document.createElement('div');
-  viewSwitcher.className = 'dbg-sidebar-switcher';
-  viewSwitcher.id = 'dbg-sidebar-switcher';
-  viewSwitcher.setAttribute('role', 'tablist');
-  viewSwitcher.innerHTML = `
-    <button type="button" role="tab" class="dbg-switch-btn active" id="btn-view-explorer" title="Explorer Tab (Ctrl+Shift+E)">Explorer</button>
-    <button type="button" role="tab" class="dbg-switch-btn" id="btn-view-debug" title="Debug Tab (Ctrl+Shift+D)">
-      <span>Debug</span>
-      <span class="dbg-switch-dot hidden" id="dbg-switch-dot"></span>
-    </button>
-  `;
-  sidebarEl.prepend(viewSwitcher);
-
-  const btnExplorerView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-explorer')!;
-  const btnDebugView = viewSwitcher.querySelector<HTMLButtonElement>('#btn-view-debug')!;
-  const dbgSwitchDot = viewSwitcher.querySelector<HTMLElement>('#dbg-switch-dot')!;
+  const btnDebugTab = document.getElementById('btn-tab-debug') as HTMLButtonElement | null;
+  const dbgSwitchDot = document.getElementById('dbg-switch-dot');
 
   const profileModal = new LaunchProfileModal(host.modalBackdrop, host.notify);
   const netcoredbgPrompt = new NetcoredbgPromptController(host.notify);
@@ -94,47 +82,29 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
 
   const syncSidebarChrome = () => {
     const st = debugStore.get();
-    viewSwitcher.classList.toggle('hidden', !st.enabled);
-
-    const showingDebug = st.enabled && st.sidebarActive;
-    btnExplorerView.classList.toggle('active', !showingDebug);
-    btnDebugView.classList.toggle('active', showingDebug);
-    btnExplorerView.setAttribute('aria-selected', String(!showingDebug));
-    btnDebugView.setAttribute('aria-selected', String(showingDebug));
+    btnDebugTab?.classList.toggle('hidden', !st.enabled);
+    if (!st.enabled && host.getSidebarTab() === 'debug') {
+      host.setSidebarTab('explorer');
+    }
 
     const sessState = st.snapshot.state;
     const isActiveSession = sessState === 'starting' || sessState === 'running' || sessState === 'paused';
-    dbgSwitchDot.className = `dbg-switch-dot ${isActiveSession ? sessState : 'hidden'}`;
-
-    // Hide Explorer header/filter/tree while Debug is active so Debug gets full vertical space!
-    sidebarHeaderEl?.classList.toggle('hidden', showingDebug);
-    sidebarFilterEl?.classList.toggle('hidden', showingDebug);
-    treeContainerEl.classList.toggle('hidden', showingDebug);
+    if (dbgSwitchDot) {
+      dbgSwitchDot.className = `dbg-switch-dot ${isActiveSession ? sessState : 'hidden'}`;
+    }
   };
 
   debugStore.subscribe(syncSidebarChrome);
 
   const toggleDebugSidebar = () => {
     if (!debugStore.get().enabled) return;
-    const st = debugStore.get();
-    if (!host.isSidebarVisible()) {
+    if (!host.isSidebarVisible() || host.getSidebarTab() !== 'debug') {
       host.setSidebarVisible(true);
-      debugStore.set({ sidebarActive: true });
+      host.setSidebarTab('debug');
     } else {
-      debugStore.set({ sidebarActive: !st.sidebarActive });
+      host.setSidebarTab('explorer');
     }
   };
-
-  btnExplorerView.addEventListener('click', () => {
-    host.setSidebarVisible(true);
-    debugStore.set({ sidebarActive: false });
-  });
-
-  btnDebugView.addEventListener('click', () => {
-    if (!debugStore.get().enabled) return;
-    host.setSidebarVisible(true);
-    debugStore.set({ sidebarActive: true });
-  });
 
   const startOrContinue = () => {
     const st = debugStore.get();
@@ -145,8 +115,8 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
       if (host.getConfig()?.debug?.openConsoleOnStart !== false) {
         debugStore.set({ consoleOpen: true });
       }
-      debugStore.set({ sidebarActive: true });
       host.setSidebarVisible(true);
+      host.setSidebarTab('debug');
       debugClient.start(host.getActiveFile());
     }
   };
@@ -174,7 +144,7 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
     if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
       e.preventDefault();
       host.setSidebarVisible(true);
-      debugStore.set({ sidebarActive: false });
+      host.setSidebarTab('explorer');
       return;
     }
 
@@ -245,6 +215,13 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
       if (!debugStore.get().enabled) return;
       if (isDotnetFilePath(filePath)) {
         netcoredbgPrompt.maybePrompt('file', filePath, true);
+      }
+    },
+
+    onSidebarTabChanged: (tab) => {
+      const wantActive = tab === 'debug' && debugStore.get().enabled;
+      if (debugStore.get().sidebarActive !== wantActive) {
+        debugStore.set({ sidebarActive: wantActive });
       }
     },
 

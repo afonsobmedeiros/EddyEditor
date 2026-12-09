@@ -1,6 +1,16 @@
+import type { GitChangedFile } from '../../shared/types.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
 import type { OpenTab } from '../state.js';
+
+function tabGitClass(f: GitChangedFile): { cls: string; code: string; label: string } {
+  if (f.conflicted) return { cls: 'conflict', code: '!', label: 'Git: Merge Conflict' };
+  if (f.untracked) return { cls: 'untracked', code: 'U', label: 'Git: Untracked' };
+  if (f.displayCode === 'D') return { cls: 'deleted', code: 'D', label: 'Git: Deleted' };
+  if (f.displayCode === 'R' || f.displayCode === 'C') return { cls: 'renamed', code: f.displayCode, label: 'Git: Renamed' };
+  if (f.displayCode === 'A') return { cls: 'added', code: 'A', label: 'Git: Added (Staged)' };
+  return { cls: 'modified', code: 'M', label: f.staged ? 'Git: Staged' : 'Git: Modified' };
+}
 
 export interface TabBarCallbacks {
   onSelect: (path: string) => void;
@@ -18,6 +28,9 @@ export class TabBar {
   private callbacks: TabBarCallbacks;
   private draggedPath: string | null = null;
   private activeMenu: HTMLElement | null = null;
+  private gitStatusByPath = new Map<string, GitChangedFile>();
+  private lastTabs: OpenTab[] = [];
+  private lastActivePath: string | null = null;
 
   constructor(container: HTMLElement, callbacks: TabBarCallbacks) {
     this.container = container;
@@ -25,15 +38,26 @@ export class TabBar {
     document.addEventListener('click', () => this.closeContextMenu());
   }
 
+  public setGitStatus(statusByPath: Map<string, GitChangedFile>) {
+    this.gitStatusByPath = statusByPath;
+    if (this.lastTabs.length > 0) {
+      this.render(this.lastTabs, this.lastActivePath);
+    }
+  }
+
   public render(tabs: OpenTab[], activePath: string | null) {
+    this.lastTabs = tabs;
+    this.lastActivePath = activePath;
     this.container.innerHTML = '';
 
     for (const tab of tabs) {
       const el = document.createElement('div');
-      el.className = 'tab-item';
+      const gitFile = this.gitStatusByPath.get(tab.path);
+      const gitPres = gitFile ? tabGitClass(gitFile) : null;
+      el.className = 'tab-item' + (gitPres ? ` git-st-${gitPres.cls}` : '');
       if (tab.path === activePath) el.classList.add('active');
       if (tab.isPreview) el.classList.add('preview');
-      el.title = tab.path;
+      el.title = gitPres ? `${tab.path} — ${gitPres.label}` : tab.path;
       el.draggable = true;
 
       const lang = detectLanguage(tab.path);
@@ -48,6 +72,14 @@ export class TabBar {
       name.textContent = tab.name;
 
       el.append(badge, name);
+
+      if (gitPres) {
+        const gBadge = document.createElement('span');
+        gBadge.className = `tab-git-badge git-st-${gitPres.cls}`;
+        gBadge.textContent = gitPres.code;
+        gBadge.title = gitPres.label;
+        el.appendChild(gBadge);
+      }
 
       if (tab.dirty) {
         const dot = document.createElement('span');

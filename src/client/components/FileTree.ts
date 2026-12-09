@@ -1,7 +1,20 @@
-import type { FileEntry } from '../../shared/types.js';
+import type { FileEntry, GitChangedFile } from '../../shared/types.js';
 import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
+
+function gitStatusPresentation(f: GitChangedFile): { cls: string; code: string; label: string } {
+  if (f.conflicted) return { cls: 'conflict', code: '!', label: 'Git: Merge Conflict' };
+  if (f.untracked) return { cls: 'untracked', code: 'U', label: 'Git: Untracked (Created)' };
+  if (f.displayCode === 'D') return { cls: 'deleted', code: 'D', label: 'Git: Deleted' };
+  if (f.displayCode === 'R' || f.displayCode === 'C') return { cls: 'renamed', code: f.displayCode, label: 'Git: Renamed' };
+  if (f.displayCode === 'A') return { cls: 'added', code: 'A', label: 'Git: Added (Staged)' };
+  return {
+    cls: 'modified',
+    code: 'M',
+    label: f.staged && f.unstaged ? 'Git: Staged & Modified' : f.staged ? 'Git: Staged' : 'Git: Modified',
+  };
+}
 
 export interface FileTreeCallbacks {
   onOpenFile: (path: string, pin: boolean) => void;
@@ -19,6 +32,8 @@ export class FileTree {
   private selectedPath: string | null = null;
   private filterQuery = '';
   private activeMenu: HTMLElement | null = null;
+  private gitStatusByPath = new Map<string, GitChangedFile>();
+  private gitDirtyDirs = new Set<string>();
 
   constructor(
     container: HTMLElement,
@@ -45,6 +60,12 @@ export class FileTree {
 
   public setSelected(relPath: string | null) {
     this.selectedPath = relPath;
+    this.render();
+  }
+
+  public setGitStatus(statusByPath: Map<string, GitChangedFile>, dirtyDirs: Set<string>) {
+    this.gitStatusByPath = statusByPath;
+    this.gitDirtyDirs = dirtyDirs;
     this.render();
   }
 
@@ -132,9 +153,14 @@ export class FileTree {
       }
 
       const row = document.createElement('div');
-      row.className = 'tree-row' + (this.selectedPath === entry.path ? ' selected' : '');
+      const gitFile = !entry.isDirectory ? this.gitStatusByPath.get(entry.path) : undefined;
+      const gitPres = gitFile ? gitStatusPresentation(gitFile) : null;
+      row.className =
+        'tree-row' +
+        (this.selectedPath === entry.path ? ' selected' : '') +
+        (gitPres ? ` git-st-${gitPres.cls}` : '');
       row.style.paddingLeft = `${8 + depth * 14}px`;
-      row.title = entry.path;
+      row.title = gitPres ? `${entry.path} — ${gitPres.label}` : entry.path;
 
       const chevron = document.createElement('span');
       chevron.className = 'tree-chevron';
@@ -160,6 +186,19 @@ export class FileTree {
       label.textContent = entry.name;
 
       row.append(chevron, badge, label);
+
+      if (gitPres) {
+        const gitBadge = document.createElement('span');
+        gitBadge.className = `tree-git-badge git-st-${gitPres.cls}`;
+        gitBadge.textContent = gitPres.code;
+        gitBadge.title = gitPres.label;
+        row.appendChild(gitBadge);
+      } else if (entry.isDirectory && this.gitDirtyDirs.has(entry.path)) {
+        const dot = document.createElement('span');
+        dot.className = 'tree-git-dot';
+        dot.title = 'Contains modified or new Git files';
+        row.appendChild(dot);
+      }
 
       row.addEventListener('click', (e) => {
         e.stopPropagation();

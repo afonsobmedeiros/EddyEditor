@@ -14,6 +14,7 @@ import type {
 
 export type * from './aiTypes.js';
 export type * from './debugTypes.js';
+export type * from './gitTypes.js';
 
 export type BrowserMode = 'default' | 'custom' | 'none';
 

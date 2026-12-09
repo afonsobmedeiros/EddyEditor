@@ -7,6 +7,7 @@ import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
 import { FsService } from './fsService.js';
+import { createGitPlugin } from './git/index.js';
 import { LspManager } from './lspManager.js';
 import { startEddyServer } from './server.js';
 import { TerminalManager } from './terminalManager.js';
@@ -149,6 +150,7 @@ async function main() {
   const lspManager = new LspManager(workspaceRoot, config);
   const debugPlugin = createDebugPlugin(workspaceRoot, config);
   const aiPlugin = createAiPlugin(workspaceRoot, config);
+  const gitPlugin = createGitPlugin(workspaceRoot);
 
   const instance = await startEddyServer({
     workspaceRoot,
@@ -160,6 +162,7 @@ async function main() {
     lspHooks: lspManager.toServerHooks(),
     debugHooks: debugPlugin,
     aiHooks: aiPlugin,
+    gitHooks: gitPlugin,
   });
 
   fsService.attachBroadcast(instance.broadcast);
