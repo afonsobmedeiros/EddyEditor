@@ -5,6 +5,8 @@ import type {
   DebugVariable,
   DebugWsServerMessage,
   DetectedDebugAdapter,
+  DotnetWorkspaceInfo,
+  NetcoredbgInstallResult,
 } from '../../shared/debugTypes.js';
 import { api } from '../api.js';
 import { debugStore } from './debugStore.js';
@@ -67,10 +69,34 @@ class DebugClientService {
     return res;
   }
 
-  public async refreshAdapters(): Promise<DetectedDebugAdapter[]> {
-    const res = await this.rest<{ enabled: boolean; adapters: DetectedDebugAdapter[] }>('/api/debug/adapters');
+  public async fetchAdaptersInfo(): Promise<{
+    enabled: boolean;
+    adapters: DetectedDebugAdapter[];
+    dotnetProject?: DotnetWorkspaceInfo;
+  }> {
+    const res = await this.rest<{
+      enabled: boolean;
+      adapters: DetectedDebugAdapter[];
+      dotnetProject?: DotnetWorkspaceInfo;
+    }>('/api/debug/adapters');
     debugStore.set({ adapters: res.adapters });
+    return res;
+  }
+
+  public async refreshAdapters(): Promise<DetectedDebugAdapter[]> {
+    const res = await this.fetchAdaptersInfo();
     return res.adapters;
+  }
+
+  public async installNetcoredbg(): Promise<NetcoredbgInstallResult & { ok: boolean; adapters: DetectedDebugAdapter[] }> {
+    const res = await this.rest<NetcoredbgInstallResult & { ok: boolean; adapters: DetectedDebugAdapter[] }>(
+      '/api/debug/install-netcoredbg',
+      { method: 'POST' },
+    );
+    if (Array.isArray(res.adapters)) {
+      debugStore.set({ adapters: res.adapters });
+    }
+    return res;
   }
 
   public start(activeFile?: string, explicitProfile?: DebugLaunchProfile) {

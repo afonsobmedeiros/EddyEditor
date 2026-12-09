@@ -476,6 +476,7 @@ async function bootstrapApp() {
       if (!existing.isBinary) {
         lspClient.notifyOpen(existing.path, existing.languageId, existing.content, state.config);
       }
+      debugFeature?.onFileOpened(existing.path);
 
       if (line) {
         requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
@@ -532,6 +533,7 @@ async function bootstrapApp() {
       if (!newTab.isBinary) {
         lspClient.notifyOpen(newTab.path, newTab.languageId, newTab.content, state.config);
       }
+      debugFeature?.onFileOpened(newTab.path);
 
       if (line) {
         requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));

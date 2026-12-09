@@ -1,4 +1,5 @@
 import type { DebugAdapterDefinition, DetectedDebugAdapter, EddyConfig } from '../../shared/types.js';
+import { debugClient } from './debugClient.js';
 import { debugStore } from './debugStore.js';
 
 function escapeHtml(s: string): string {
@@ -60,9 +61,16 @@ export function renderDebugSettingsTab(
         <td><input type="text" class="dbg-tbl-input" data-field="command" value="${escapeHtml(a.command)}" placeholder="/path/to/adapter" /></td>
         <td><input type="text" class="dbg-tbl-input" data-field="args" value="${escapeHtml((a.args || []).join(' '))}" placeholder="--interpreter=vscode" /></td>
         <td>
-          <span class="lsp-status-pill ${a.detected ? 'ok' : 'missing'}" title="${escapeHtml(a.resolvedPath || a.installHint || '')}">
-            ${a.detected ? '✓ Ready' : 'Not found'}
-          </span>
+          <div class="dbg-status-cell">
+            <span class="lsp-status-pill ${a.detected ? 'ok' : 'missing'}" title="${escapeHtml(a.resolvedPath || a.installHint || '')}">
+              ${a.detected ? '✓ Ready' : 'Not found'}
+            </span>
+            ${
+              a.id === 'netcoredbg' && !a.detected
+                ? '<button type="button" class="dbg-install-inline-btn" data-install-netcoredbg title="Download and install official Samsung netcoredbg into ~/.eddy/tools/netcoredbg/">Install</button>'
+                : ''
+            }
+          </div>
         </td>
         <td>
           ${a.builtIn ? '' : '<button type="button" class="dbg-mini-btn" data-del-adapter title="Remove row">✕</button>'}
@@ -189,6 +197,20 @@ export function renderDebugSettingsTab(
       btn.closest('tr')?.remove();
       syncAdaptersToDraft();
     });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-install-netcoredbg]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = 'Installing...';
+    try {
+      await debugClient.installNetcoredbg();
+      renderDebugSettingsTab(container, draft, onDraftMutated);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Retry Install';
+      btn.title = (err as Error).message || 'Install failed';
+    }
   });
 
   container.querySelector('#cfg-dbg-add-adapter')?.addEventListener('click', () => {

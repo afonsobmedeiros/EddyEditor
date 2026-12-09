@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types.js';
 import { DebugManager } from './debugManager.js';
 import { getLaunchJsonPath } from './launchProfiles.js';
+import { detectWorkspaceDotnetStatus, installNetcoredbg } from './netcoredbgInstaller.js';
 
 export interface DebugHandlerHooks {
   handleRequest: (
@@ -63,7 +64,26 @@ export function createDebugPlugin(workspaceRoot: string, config: EddyConfig): De
         sendJson(res, 200, {
           enabled: manager.isEnabled(),
           adapters: manager.getDetectedAdapters(),
+          dotnetProject: detectWorkspaceDotnetStatus(workspaceRoot),
         });
+        return true;
+      }
+
+      if (pathname === '/api/debug/install-netcoredbg' && req.method === 'POST') {
+        try {
+          const result = await installNetcoredbg();
+          const adapters = manager.getDetectedAdapters();
+          sendJson(res, 200, {
+            ok: true,
+            ...result,
+            adapters,
+          });
+        } catch (err) {
+          sendJson(res, 500, {
+            ok: false,
+            error: (err as Error).message || 'Failed to install netcoredbg',
+          });
+        }
         return true;
       }
 

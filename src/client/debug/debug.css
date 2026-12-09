@@ -896,6 +896,184 @@
   font-size: 11.5px;
 }
 
+.dbg-status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dbg-install-inline-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.dbg-install-inline-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
+.dbg-install-inline-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* Automatic .NET Debugger (netcoredbg) Install Prompt */
+.dbg-install-prompt {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  z-index: 1200;
+  width: min(410px, calc(100vw - 24px));
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  padding: 12px 14px;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  animation: dbgPromptSlideIn 0.16s ease-out;
+}
+
+.dbg-install-prompt.hidden {
+  display: none;
+}
+
+@keyframes dbgPromptSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dbg-install-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dbg-install-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(88, 166, 255, 0.16);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.dbg-install-title {
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1;
+}
+
+.dbg-install-close {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.dbg-install-close:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.dbg-install-body p {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.dbg-install-body code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-editor);
+}
+
+.dbg-install-sub {
+  color: var(--fg-muted);
+  font-size: 12px !important;
+}
+
+.dbg-install-note {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  font-size: 11.5px;
+  color: var(--fg);
+}
+
+.dbg-install-status {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+.dbg-install-status.error {
+  color: #f85149;
+  border-color: rgba(248, 81, 73, 0.4);
+}
+
+.dbg-install-status.hidden {
+  display: none;
+}
+
+.dbg-install-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.dbg-install-btn-primary {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.dbg-install-link {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.dbg-install-link:hover:not(:disabled) {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
 @media (max-width: 760px) {
   .dbg-lp-body {
     flex-direction: column;

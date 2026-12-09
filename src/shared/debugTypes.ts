@@ -23,6 +23,19 @@ export interface DetectedDebugAdapter extends DebugAdapterDefinition {
   resolvedPath?: string;
 }
 
+export interface DotnetWorkspaceInfo {
+  hasDotnet: boolean;
+  isModernDotnet: boolean;
+  sampleProject?: string;
+}
+
+export interface NetcoredbgInstallResult {
+  installedPath: string;
+  installDir: string;
+  version: string;
+  assetName: string;
+}
+
 export interface DebugLaunchProfile {
   id: string;
   name: string;

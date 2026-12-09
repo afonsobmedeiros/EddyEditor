@@ -14,6 +14,7 @@ import { DebugSidebar } from './DebugSidebar.js';
 import { debugStore } from './debugStore.js';
 import { DebugToolbar } from './DebugToolbar.js';
 import { LaunchProfileModal } from './LaunchProfileModal.js';
+import { isDotnetFilePath, NetcoredbgPromptController } from './NetcoredbgPrompt.js';
 
 export interface DebugHostBridge {
   getActiveFile: () => string | undefined;
@@ -30,6 +31,7 @@ export interface DebugHostBridge {
 export interface DebugFeatureHandle {
   onBootstrap: (workspaceRoot: string, config: EddyConfig, adapters: DetectedDebugAdapter[]) => void;
   onConfigChanged: (config: EddyConfig, adapters?: DetectedDebugAdapter[]) => void;
+  onFileOpened: (filePath: string) => void;
   handleWsMessage: (msg: DebugWsServerMessage) => void;
   getEditorExtension: (filePath: string, config: EddyConfig) => Extension;
   getPaletteCommands: () => PaletteCommand[];
@@ -73,6 +75,7 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
   const dbgSwitchDot = viewSwitcher.querySelector<HTMLElement>('#dbg-switch-dot')!;
 
   const profileModal = new LaunchProfileModal(host.modalBackdrop, host.notify);
+  const netcoredbgPrompt = new NetcoredbgPromptController(host.notify);
 
   debugClient.bindCallbacks({
     onPauseOpenFile: (filePath, line, col) => host.openFileAtLine(filePath, line, col),
@@ -223,6 +226,25 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
       });
       if (enabled) {
         void debugClient.loadProfiles().catch(() => {});
+        void debugClient
+          .fetchAdaptersInfo()
+          .then((info) => {
+            if (info.dotnetProject?.hasDotnet) {
+              netcoredbgPrompt.maybePrompt(
+                'project',
+                info.dotnetProject.sampleProject,
+                info.dotnetProject.isModernDotnet,
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    },
+
+    onFileOpened: (filePath) => {
+      if (!debugStore.get().enabled) return;
+      if (isDotnetFilePath(filePath)) {
+        netcoredbgPrompt.maybePrompt('file', filePath, true);
       }
     },
 
@@ -247,6 +269,9 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
           debugStore.set({ consoleOpen: true });
         }
       }
+      if (msg.type === 'debug:error' && /netcoredbg/i.test(msg.message)) {
+        netcoredbgPrompt.promptOnMissingAdapter(host.getActiveFile());
+      }
       debugClient.handleWsMessage(msg);
     },
 
@@ -262,6 +287,7 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
         { id: 'dbg-bp', label: 'Debug: Toggle Breakpoint at Current Line', shortcut: 'F9', run: toggleBreakpointAtCursor },
         { id: 'dbg-console', label: 'Debug: Toggle Debug Console & REPL', run: () => debugStore.set({ consoleOpen: !debugStore.get().consoleOpen }) },
         { id: 'dbg-profiles', label: 'Debug: Configure Launch Profiles (.eddy/launch.json)', run: () => void profileModal.open() },
+        { id: 'dbg-install-netcoredbg', label: 'Debug: Install .NET Debugger (netcoredbg)', run: () => void netcoredbgPrompt.installNow() },
         { id: 'dbg-settings', label: 'Debug: Open Debug Settings & Adapters', run: () => host.openSettingsTab('debug') },
       ];
     },
