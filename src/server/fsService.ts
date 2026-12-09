@@ -80,10 +80,23 @@ export class FsService {
       ig.add(this.config.explorer.excludePatterns);
     }
     if (this.config.explorer.respectGitignore) {
-      const gitignorePath = path.join(this.root, '.gitignore');
-      if (fs.existsSync(gitignorePath)) {
+      // Walk upward to enclosing Git root so monorepo subdirectories inherit parent .gitignore rules!
+      const gitignoreChain: string[] = [];
+      let cur = this.root;
+      for (let depth = 0; depth < 8; depth++) {
+        const candidate = path.join(cur, '.gitignore');
+        if (fs.existsSync(candidate)) {
+          gitignoreChain.unshift(candidate);
+        }
+        if (fs.existsSync(path.join(cur, '.git'))) break;
+        const parent = path.dirname(cur);
+        if (parent === cur) break;
+        cur = parent;
+      }
+
+      for (const giPath of gitignoreChain) {
         try {
-          const content = fs.readFileSync(gitignorePath, 'utf8');
+          const content = fs.readFileSync(giPath, 'utf8');
           ig.add(content);
         } catch {
           // Ignore unreadable .gitignore

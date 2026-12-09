@@ -224,6 +224,73 @@
   animation: gitSpin 0.8s linear infinite;
 }
 
+/* Monorepo Parent Repository Bar */
+.git-monorepo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(88, 166, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.git-monorepo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.git-monorepo-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-monorepo-label .eddy-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.git-scope-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-editor);
+  flex-shrink: 0;
+}
+
+.git-scope-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.git-scope-toggle button.active {
+  background: var(--bg-active);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.git-file-row.git-outside-ws {
+  opacity: 0.82;
+}
+
+.git-file-row.git-outside-ws:hover {
+  opacity: 1;
+}
+
 /* Conflict / Active Operation Banner */
 .git-conflict-banner {
   margin: 6px 8px 0;

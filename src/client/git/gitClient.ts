@@ -12,6 +12,7 @@ import { api } from '../api.js';
 
 export type GitFileViewMode = 'tree' | 'list';
 export type GitFileFilterMode = 'all' | 'tracked' | 'untracked';
+export type GitMonorepoScope = 'repo' | 'workspace';
 
 export interface GitStoreState {
   status: GitStatusSnapshot;
@@ -22,6 +23,7 @@ export interface GitStoreState {
   busyOp: string | null;
   viewMode: GitFileViewMode;
   filterMode: GitFileFilterMode;
+  repoScope: GitMonorepoScope;
   lastCommandResult: GitOperationResult | null;
   statusByPath: Map<string, GitChangedFile>;
   dirtyDirs: Set<string>;
@@ -29,6 +31,7 @@ export interface GitStoreState {
 
 const EMPTY_STATUS: GitStatusSnapshot = {
   isRepo: false,
+  isSubdirectory: false,
   branch: '',
   ahead: 0,
   behind: 0,
@@ -36,6 +39,8 @@ const EMPTY_STATUS: GitStatusSnapshot = {
   inRebase: false,
   inRevert: false,
   files: [],
+  workspaceFilesCount: 0,
+  repoFilesCount: 0,
   stagedCount: 0,
   unstagedCount: 0,
   untrackedCount: 0,
@@ -49,8 +54,9 @@ function computeLookupMaps(files: GitChangedFile[]): {
   const statusByPath = new Map<string, GitChangedFile>();
   const dirtyDirs = new Set<string>();
   for (const f of files) {
-    statusByPath.set(f.path, f);
-    const parts = f.path.split('/');
+    if (!f.inWorkspace || !f.workspacePath) continue;
+    statusByPath.set(f.workspacePath, f);
+    const parts = f.workspacePath.split('/');
     let cur = '';
     for (let i = 0; i < parts.length - 1; i++) {
       cur = cur ? `${cur}/${parts[i]}` : parts[i];
@@ -72,6 +78,7 @@ class GitClientStore {
     busyOp: null,
     viewMode: 'tree',
     filterMode: 'all',
+    repoScope: 'repo',
     lastCommandResult: null,
     statusByPath: new Map(),
     dirtyDirs: new Set(),

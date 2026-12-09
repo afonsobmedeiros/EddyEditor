@@ -20,10 +20,11 @@ interface TreeFolderNode {
   files: GitChangedFile[];
 }
 
-function buildFileTree(files: GitChangedFile[]): TreeFolderNode {
+function buildFileTree(files: GitChangedFile[], useRepoPath: boolean): TreeFolderNode {
   const root: TreeFolderNode = { name: '', path: '', folders: new Map(), files: [] };
   for (const f of files) {
-    const parts = f.path.split('/');
+    const displayPath = useRepoPath ? f.repoPath : f.workspacePath || f.path;
+    const parts = displayPath.split('/');
     let cur = root;
     for (let i = 0; i < parts.length - 1; i++) {
       const seg = parts[i];
@@ -87,16 +88,25 @@ export class GitSidebar {
     }
   }
 
-  private renderFileRow(f: GitChangedFile, stagedView: boolean, depth: number, showDirHint: boolean): string {
-    const fileName = f.path.split('/').pop() || f.path;
-    const dirPart = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
-    const lang = detectLanguage(f.path);
-    const fi = fileTypeIcon(f.path, lang.id, lang.color, 13);
+  private renderFileRow(
+    f: GitChangedFile,
+    stagedView: boolean,
+    depth: number,
+    showDirHint: boolean,
+    useRepoPath: boolean,
+  ): string {
+    const displayPath = useRepoPath ? f.repoPath : f.workspacePath || f.path;
+    const fileName = displayPath.split('/').pop() || displayPath;
+    const dirPart = displayPath.includes('/') ? displayPath.slice(0, displayPath.lastIndexOf('/')) : '';
+    const lang = detectLanguage(displayPath);
+    const fi = fileTypeIcon(displayPath, lang.id, lang.color, 13);
     const sm = statusMeta(f, stagedView);
     const indent = 8 + depth * 12;
+    const outsideClass = !f.inWorkspace ? ' git-outside-ws' : '';
+    const tooltip = `${f.repoPath} — ${sm.label}${!f.inWorkspace ? ' (outside opened subfolder — click to view diff)' : ''}`;
 
     return `
-      <div class="git-file-row git-st-${sm.cls}" data-git-file="${esc(f.path)}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(`${f.path} — ${sm.label}`)}">
+      <div class="git-file-row git-st-${sm.cls}${outsideClass}" data-git-repo-path="${esc(f.repoPath)}" data-git-ws-path="${esc(f.workspacePath || '')}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(tooltip)}">
         <span class="tree-badge" style="color:${fi.color}">${fi.html}</span>
         <span class="git-file-name">${esc(fileName)}</span>
         ${showDirHint && dirPart ? `<span class="git-file-dir">${esc(dirPart)}</span>` : ''}
@@ -113,7 +123,13 @@ export class GitSidebar {
       </div>`;
   }
 
-  private renderTreeNode(node: TreeFolderNode, stagedView: boolean, depth: number, sectionPrefix: string): string {
+  private renderTreeNode(
+    node: TreeFolderNode,
+    stagedView: boolean,
+    depth: number,
+    sectionPrefix: string,
+    useRepoPath: boolean,
+  ): string {
     let html = '';
     const sortedFolders = Array.from(node.folders.values()).sort((a, b) => a.name.localeCompare(b.name));
     for (const folder of sortedFolders) {
@@ -127,25 +143,31 @@ export class GitSidebar {
           <span class="git-folder-name">${esc(folder.name)}</span>
         </div>`;
       if (!collapsed) {
-        html += this.renderTreeNode(folder, stagedView, depth + 1, sectionPrefix);
+        html += this.renderTreeNode(folder, stagedView, depth + 1, sectionPrefix, useRepoPath);
       }
     }
-    const sortedFiles = [...node.files].sort((a, b) => a.path.localeCompare(b.path));
+    const sortedFiles = [...node.files].sort((a, b) => a.repoPath.localeCompare(b.repoPath));
     for (const f of sortedFiles) {
-      html += this.renderFileRow(f, stagedView, depth, false);
+      html += this.renderFileRow(f, stagedView, depth, false, useRepoPath);
     }
     return html;
   }
 
-  private renderFilesCollection(files: GitChangedFile[], stagedView: boolean, viewMode: 'tree' | 'list', prefix: string): string {
+  private renderFilesCollection(
+    files: GitChangedFile[],
+    stagedView: boolean,
+    viewMode: 'tree' | 'list',
+    prefix: string,
+    useRepoPath: boolean,
+  ): string {
     if (files.length === 0) {
       return `<div class="git-empty-inline">${stagedView ? 'No staged changes.' : 'Working tree clean.'}</div>`;
     }
     if (viewMode === 'list') {
-      return files.map((f) => this.renderFileRow(f, stagedView, 0, true)).join('');
+      return files.map((f) => this.renderFileRow(f, stagedView, 0, true, useRepoPath)).join('');
     }
-    const tree = buildFileTree(files);
-    return this.renderTreeNode(tree, stagedView, 0, prefix);
+    const tree = buildFileTree(files, useRepoPath);
+    return this.renderTreeNode(tree, stagedView, 0, prefix, useRepoPath);
   }
 
   public render(st: GitStoreState) {
@@ -181,13 +203,28 @@ export class GitSidebar {
       return;
     }
 
-    const stagedFiles = s.files.filter((f) => f.staged);
-    const workingFilesAll = s.files.filter((f) => f.unstaged || f.untracked || f.conflicted);
+    const useRepoPath = s.isSubdirectory && st.repoScope === 'repo';
+    const scopedFiles = s.isSubdirectory && st.repoScope === 'workspace' ? s.files.filter((f) => f.inWorkspace) : s.files;
+    const stagedFiles = scopedFiles.filter((f) => f.staged);
+    const workingFilesAll = scopedFiles.filter((f) => f.unstaged || f.untracked || f.conflicted);
+    const workingTrackedCount = workingFilesAll.filter((f) => f.tracked).length;
+    const workingUntrackedCount = workingFilesAll.filter((f) => f.untracked).length;
     const workingFiles = workingFilesAll.filter((f) => {
       if (st.filterMode === 'tracked') return f.tracked;
       if (st.filterMode === 'untracked') return f.untracked;
       return true;
     });
+
+    const monorepoBar = s.isSubdirectory
+      ? `
+      <div class="git-monorepo-bar" title="Parent Git repository: ${esc(s.repoRoot || '')}\nOpened subfolder: ${esc(s.workspaceSubpath || '')}">
+        <span class="git-monorepo-label">${iconSvg('folder', 11)}<span>${esc(s.repoName || 'Repo')}</span></span>
+        <div class="git-scope-toggle">
+          <button type="button" class="${st.repoScope === 'repo' ? 'active' : ''}" data-git-scope="repo" title="Show all changes across the entire Git repository">Repo (${s.repoFilesCount})</button>
+          <button type="button" class="${st.repoScope === 'workspace' ? 'active' : ''}" data-git-scope="workspace" title="Show only changes inside ${esc(s.workspaceSubpath || 'this folder')}">Folder (${s.workspaceFilesCount})</button>
+        </div>
+      </div>`
+      : '';
 
     const inProgressBanner =
       s.inMerge || s.inRebase || s.inRevert
@@ -261,6 +298,7 @@ export class GitSidebar {
         </div>
       </div>
 
+      ${monorepoBar}
       ${inProgressBanner}
 
       <div class="git-quick-commit">
@@ -302,7 +340,7 @@ export class GitSidebar {
             </span>
           </div>
           <div class="git-section-body ${this.collapsedSections.staged ? 'hidden' : ''}">
-            ${this.renderFilesCollection(stagedFiles, true, st.viewMode, 'staged')}
+            ${this.renderFilesCollection(stagedFiles, true, st.viewMode, 'staged', useRepoPath)}
           </div>
         </div>
 
@@ -313,7 +351,7 @@ export class GitSidebar {
               <span class="git-count-pill">${workingFilesAll.length}</span>
               ${
                 workingFilesAll.length > 0
-                  ? `<button type="button" class="git-mini-icon-btn" id="git-btn-stage-all" title="Stage all changes (git add -A)">${iconSvg('plus', 12)}</button>`
+                  ? `<button type="button" class="git-mini-icon-btn" id="git-btn-stage-all" title="Stage all changes (${st.repoScope === 'workspace' && s.isSubdirectory ? 'current folder' : 'entire repo'})">${iconSvg('plus', 12)}</button>`
                   : ''
               }
             </span>
@@ -321,10 +359,10 @@ export class GitSidebar {
           <div class="git-section-body ${this.collapsedSections.changes ? 'hidden' : ''}">
             <div class="git-filter-bar">
               <button type="button" class="git-filter-chip ${st.filterMode === 'all' ? 'active' : ''}" data-git-filter="all" title="Show all modified and newly created files">All (${workingFilesAll.length})</button>
-              <button type="button" class="git-filter-chip ${st.filterMode === 'tracked' ? 'active' : ''}" data-git-filter="tracked" title="Show only tracked repository modifications">Tracked (${s.unstagedCount})</button>
-              <button type="button" class="git-filter-chip ${st.filterMode === 'untracked' ? 'active' : ''}" data-git-filter="untracked" title="Show only newly created untracked files">Created (${s.untrackedCount})</button>
+              <button type="button" class="git-filter-chip ${st.filterMode === 'tracked' ? 'active' : ''}" data-git-filter="tracked" title="Show only tracked repository modifications">Tracked (${workingTrackedCount})</button>
+              <button type="button" class="git-filter-chip ${st.filterMode === 'untracked' ? 'active' : ''}" data-git-filter="untracked" title="Show only newly created untracked files">Created (${workingUntrackedCount})</button>
             </div>
-            ${this.renderFilesCollection(workingFiles, false, st.viewMode, 'changes')}
+            ${this.renderFilesCollection(workingFiles, false, st.viewMode, 'changes', useRepoPath)}
           </div>
         </div>
 
@@ -413,11 +451,19 @@ export class GitSidebar {
       });
     });
 
+    // Monorepo scope toggle
+    this.root.querySelectorAll<HTMLButtonElement>('[data-git-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sc = btn.dataset.gitScope as 'repo' | 'workspace' | undefined;
+        if (sc) gitClient.set({ repoScope: sc });
+      });
+    });
+
     // Stage all / Unstage all
     this.root.querySelector('#git-btn-stage-all')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       try {
-        const res = await gitClient.runOperation('add', { mode: 'all' });
+        const res = await gitClient.runOperation('add', { mode: 'all', scope: st.repoScope });
         this.cb.onNotify(`Git: ${res.summary}`);
       } catch (err) {
         this.cb.onNotify((err as Error).message);
@@ -427,7 +473,7 @@ export class GitSidebar {
     this.root.querySelector('#git-btn-unstage-all')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       try {
-        const res = await gitClient.runOperation('add', { mode: 'unstage', paths: [] });
+        const res = await gitClient.runOperation('add', { mode: 'unstage', paths: [], scope: st.repoScope });
         this.cb.onNotify(`Git: ${res.summary}`);
       } catch (err) {
         this.cb.onNotify((err as Error).message);
@@ -461,7 +507,8 @@ export class GitSidebar {
 
     // File rows
     this.root.querySelectorAll<HTMLElement>('.git-file-row').forEach((row) => {
-      const filePath = row.dataset.gitFile!;
+      const repoPath = row.dataset.gitRepoPath!;
+      const wsPath = row.dataset.gitWsPath || '';
       const staged = row.dataset.gitStaged === '1';
       const untracked = row.dataset.gitUntracked === '1';
 
@@ -471,24 +518,24 @@ export class GitSidebar {
           e.stopPropagation();
           const act = actBtn.dataset.act;
           if (act === 'diff') {
-            void this.modals.openDiffModal(filePath, staged);
+            void this.modals.openDiffModal(repoPath, staged, wsPath || undefined);
           } else if (act === 'stage') {
             void gitClient
-              .runOperation('add', { mode: 'files', paths: [filePath] })
+              .runOperation('add', { mode: 'files', paths: [repoPath] })
               .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
               .catch((err) => this.cb.onNotify((err as Error).message));
           } else if (act === 'unstage') {
             void gitClient
-              .runOperation('add', { mode: 'unstage', paths: [filePath] })
+              .runOperation('add', { mode: 'unstage', paths: [repoPath] })
               .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
               .catch((err) => this.cb.onNotify((err as Error).message));
           } else if (act === 'discard') {
             const promptMsg = untracked
-              ? `Permanently delete untracked file "${filePath}"?`
-              : `Discard all uncommitted changes in "${filePath}"?`;
+              ? `Permanently delete untracked file "${repoPath}"?`
+              : `Discard all uncommitted changes in "${repoPath}"?`;
             if (!window.confirm(promptMsg)) return;
             void gitClient
-              .discardFile(filePath, untracked)
+              .discardFile(repoPath, untracked)
               .then((r) => {
                 this.cb.onNotify(`Git: ${r.summary}`);
                 this.cb.onWorkspaceMutated();
@@ -497,7 +544,11 @@ export class GitSidebar {
           }
           return;
         }
-        this.cb.onOpenFile(filePath);
+        if (wsPath) {
+          this.cb.onOpenFile(wsPath);
+        } else {
+          void this.modals.openDiffModal(repoPath, staged, undefined);
+        }
       });
     });
 

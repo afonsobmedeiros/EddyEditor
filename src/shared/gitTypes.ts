@@ -7,8 +7,14 @@
 export type GitFileStatusCode = 'M' | 'A' | 'D' | 'R' | 'C' | 'U' | '?';
 
 export interface GitChangedFile {
-  /** Workspace-relative POSIX path */
+  /** Workspace-relative POSIX path when inside workspace, otherwise repo-relative POSIX path */
   path: string;
+  /** Always relative to Git repository root (POSIX) — used for all git commands */
+  repoPath: string;
+  /** Workspace-relative POSIX path when file belongs to the currently opened folder */
+  workspacePath?: string;
+  /** True when the file is inside the currently opened workspace folder */
+  inWorkspace: boolean;
   /** Original path when renamed/copied */
   origPath?: string;
   /** Raw X code from `git status --porcelain=v1` */
@@ -51,6 +57,11 @@ export interface GitCommitInfo {
 export interface GitStatusSnapshot {
   isRepo: boolean;
   repoRoot?: string;
+  repoName?: string;
+  /** True when the opened workspace is a subfolder inside a larger Git monorepo */
+  isSubdirectory: boolean;
+  /** Relative POSIX path from repoRoot to workspaceRoot when isSubdirectory is true */
+  workspaceSubpath?: string;
   branch: string;
   upstream?: string;
   ahead: number;
@@ -59,6 +70,8 @@ export interface GitStatusSnapshot {
   inRebase: boolean;
   inRevert: boolean;
   files: GitChangedFile[];
+  workspaceFilesCount: number;
+  repoFilesCount: number;
   stagedCount: number;
   unstagedCount: number;
   untrackedCount: number;

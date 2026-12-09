@@ -99,9 +99,9 @@ export class GitModals {
         .map(
           (f) => `
           <label class="git-file-check">
-            <input type="checkbox" name="add-file" value="${esc(f.path)}" ${!f.staged ? 'checked' : ''} />
+            <input type="checkbox" name="add-file" value="${esc(f.repoPath)}" ${!f.staged ? 'checked' : ''} />
             <span class="git-code-badge code-${f.displayCode === '?' ? 'U' : f.displayCode}">${esc(f.displayCode)}</span>
-            <span class="git-file-check-path">${esc(f.path)}</span>
+            <span class="git-file-check-path">${esc(f.repoPath)}</span>
           </label>`,
         )
         .join('');
@@ -116,6 +116,17 @@ export class GitModals {
             <option value="unstage">Unstage files from index (git reset HEAD)</option>
           </select>
         </div>
+        ${
+          status.isSubdirectory
+            ? `<div class="git-form-group">
+                <label>Monorepo Target Scope</label>
+                <select id="git-op-add-scope" class="git-input">
+                  <option value="workspace" ${st.repoScope === 'workspace' ? 'selected' : ''}>Current folder only (${esc(status.workspaceSubpath || '.')})</option>
+                  <option value="repo" ${st.repoScope === 'repo' ? 'selected' : ''}>Entire repository (${esc(status.repoName || 'repo')})</option>
+                </select>
+              </div>`
+            : ''
+        }
         <div class="git-form-group hidden" id="git-op-add-files-wrap">
           <label>Files (${status.files.length})</label>
           <div class="git-files-checklist">${filesList || '<div class="git-empty-inline">Working tree is clean.</div>'}</div>
@@ -476,17 +487,20 @@ export class GitModals {
     // Helper to collect payload + live command preview
     const collectPayloadAndPreview = (): { payload: Record<string, unknown>; preview: string } => {
       if (op === 'add') {
-        const mode = (card.querySelector<HTMLSelectElement>('#git-op-add-mode')?.value || 'all');
+        const mode = card.querySelector<HTMLSelectElement>('#git-op-add-mode')?.value || 'all';
+        const scope = (card.querySelector<HTMLSelectElement>('#git-op-add-scope')?.value as 'repo' | 'workspace') || st.repoScope;
         const filesWrap = card.querySelector<HTMLElement>('#git-op-add-files-wrap');
         filesWrap?.classList.toggle('hidden', mode !== 'files' && mode !== 'unstage');
         const paths = Array.from(card.querySelectorAll<HTMLInputElement>('input[name="add-file"]:checked')).map((i) => i.value);
         const force = Boolean(card.querySelector<HTMLInputElement>('#git-op-add-force')?.checked);
         const intentToAdd = Boolean(card.querySelector<HTMLInputElement>('#git-op-add-intent')?.checked);
+        const scopeSuffix =
+          status.isSubdirectory && scope === 'workspace' && status.workspaceSubpath ? ` -- ${status.workspaceSubpath}` : '';
         const preview =
           mode === 'unstage'
-            ? `git reset HEAD${paths.length ? ` -- ${paths.slice(0, 3).join(' ')}${paths.length > 3 ? ' ...' : ''}` : ''}`
-            : `git add${force ? ' -f' : ''}${intentToAdd ? ' -N' : ''} ${mode === 'tracked' ? '-u' : mode === 'files' ? `-- ${paths.length} file(s)` : '-A'}`;
-        return { payload: { mode, paths, force, intentToAdd }, preview };
+            ? `git reset HEAD${paths.length ? ` -- ${paths.slice(0, 3).join(' ')}${paths.length > 3 ? ' ...' : ''}` : scopeSuffix}`
+            : `git add${force ? ' -f' : ''}${intentToAdd ? ' -N' : ''} ${mode === 'tracked' ? `-u${scopeSuffix}` : mode === 'files' ? `-- ${paths.length} file(s)` : `-A${scopeSuffix}`}`;
+        return { payload: { mode, scope, paths, force, intentToAdd }, preview };
       }
 
       if (op === 'commit') {
@@ -741,41 +755,13 @@ export class GitModals {
             <button type="button" class="btn-primary" id="git-create-branch-btn">Create & Switch</button>
           </div>
         </div>
-        <div class="git-form-group" style="margin-top:12px">
-          <label>Local Branches (${local.length})</label>
-          <div class="git-branch-list">
-            ${local
-              .map(
-                (b) => `
-              <button type="button" class="git-branch-item ${b.current ? 'current' : ''}" data-checkout="${esc(b.name)}">
-                ${iconSvg('gitBranch', 13)}
-                <span class="git-branch-item-name">${esc(b.name)}</span>
-                ${b.upstream ? `<span class="git-branch-item-meta">${esc(b.upstream)}</span>` : ''}
-                ${b.current ? '<span class="git-current-pill">Current</span>' : ''}
-              </button>`,
-              )
-              .join('')}
-          </div>
+        <div class="git-form-group" style="margin-top:10px">
+          <label>Filter Branches (${local.length} local · ${remote.length} remote)</label>
+          <input type="text" id="git-branch-filter" class="git-input" placeholder="Search branches (e.g. main, feature/...)..." />
         </div>
-        ${
-          remote.length > 0
-            ? `<div class="git-form-group" style="margin-top:10px">
-                <label>Remote Branches (${remote.length})</label>
-                <div class="git-branch-list">
-                  ${remote
-                    .slice(0, 30)
-                    .map(
-                      (b) => `
-                    <button type="button" class="git-branch-item" data-checkout="${esc(b.name)}">
-                      ${iconSvg('gitBranch', 13)}
-                      <span class="git-branch-item-name">${esc(b.name)}</span>
-                    </button>`,
-                    )
-                    .join('')}
-                </div>
-              </div>`
-            : ''
-        }
+        <div class="git-form-group" style="margin-top:6px">
+          <div class="git-branch-list" id="git-branch-list-body"></div>
+        </div>
       </div>
     `);
 
@@ -790,23 +776,54 @@ export class GitModals {
       }
     };
 
+    const listBody = card.querySelector<HTMLElement>('#git-branch-list-body')!;
+    const filterInput = card.querySelector<HTMLInputElement>('#git-branch-filter')!;
+
+    const renderBranches = (query: string) => {
+      const q = query.trim().toLowerCase();
+      const matchedLocal = local.filter((b) => !q || b.name.toLowerCase().includes(q)).slice(0, 60);
+      const matchedRemote = remote.filter((b) => !q || b.name.toLowerCase().includes(q)).slice(0, 60);
+      const itemsHtml = [
+        ...matchedLocal.map(
+          (b) => `
+          <button type="button" class="git-branch-item ${b.current ? 'current' : ''}" data-checkout="${esc(b.name)}">
+            ${iconSvg('gitBranch', 13)}
+            <span class="git-branch-item-name">${esc(b.name)}</span>
+            ${b.upstream ? `<span class="git-branch-item-meta">${esc(b.upstream)}</span>` : ''}
+            ${b.current ? '<span class="git-current-pill">Current</span>' : ''}
+          </button>`,
+        ),
+        ...matchedRemote.map(
+          (b) => `
+          <button type="button" class="git-branch-item" data-checkout="${esc(b.name)}">
+            ${iconSvg('gitBranch', 13)}
+            <span class="git-branch-item-name">${esc(b.name)}</span>
+            <span class="git-branch-item-meta">remote</span>
+          </button>`,
+        ),
+      ].join('');
+      listBody.innerHTML = itemsHtml || '<div class="git-empty-inline">No matching branches.</div>';
+      listBody.querySelectorAll<HTMLButtonElement>('[data-checkout]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.checkout;
+          if (target && target !== st.status.branch) {
+            void switchTo(target, false);
+          }
+        });
+      });
+    };
+
+    renderBranches('');
+    filterInput.addEventListener('input', () => renderBranches(filterInput.value));
+
     card.querySelector('#git-create-branch-btn')?.addEventListener('click', () => {
       const name = card.querySelector<HTMLInputElement>('#git-new-branch-name')?.value.trim();
       if (!name) return;
       void switchTo(name, true);
     });
-
-    card.querySelectorAll<HTMLButtonElement>('[data-checkout]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.checkout;
-        if (target && target !== st.status.branch) {
-          void switchTo(target, false);
-        }
-      });
-    });
   }
 
-  public async openDiffModal(filePath: string, initialStaged = false) {
+  public async openDiffModal(filePath: string, initialStaged = false, workspacePath?: string) {
     let staged = initialStaged;
     const card = this.mountModal(
       `
@@ -824,7 +841,7 @@ export class GitModals {
             <button type="button" data-diff-staged="1" class="${staged ? 'active' : ''}">Staged</button>
           </div>
           <button type="button" class="btn-secondary" id="git-diff-stage-btn">${staged ? 'Unstage' : 'Stage'}</button>
-          <button type="button" class="btn-secondary" id="git-diff-open-btn">Open File</button>
+          ${workspacePath ? '<button type="button" class="btn-secondary" id="git-diff-open-btn">Open File</button>' : ''}
           <button type="button" class="icon-btn icon-only" data-git-close>${iconSvg('close', 15)}</button>
         </div>
       </div>
@@ -905,7 +922,7 @@ export class GitModals {
 
     card.querySelector('#git-diff-open-btn')?.addEventListener('click', () => {
       this.close();
-      this.cb.onOpenFile(filePath);
+      if (workspacePath) this.cb.onOpenFile(workspacePath);
     });
 
     await loadDiff();

@@ -67,9 +67,35 @@ export class GitService {
     this.workspaceRoot = path.resolve(workspaceRoot);
   }
 
+  private discoverParentGitRoot(): string | null {
+    let cur = this.workspaceRoot;
+    while (true) {
+      try {
+        if (fs.existsSync(path.join(cur, '.git'))) {
+          return cur;
+        }
+      } catch {
+        // ignore unreadable ancestor
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    return null;
+  }
+
   private execGit(args: string[], cwd = this.workspaceRoot, timeoutMs = 45_000): Promise<GitExecResult> {
     const safeDir = normalizeGitDir(cwd);
-    const fullArgs = ['-c', `safe.directory=${safeDir}`, '-c', 'safe.directory=*', ...args];
+    const parentGit = this.discoverParentGitRoot();
+    const safeArgs: string[] = ['-c', `safe.directory=${safeDir}`];
+    if (parentGit) {
+      const parentNorm = normalizeGitDir(parentGit);
+      if (parentNorm.toLowerCase() !== safeDir.toLowerCase()) {
+        safeArgs.push('-c', `safe.directory=${parentNorm}`);
+      }
+    }
+    safeArgs.push('-c', 'safe.directory=*');
+    const fullArgs = [...safeArgs, ...args];
     const displayCmd = formatCmdDisplay(args);
 
     return new Promise((resolve) => {
@@ -102,9 +128,19 @@ export class GitService {
 
   private async getRepoRoot(): Promise<string | null> {
     const res = await this.execGit(['rev-parse', '--show-toplevel']);
-    if (res.code !== 0) return null;
-    const root = res.stdout.trim();
-    return root ? path.resolve(root) : null;
+    if (res.code === 0) {
+      const root = res.stdout.trim();
+      if (root) return path.resolve(root);
+    }
+    const diskRoot = this.discoverParentGitRoot();
+    if (diskRoot) {
+      const retry = await this.execGit(['rev-parse', '--show-toplevel'], diskRoot);
+      if (retry.code === 0 && retry.stdout.trim()) {
+        return path.resolve(retry.stdout.trim());
+      }
+      return diskRoot;
+    }
+    return null;
   }
 
   private async getGitDir(repoRoot: string): Promise<string | null> {
@@ -116,27 +152,79 @@ export class GitService {
 
   private toWorkspaceRelative(repoRoot: string, repoRelPosix: string): string | null {
     const abs = path.resolve(repoRoot, repoRelPosix);
+    const wsNorm = process.platform === 'win32' ? this.workspaceRoot.toLowerCase() : this.workspaceRoot;
+    const absNorm = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    if (absNorm !== wsNorm && !absNorm.startsWith(wsNorm + path.sep)) {
+      return null;
+    }
     const rel = path.relative(this.workspaceRoot, abs);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
       return null;
     }
     return toPosix(rel);
   }
 
-  private resolveSafeRepoPath(relPath: string): string {
-    const cleaned = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-    const abs = path.resolve(this.workspaceRoot, cleaned);
-    const wsNorm = path.resolve(this.workspaceRoot).toLowerCase();
-    const absNorm = abs.toLowerCase();
-    if (absNorm !== wsNorm && !absNorm.startsWith(wsNorm + path.sep)) {
-      throw new Error(`Invalid path outside workspace: ${relPath}`);
+  private isSubdirectoryOf(repoRoot: string): { isSubdir: boolean; subpath?: string } {
+    const wsNorm = process.platform === 'win32' ? this.workspaceRoot.toLowerCase() : this.workspaceRoot;
+    const repoNorm = process.platform === 'win32' ? repoRoot.toLowerCase() : repoRoot;
+    if (wsNorm === repoNorm) return { isSubdir: false };
+    const rel = path.relative(repoRoot, this.workspaceRoot);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return { isSubdir: false };
     }
-    return cleaned;
+    return { isSubdir: true, subpath: toPosix(rel) };
+  }
+
+  /**
+   * Resolves either a repo-relative path or a workspace-relative path safely inside repoRoot.
+   */
+  private resolveSafeRepoPath(repoRoot: string, inputPath: string, preferRepoRelative = true): string {
+    const cleaned = inputPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const repoNorm = process.platform === 'win32' ? repoRoot.toLowerCase() : repoRoot;
+
+    const tryResolve = (base: string): string | null => {
+      const abs = path.resolve(base, cleaned);
+      const absNorm = process.platform === 'win32' ? abs.toLowerCase() : abs;
+      if (absNorm !== repoNorm && !absNorm.startsWith(repoNorm + path.sep)) {
+        return null;
+      }
+      return toPosix(path.relative(repoRoot, abs));
+    };
+
+    const { isSubdir } = this.isSubdirectoryOf(repoRoot);
+    if (!isSubdir) {
+      const direct = tryResolve(repoRoot);
+      if (direct !== null) return direct;
+      throw new Error(`Invalid path outside repository: ${inputPath}`);
+    }
+
+    if (preferRepoRelative) {
+      const asRepo = tryResolve(repoRoot);
+      if (asRepo !== null) {
+        const wsCandidate = tryResolve(this.workspaceRoot);
+        if (
+          wsCandidate !== null &&
+          !fs.existsSync(path.resolve(repoRoot, asRepo)) &&
+          fs.existsSync(path.resolve(repoRoot, wsCandidate))
+        ) {
+          return wsCandidate;
+        }
+        return asRepo;
+      }
+    } else {
+      const asWs = tryResolve(this.workspaceRoot);
+      if (asWs !== null) return asWs;
+      const asRepo = tryResolve(repoRoot);
+      if (asRepo !== null) return asRepo;
+    }
+
+    throw new Error(`Invalid path outside repository: ${inputPath}`);
   }
 
   public async getStatus(): Promise<GitStatusSnapshot> {
     const empty: GitStatusSnapshot = {
       isRepo: false,
+      isSubdirectory: false,
       branch: '',
       ahead: 0,
       behind: 0,
@@ -144,6 +232,8 @@ export class GitService {
       inRebase: false,
       inRevert: false,
       files: [],
+      workspaceFilesCount: 0,
+      repoFilesCount: 0,
       stagedCount: 0,
       unstagedCount: 0,
       untrackedCount: 0,
@@ -152,6 +242,8 @@ export class GitService {
 
     const repoRoot = await this.getRepoRoot();
     if (!repoRoot) return empty;
+
+    const { isSubdir, subpath } = this.isSubdirectoryOf(repoRoot);
 
     const [statusRes, gitDir, lastCommitList] = await Promise.all([
       this.execGit(['status', '--porcelain=v1', '-b', '-uall', '-z'], repoRoot),
@@ -202,7 +294,7 @@ export class GitService {
       if (!entry || entry.length < 4) continue;
       const x = entry[0];
       const y = entry[1];
-      const rawPath = entry.slice(3);
+      const rawRepoPath = entry.slice(3).replace(/\\/g, '/');
       let origPath: string | undefined;
 
       // With -z, renames/copies put the original path in the next NUL token
@@ -213,8 +305,8 @@ export class GitService {
         }
       }
 
-      const relPath = this.toWorkspaceRelative(repoRoot, rawPath);
-      if (!relPath) continue;
+      const workspacePath = this.toWorkspaceRelative(repoRoot, rawRepoPath) ?? undefined;
+      const inWorkspace = Boolean(workspacePath);
 
       const pair = `${x}${y}`;
       const untracked = x === '?' && y === '?';
@@ -223,7 +315,10 @@ export class GitService {
       const unstaged = !untracked && !conflicted && y !== ' ';
 
       files.push({
-        path: relPath,
+        path: workspacePath ?? rawRepoPath,
+        repoPath: rawRepoPath,
+        ...(workspacePath ? { workspacePath } : {}),
+        inWorkspace,
         ...(origPath ? { origPath } : {}),
         indexStatus: x,
         worktreeStatus: y,
@@ -236,7 +331,7 @@ export class GitService {
       });
     }
 
-    files.sort((a, b) => a.path.localeCompare(b.path));
+    files.sort((a, b) => Number(b.inWorkspace) - Number(a.inWorkspace) || a.repoPath.localeCompare(b.repoPath));
 
     const inMerge = Boolean(gitDir && fs.existsSync(path.join(gitDir, 'MERGE_HEAD')));
     const inRebase = Boolean(
@@ -248,6 +343,9 @@ export class GitService {
     return {
       isRepo: true,
       repoRoot,
+      repoName: path.basename(repoRoot) || repoRoot,
+      isSubdirectory: isSubdir,
+      ...(subpath ? { workspaceSubpath: subpath } : {}),
       branch,
       upstream,
       ahead,
@@ -256,6 +354,8 @@ export class GitService {
       inRebase,
       inRevert,
       files,
+      workspaceFilesCount: files.filter((f) => f.inWorkspace).length,
+      repoFilesCount: files.length,
       stagedCount: files.filter((f) => f.staged).length,
       unstagedCount: files.filter((f) => f.unstaged || f.conflicted).length,
       untrackedCount: files.filter((f) => f.untracked).length,
@@ -352,12 +452,14 @@ export class GitService {
   }
 
   public async getDiff(relPath: string, staged = false): Promise<GitFileDiffResponse> {
-    const safePath = this.resolveSafeRepoPath(relPath);
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const safeRepoPath = this.resolveSafeRepoPath(repoRoot, relPath, true);
     const status = await this.getStatus();
-    const fileInfo = status.files.find((f) => f.path === safePath);
+    const fileInfo = status.files.find((f) => f.repoPath === safeRepoPath || f.path === relPath);
 
     if (!staged && fileInfo?.untracked) {
-      const abs = path.resolve(this.workspaceRoot, safePath);
+      const abs = path.resolve(repoRoot, safeRepoPath);
       try {
         const content = fs.readFileSync(abs, 'utf8');
         const lines = content.split(/\r?\n/);
@@ -366,26 +468,26 @@ export class GitService {
           previewLines.push(`+... (${lines.length - 500} more lines truncated)`);
         }
         const diff = [
-          `diff --git a/${safePath} b/${safePath}`,
+          `diff --git a/${safeRepoPath} b/${safeRepoPath}`,
           'new file mode 100644',
           '--- /dev/null',
-          `+++ b/${safePath}`,
+          `+++ b/${safeRepoPath}`,
           `@@ -0,0 +1,${Math.min(lines.length, 500)} @@`,
           ...previewLines,
         ].join('\n');
-        return { path: safePath, staged: false, untracked: true, diff };
+        return { path: safeRepoPath, staged: false, untracked: true, diff };
       } catch {
-        return { path: safePath, staged: false, untracked: true, diff: '(Binary or unreadable file)' };
+        return { path: safeRepoPath, staged: false, untracked: true, diff: '(Binary or unreadable file)' };
       }
     }
 
     const args = ['diff', '--no-color', '--unified=3'];
     if (staged) args.push('--cached');
-    args.push('--', safePath);
+    args.push('--', safeRepoPath);
 
-    const res = await this.execGit(args);
+    const res = await this.execGit(args, repoRoot);
     return {
-      path: safePath,
+      path: safeRepoPath,
       staged,
       untracked: false,
       diff: res.stdout || (res.stderr ? `Error: ${res.stderr}` : ''),
@@ -393,12 +495,12 @@ export class GitService {
   }
 
   public async getFileHunks(relPath: string): Promise<GitDiffHunkLine[]> {
-    const safePath = this.resolveSafeRepoPath(relPath);
     const repoRoot = await this.getRepoRoot();
     if (!repoRoot) return [];
+    const safeRepoPath = this.resolveSafeRepoPath(repoRoot, relPath, false);
 
     // Diff working tree against HEAD so gutter highlights all uncommitted edits (staged + unstaged)
-    const res = await this.execGit(['diff', '--no-color', '-U0', 'HEAD', '--', safePath]);
+    const res = await this.execGit(['diff', '--no-color', '-U0', 'HEAD', '--', safeRepoPath], repoRoot);
     if (res.code !== 0 || !res.stdout) return [];
 
     const hunks: GitDiffHunkLine[] = [];
@@ -463,9 +565,11 @@ export class GitService {
   }
 
   public async discardFile(relPath: string, untracked = false): Promise<GitOperationResult> {
-    const safePath = this.resolveSafeRepoPath(relPath);
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const safeRepoPath = this.resolveSafeRepoPath(repoRoot, relPath, true);
     if (untracked) {
-      const abs = path.resolve(this.workspaceRoot, safePath);
+      const abs = path.resolve(repoRoot, safeRepoPath);
       if (fs.existsSync(abs)) {
         fs.rmSync(abs, { recursive: true, force: true });
       }
@@ -473,15 +577,15 @@ export class GitService {
       return {
         ok: true,
         operation: 'discard',
-        command: `rm ${safePath}`,
+        command: `rm ${safeRepoPath}`,
         stdout: '',
         stderr: '',
-        summary: `Removed untracked file ${safePath}`,
+        summary: `Removed untracked file ${safeRepoPath}`,
         status,
       };
     }
-    const res = await this.execGit(['checkout', '--', safePath]);
-    return this.buildResult('discard', res, `Discarded changes in ${safePath}`);
+    const res = await this.execGit(['checkout', '--', safeRepoPath], repoRoot);
+    return this.buildResult('discard', res, `Discarded changes in ${safeRepoPath}`);
   }
 
   public async runOperation(op: GitOperationKind, body: Record<string, unknown>): Promise<GitOperationResult> {
@@ -512,19 +616,29 @@ export class GitService {
   }
 
   private async opAdd(body: Record<string, unknown>): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
     const mode = typeof body.mode === 'string' ? body.mode : 'all';
+    const scope = body.scope === 'workspace' ? 'workspace' : 'repo';
+    const { isSubdir, subpath } = this.isSubdirectoryOf(repoRoot);
     const rawPaths = Array.isArray(body.paths)
       ? body.paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
       : [];
-    const safePaths = rawPaths.map((p) => this.resolveSafeRepoPath(p));
+    const safePaths = rawPaths.map((p) => this.resolveSafeRepoPath(repoRoot, p, true));
 
     if (mode === 'unstage') {
-      const args = safePaths.length > 0 ? ['reset', 'HEAD', '--', ...safePaths] : ['reset', 'HEAD'];
-      const res = await this.execGit(args);
+      const targetSpecs =
+        safePaths.length > 0 ? safePaths : scope === 'workspace' && isSubdir && subpath ? [subpath] : [];
+      const args = targetSpecs.length > 0 ? ['reset', 'HEAD', '--', ...targetSpecs] : ['reset', 'HEAD'];
+      const res = await this.execGit(args, repoRoot);
       return this.buildResult(
         'add',
         res,
-        safePaths.length > 0 ? `Unstaged ${safePaths.length} file(s)` : 'Unstaged all files',
+        safePaths.length > 0
+          ? `Unstaged ${safePaths.length} file(s)`
+          : scope === 'workspace' && isSubdir
+            ? `Unstaged files in ${subpath}`
+            : 'Unstaged all files',
       );
     }
 
@@ -536,17 +650,19 @@ export class GitService {
       args.push('--', ...safePaths);
     } else if (mode === 'tracked') {
       args.push('-u');
+      if (scope === 'workspace' && isSubdir && subpath) args.push('--', subpath);
     } else {
       args.push('-A');
+      if (scope === 'workspace' && isSubdir && subpath) args.push('--', subpath);
     }
 
-    const res = await this.execGit(args);
+    const res = await this.execGit(args, repoRoot);
     const label =
       mode === 'files' && safePaths.length > 0
         ? `Staged ${safePaths.length} file(s)`
         : mode === 'tracked'
-          ? 'Staged all tracked modifications'
-          : 'Staged all changes (tracked + untracked)';
+          ? `Staged tracked modifications${scope === 'workspace' && isSubdir ? ` (${subpath})` : ''}`
+          : `Staged all changes${scope === 'workspace' && isSubdir ? ` (${subpath})` : ''}`;
     return this.buildResult('add', res, label);
   }
 

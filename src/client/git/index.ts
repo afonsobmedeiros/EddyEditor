@@ -84,7 +84,10 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
         if (status.behind > 0) parts.push(`↓${status.behind}`);
         if (totalChanged > 0) parts.push(`• ${totalChanged}`);
         statusGitBtn.innerHTML = `${iconSvg('gitBranch', 12)}<span>${parts.join(' ')}</span>`;
-        statusGitBtn.title = `Git Branch: ${status.branch}${status.upstream ? ` → ${status.upstream}` : ''}\n${totalChanged} changed file(s) — Click to open Git tab (Ctrl+Shift+G)`;
+        const repoContext = status.isSubdirectory
+          ? `\nMonorepo: ${status.repoName || status.repoRoot} (${status.workspaceFilesCount} in folder · ${status.repoFilesCount} in repo)`
+          : '';
+        statusGitBtn.title = `Git Branch: ${status.branch}${status.upstream ? ` → ${status.upstream}` : ''}${repoContext}\n${totalChanged} changed file(s) — Click to open Git tab (Ctrl+Shift+G)`;
       }
     }
 
