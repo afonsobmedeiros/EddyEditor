@@ -1,7 +1,32 @@
 import type { GitOperationKind, GitOperationResult } from '../../shared/gitTypes.js';
 import { iconSvg } from '../icons.js';
 import { gitClient } from './gitClient.js';
+import {
+  parseUnifiedDiff,
+  renderGitHubDiffHtml,
+  renderGitHubDiffStats,
+  type GitDiffViewMode,
+  type ParsedUnifiedDiff,
+} from './gitDiffRenderer.js';
 import { getGitOperationMeta } from './gitOperationsMeta.js';
+
+const DIFF_VIEW_MODE_KEY = 'eddy_git_diff_view_mode';
+
+function loadSavedDiffMode(): GitDiffViewMode {
+  try {
+    return window.localStorage.getItem(DIFF_VIEW_MODE_KEY) === 'unified' ? 'unified' : 'split';
+  } catch {
+    return 'split';
+  }
+}
+
+function saveDiffMode(mode: GitDiffViewMode) {
+  try {
+    window.localStorage.setItem(DIFF_VIEW_MODE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function esc(s: string): string {
   return s
@@ -825,28 +850,41 @@ export class GitModals {
 
   public async openDiffModal(filePath: string, initialStaged = false, workspacePath?: string) {
     let staged = initialStaged;
+    let viewMode: GitDiffViewMode = loadSavedDiffMode();
+    let wrapLines = false;
+    let lastParsed: ParsedUnifiedDiff | null = null;
+    let lastRawEmpty = false;
+
     const card = this.mountModal(
       `
-      <div class="modal-header">
+      <div class="modal-header gh-diff-modal-header">
         <div class="git-modal-title-wrap">
           <span class="git-modal-icon">${iconSvg('fileDiff', 16)}</span>
-          <div>
-            <h2 style="margin:0;font-size:14px">${esc(filePath)}</h2>
+          <div style="min-width:0">
+            <div class="gh-diff-title-row">
+              <h2 class="gh-diff-filename" title="${esc(filePath)}">${esc(filePath)}</h2>
+              <span id="git-diff-stats-slot"></span>
+            </div>
             <div class="git-modal-subtitle" id="git-diff-subtitle">Loading diff...</div>
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:6px">
+        <div class="gh-diff-controls">
+          <div class="git-seg-toggle" id="git-diff-view-mode" title="Switch between Side-by-Side (Split) and Unified diff layout">
+            <button type="button" data-diff-mode="split" class="${viewMode === 'split' ? 'active' : ''}">Split</button>
+            <button type="button" data-diff-mode="unified" class="${viewMode === 'unified' ? 'active' : ''}">Unified</button>
+          </div>
           <div class="git-seg-toggle" id="git-diff-scope">
             <button type="button" data-diff-staged="0" class="${!staged ? 'active' : ''}">Working Tree</button>
             <button type="button" data-diff-staged="1" class="${staged ? 'active' : ''}">Staged</button>
           </div>
+          <button type="button" class="btn-secondary gh-wrap-btn" id="git-diff-wrap-btn" title="Toggle soft line wrapping">Wrap</button>
           <button type="button" class="btn-secondary" id="git-diff-stage-btn">${staged ? 'Unstage' : 'Stage'}</button>
           ${workspacePath ? '<button type="button" class="btn-secondary" id="git-diff-open-btn">Open File</button>' : ''}
-          <button type="button" class="icon-btn icon-only" data-git-close>${iconSvg('close', 15)}</button>
+          <button type="button" class="icon-btn icon-only" data-git-close title="Close (Esc)">${iconSvg('close', 15)}</button>
         </div>
       </div>
       <div class="modal-body git-diff-body" id="git-diff-content">
-        <div class="git-empty-inline">Loading diff...</div>
+        <div class="gh-diff-empty">Loading diff...</div>
       </div>
     `,
       'git-diff-modal-card',
@@ -854,44 +892,63 @@ export class GitModals {
 
     const contentEl = card.querySelector<HTMLElement>('#git-diff-content')!;
     const subtitleEl = card.querySelector<HTMLElement>('#git-diff-subtitle')!;
+    const statsSlot = card.querySelector<HTMLElement>('#git-diff-stats-slot')!;
     const stageBtn = card.querySelector<HTMLButtonElement>('#git-diff-stage-btn')!;
+    const wrapBtn = card.querySelector<HTMLButtonElement>('#git-diff-wrap-btn')!;
+
+    const renderCurrentDiff = () => {
+      if (lastRawEmpty || !lastParsed) {
+        statsSlot.innerHTML = '';
+        contentEl.innerHTML = `<div class="gh-diff-empty">No ${staged ? 'staged' : 'unstaged'} differences for this file.</div>`;
+        return;
+      }
+      statsSlot.innerHTML = renderGitHubDiffStats(lastParsed.additions, lastParsed.deletions);
+      contentEl.innerHTML = renderGitHubDiffHtml(lastParsed, viewMode, wrapLines);
+    };
 
     const loadDiff = async () => {
       try {
         const res = await gitClient.getDiff(filePath, staged);
         subtitleEl.textContent = res.untracked
-          ? 'Untracked (New File)'
+          ? 'New File (Untracked)'
           : staged
             ? 'Staged Changes (Index vs HEAD)'
             : 'Working Tree Changes (Disk vs Index)';
         stageBtn.textContent = staged ? 'Unstage' : 'Stage';
 
         if (!res.diff.trim()) {
-          contentEl.innerHTML = `<div class="git-empty-inline">No ${staged ? 'staged' : 'unstaged'} differences for this file.</div>`;
+          lastRawEmpty = true;
+          lastParsed = null;
+          renderCurrentDiff();
           return;
         }
 
-        const linesHtml = res.diff
-          .split(/\r?\n/)
-          .map((line) => {
-            let cls = 'ctx';
-            if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('new file') || line.startsWith('deleted file')) {
-              cls = 'meta';
-            } else if (line.startsWith('@@')) {
-              cls = 'hunk';
-            } else if (line.startsWith('+')) {
-              cls = 'add';
-            } else if (line.startsWith('-')) {
-              cls = 'del';
-            }
-            return `<div class="git-diff-line ${cls}">${esc(line || ' ')}</div>`;
-          })
-          .join('');
-        contentEl.innerHTML = `<div class="git-diff-code">${linesHtml}</div>`;
+        lastRawEmpty = false;
+        lastParsed = parseUnifiedDiff(res.diff);
+        renderCurrentDiff();
       } catch (err) {
-        contentEl.innerHTML = `<div class="git-empty-inline">Failed to load diff: ${esc((err as Error).message)}</div>`;
+        statsSlot.innerHTML = '';
+        contentEl.innerHTML = `<div class="gh-diff-empty">Failed to load diff: ${esc((err as Error).message)}</div>`;
       }
     };
+
+    card.querySelectorAll<HTMLButtonElement>('[data-diff-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.diffMode === 'unified' ? 'unified' : 'split';
+        viewMode = nextMode;
+        saveDiffMode(nextMode);
+        card.querySelectorAll<HTMLButtonElement>('[data-diff-mode]').forEach((b) =>
+          b.classList.toggle('active', b === btn),
+        );
+        renderCurrentDiff();
+      });
+    });
+
+    wrapBtn.addEventListener('click', () => {
+      wrapLines = !wrapLines;
+      wrapBtn.classList.toggle('active', wrapLines);
+      renderCurrentDiff();
+    });
 
     card.querySelectorAll<HTMLButtonElement>('[data-diff-staged]').forEach((btn) => {
       btn.addEventListener('click', () => {
