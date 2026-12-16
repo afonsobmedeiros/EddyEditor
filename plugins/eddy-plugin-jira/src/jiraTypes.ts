@@ -82,6 +82,8 @@ export interface JiraPreparedWorkflowResponse {
   aiProfileId: string;
   cliCommand: string;
   terminalCommand?: string;
+  /** Working directory for integrated terminal execution (Git repo root if inside Git, else workspace root) */
+  terminalCwd?: string;
 }
 
 export interface JiraConfig {

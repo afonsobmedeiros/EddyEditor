@@ -191,7 +191,7 @@ export class TerminalPanel {
     }
   }
 
-  public createTerminal(shellId?: string, title?: string): string {
+  public createTerminal(shellId?: string, title?: string, cwd?: string): string {
     const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     this.pendingCreateRequestIds.add(reqId);
     const estCols = Math.max(40, Math.floor((this.bodyEl.clientWidth || 800) / 8.5));
@@ -204,13 +204,14 @@ export class TerminalPanel {
       title,
       cols: estCols,
       rows: estRows,
+      cwd,
     });
     return reqId;
   }
 
-  public runCommandInNewTerminal(command: string, title?: string) {
+  public runCommandInNewTerminal(command: string, title?: string, cwd?: string) {
     this.onToggleVisibility(true);
-    const reqId = this.createTerminal(this.shellSelectEl.value || undefined, title);
+    const reqId = this.createTerminal(this.shellSelectEl.value || undefined, title, cwd);
     this.pendingCommands.set(reqId, command);
   }
 

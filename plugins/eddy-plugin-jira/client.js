@@ -2640,7 +2640,7 @@ function activate(ctx) {
               const prepared = await jiraClient.prepareWorkflow(targetKey, mode);
               const label = mode === "insights" ? "Insights" : "Desenvolvimento";
               if (prepared.runnerMode === "terminal") {
-                ctx.terminal.runCommand(prepared.terminalCommand, `Jira ${label}: ${targetKey}`);
+                ctx.terminal.runCommand(prepared.terminalCommand, `Jira ${label}: ${targetKey}`, prepared.terminalCwd);
                 ctx.ui.notify(`Workflow ${label} iniciado no terminal para ${targetKey}.`);
               } else {
                 const ok = await ctx.host.ai.runWorkflowPrompt({

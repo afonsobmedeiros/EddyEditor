@@ -1160,9 +1160,9 @@ async function bootstrapApp() {
     openFile: (relPath) => openFile(relPath, true),
     getSelection: () => getFocusedEditorPane().getSelectionContext()?.text || '',
     insertText: (text) => getFocusedEditorPane().insertTextAtCursor(text),
-    runTerminalCommand: (command, title) => {
+    runTerminalCommand: (command, title, cwd) => {
       store.set({ terminalVisible: true });
-      terminalPanel.runCommandInNewTerminal(command, title);
+      terminalPanel.runCommandInNewTerminal(command, title, cwd);
     },
     openSettingsTab: (tab) => void settingsModal?.open(tab),
     modalBackdrop,

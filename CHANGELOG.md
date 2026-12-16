@@ -4,6 +4,16 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [v0.6.0-beta.1] — 2026-12-16
+
+> **Full Changelog / Diff:** [`v0.5.0-beta.1...v0.6.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.5.0-beta.1...v0.6.0-beta.1)
+
+### Correções e Melhorias (Plugin Jira & API de Plugins)
+- **Terminal dos fluxos de IA do Jira na raiz do repositório Git:** os botões **Gerar Insights** e **Desenvolver Task** agora abrem o terminal integrado na raiz do repositório Git (`git rev-parse --show-toplevel`, com fallback para a pasta do projeto quando fora de um repositório Git), dando à IA contexto completo em monorepos. O atalho/toggle normal do terminal do editor permanece inalterado (abre na pasta do projeto aberto).
+- **API de Plugins desacoplada (`ctx.terminal.runCommand`):** suporte ao parâmetro opcional `cwd?: string` em `ctx.terminal.runCommand(command, title, cwd)` e `TerminalPanel.runCommandInNewTerminal`, mantendo toda a lógica de Git isolada dentro do plugin Jira.
+
+---
+
 ## [v0.5.0-beta.1] — 2026-12-16
 
 > **Full Changelog / Diff:** [`v0.4.0-beta.1...v0.5.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.4.0-beta.1...v0.5.0-beta.1)

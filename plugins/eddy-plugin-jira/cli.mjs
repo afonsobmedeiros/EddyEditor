@@ -1751,10 +1751,11 @@ function prepareJiraWorkflow(workspaceRoot, jiraConfig, issue, mode, opts = {}) 
     existingInsightFiles
   );
   const promptFileName = mode === "insights" ? ".prompt-insights.md" : ".prompt-develop.md";
-  const promptFileRel = `${insightsDir}/${promptFileName}`;
-  const dirAbs = path2.join(resolveInsightsRoot(workspaceRoot), ".insights", safeKey);
+  const terminalCwd = resolveInsightsRoot(workspaceRoot);
+  const dirAbs = path2.join(terminalCwd, ".insights", safeKey);
   fs2.writeFileSync(path2.join(dirAbs, promptFileName), prompt + "\n", "utf8");
-  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileRel);
+  const promptFileFromCwd = `.insights/${safeKey}/${promptFileName}`;
+  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
   return {
     ok: true,
     mode,
@@ -1769,7 +1770,8 @@ function prepareJiraWorkflow(workspaceRoot, jiraConfig, issue, mode, opts = {}) 
     runnerMode: cfg.runnerMode || "ai-chat",
     aiProfileId: cfg.aiProfileId || "",
     cliCommand: cfg.cliCommand || "",
-    terminalCommand
+    terminalCommand,
+    terminalCwd
   };
 }
 

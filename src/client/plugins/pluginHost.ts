@@ -117,7 +117,7 @@ export interface EddyClientPluginContext {
     insertText: (text: string) => void;
   };
   terminal: {
-    runCommand: (command: string, title?: string) => void;
+    runCommand: (command: string, title?: string, cwd?: string) => void;
   };
   host: {
     getEddyConfig: () => EddyConfig | null;
@@ -144,7 +144,7 @@ export interface PluginHostBridge {
   openFile: (relPath: string) => Promise<void>;
   getSelection: () => string;
   insertText: (text: string) => void;
-  runTerminalCommand: (command: string, title?: string) => void;
+  runTerminalCommand: (command: string, title?: string, cwd?: string) => void;
   openSettingsSection: (sectionId?: string) => void;
   modalBackdrop: HTMLElement;
   getAiProfiles: () => AiProfileStatus[];
@@ -680,7 +680,7 @@ export class PluginHost {
         insertText: (text: string) => this.bridge.insertText(text),
       },
       terminal: {
-        runCommand: (command: string, title?: string) => this.bridge.runTerminalCommand(command, title),
+        runCommand: (command: string, title?: string, cwd?: string) => this.bridge.runTerminalCommand(command, title, cwd),
       },
       host: {
         getEddyConfig: () => store.get().config,

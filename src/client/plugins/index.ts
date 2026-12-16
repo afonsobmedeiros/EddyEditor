@@ -18,7 +18,7 @@ export interface PluginsFeatureOptions {
   openFile: (relPath: string) => Promise<void>;
   getSelection: () => string;
   insertText: (text: string) => void;
-  runTerminalCommand: (command: string, title?: string) => void;
+  runTerminalCommand: (command: string, title?: string, cwd?: string) => void;
   openSettingsTab: (tab: SettingsTab) => void;
   modalBackdrop: HTMLElement;
   getAiProfiles: () => AiProfileStatus[];

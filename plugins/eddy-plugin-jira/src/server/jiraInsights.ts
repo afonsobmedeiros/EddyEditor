@@ -656,11 +656,14 @@ export function prepareJiraWorkflow(
 
   // 5. Persist hidden prompt file in `.insights/<KEY>/.prompt-<mode>.md` for Terminal CLI mode
   const promptFileName = mode === 'insights' ? '.prompt-insights.md' : '.prompt-develop.md';
-  const promptFileRel = `${insightsDir}/${promptFileName}`;
-  const dirAbs = path.join(resolveInsightsRoot(workspaceRoot), '.insights', safeKey);
+  const terminalCwd = resolveInsightsRoot(workspaceRoot);
+  const dirAbs = path.join(terminalCwd, '.insights', safeKey);
   fs.writeFileSync(path.join(dirAbs, promptFileName), prompt + '\n', 'utf8');
 
-  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileRel);
+  // Terminal opens at `terminalCwd` (Git repo root when inside Git, else workspace root),
+  // so `.insights/<KEY>/.prompt-<mode>.md` is always directly relative to the terminal CWD.
+  const promptFileFromCwd = `.insights/${safeKey}/${promptFileName}`;
+  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
 
   return {
     ok: true,
@@ -677,5 +680,6 @@ export function prepareJiraWorkflow(
     aiProfileId: cfg.aiProfileId || '',
     cliCommand: cfg.cliCommand || '',
     terminalCommand,
+    terminalCwd,
   };
 }
