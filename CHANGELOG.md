@@ -4,6 +4,15 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [v0.6.0-beta.2] — 2026-12-16
+
+> **Full Changelog / Diff:** [`v0.6.0-beta.1...v0.6.0-beta.2`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.6.0-beta.1...v0.6.0-beta.2)
+
+### Correções (Fixed)
+- **Acesso a arquivos do mesmo repositório Git em monorepos (`src/server/fsService.ts`):** `FsService.resolveSafePath` agora reconhece a raiz do repositório Git ancestral (`findEnclosingGitRoot`), permitindo abrir e editar arquivos em `<repoRoot>/.insights/<KEY>/*.md` e outros arquivos do mesmo repositório sem erro `Access denied outside workspace` quando um subprojeto/solution está aberto, mantendo o bloqueio para caminhos fora do repositório.
+
+---
+
 ## [v0.6.0-beta.1] — 2026-12-16
 
 > **Full Changelog / Diff:** [`v0.5.0-beta.1...v0.6.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.5.0-beta.1...v0.6.0-beta.1)

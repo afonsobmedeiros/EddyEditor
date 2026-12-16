@@ -6,6 +6,7 @@ import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import ignore, { type Ignore } from 'ignore';
 import type { EddyConfig, FileEntry, FileReadResult, WsServerMessage } from '../shared/types.js';
+import { findEnclosingGitRoot } from './projectDiscovery.js';
 import type { FsHandlerHooks } from './server.js';
 
 const TREE_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -78,6 +79,7 @@ function isBinaryBuffer(buf: Buffer): boolean {
 export class FsService {
   private readonly root: string;
   private readonly rootNormalized: string;
+  private readonly gitRootNormalized: string | null;
   private readonly watchRoots: string[];
   private config: EddyConfig;
   private ig: Ignore;
@@ -90,6 +92,12 @@ export class FsService {
   constructor(workspaceRoot: string, config: EddyConfig, watchRoots?: string[]) {
     this.root = path.resolve(workspaceRoot);
     this.rootNormalized = process.platform === 'win32' ? this.root.toLowerCase() : this.root;
+    const gitRoot = findEnclosingGitRoot(this.root);
+    this.gitRootNormalized = gitRoot
+      ? process.platform === 'win32'
+        ? path.resolve(gitRoot).toLowerCase()
+        : path.resolve(gitRoot)
+      : null;
     this.watchRoots =
       watchRoots && watchRoots.length > 0
         ? watchRoots.map((d) => path.resolve(d)).filter((d) => fs.existsSync(d))
@@ -145,10 +153,15 @@ export class FsService {
     const resolved = path.resolve(this.root, cleaned);
     const resolvedNorm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 
-    if (
-      resolvedNorm !== this.rootNormalized &&
-      !resolvedNorm.startsWith(this.rootNormalized + path.sep)
-    ) {
+    const inWorkspace =
+      resolvedNorm === this.rootNormalized ||
+      resolvedNorm.startsWith(this.rootNormalized + path.sep);
+    const inGitRepo =
+      this.gitRootNormalized !== null &&
+      (resolvedNorm === this.gitRootNormalized ||
+        resolvedNorm.startsWith(this.gitRootNormalized + path.sep));
+
+    if (!inWorkspace && !inGitRepo) {
       throw new Error(`Access denied outside workspace: ${relPath}`);
     }
     return resolved;
