@@ -1,21 +1,24 @@
 import './styles.css';
+import './welcome.css';
 import type { EddyConfig } from '../shared/types.js';
 import { mountAiFeature, type AiFeatureHandle } from './ai/index.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
 import { MarkdownPreview } from './components/MarkdownPreview.js';
+import { ProjectSwitcherPanel } from './components/ProjectSwitcherPanel.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
 import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
+import { openCloneRepoModal, WelcomeView } from './components/WelcomeView.js';
 import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
 import { lspClient } from './editor/lspClient.js';
 import { mountGitFeature, type GitFeatureHandle } from './git/index.js';
-import { mountJiraFeature, type JiraFeatureHandle } from './jira/index.js';
+import { mountPluginsFeature, type PluginsFeatureHandle } from './plugins/index.js';
 import { iconSvg } from './icons.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type MarkdownViewMode, type OpenTab, type SidebarTab } from './state.js';
@@ -31,9 +34,10 @@ function createLayout(): HTMLElement {
             <span class="brand-mark">e.</span>
             <span>eddy</span>
           </div>
-          <button type="button" class="workspace-pill" id="workspace-pill" title="Open workspace folder in file manager">
+          <button type="button" class="workspace-pill" id="workspace-pill" title="Switch workspace, open folder, or clone repository">
             ${iconSvg('folder', 13)}
             <span class="workspace-pill-name" id="workspace-pill-name">...</span>
+            ${iconSvg('chevronDown', 11)}
           </button>
         </div>
 
@@ -58,33 +62,41 @@ function createLayout(): HTMLElement {
 
       <div class="workspace-body">
         <div class="drawer-scrim hidden" id="drawer-scrim"></div>
-        <aside class="sidebar" id="sidebar">
-          <div class="sidebar-tabs" id="sidebar-tabs" role="tablist">
-            <button type="button" role="tab" class="sidebar-tab-btn active" id="btn-tab-explorer" data-sidebar-tab="explorer" aria-selected="true" title="Explorer (Ctrl+Shift+E)">
-              ${iconSvg('folder', 13)}<span>Explorer</span>
+        <nav class="activity-bar" id="activity-bar" aria-label="Activity Bar">
+          <div class="sidebar-tabs activity-bar-top" id="sidebar-tabs" role="tablist" aria-orientation="vertical">
+            <button type="button" role="tab" class="sidebar-tab-btn activity-bar-btn active" id="btn-tab-explorer" data-sidebar-tab="explorer" aria-selected="true" aria-label="Explorer" title="Explorer (Ctrl+Shift+E)">
+              ${iconSvg('folder', 16)}<span class="activity-label">Explorer</span>
             </button>
-            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-debug" data-sidebar-tab="debug" aria-selected="false" title="Debug (Ctrl+Shift+D)">
-              ${iconSvg('bug', 13)}<span>Debug</span>
+            <button type="button" role="tab" class="sidebar-tab-btn activity-bar-btn" id="btn-tab-debug" data-sidebar-tab="debug" aria-selected="false" aria-label="Run &amp; Debug" title="Run &amp; Debug (Ctrl+Shift+D)">
+              ${iconSvg('bug', 16)}<span class="activity-label">Debug</span>
               <span class="dbg-switch-dot hidden" id="dbg-switch-dot"></span>
             </button>
-            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-git" data-sidebar-tab="git" aria-selected="false" title="Git Source Control (Ctrl+Shift+G)">
-              ${iconSvg('gitBranch', 13)}<span>Git</span>
-              <span class="git-tab-badge hidden" id="git-tab-badge"></span>
-            </button>
-            <button type="button" role="tab" class="sidebar-tab-btn" id="btn-tab-jira" data-sidebar-tab="jira" aria-selected="false" title="Jira Tasks (Ctrl+Shift+J)">
-              ${iconSvg('jira', 13)}<span>Jira</span>
-              <span class="jira-tab-badge hidden" id="jira-tab-badge"></span>
+            <button type="button" role="tab" class="sidebar-tab-btn activity-bar-btn" id="btn-tab-git" data-sidebar-tab="git" aria-selected="false" aria-label="Git Source Control" title="Git Source Control (Ctrl+Shift+G)">
+              ${iconSvg('gitBranch', 16)}<span class="activity-label">Git</span>
             </button>
           </div>
+          <div class="activity-bar-bottom">
+            <button type="button" class="activity-bar-btn" id="btn-activity-plugins" aria-label="Plugins" title="Manage Plugins">
+              ${iconSvg('puzzle', 16)}
+            </button>
+            <button type="button" class="activity-bar-btn" id="btn-activity-settings" aria-label="Settings" title="Settings (Ctrl+,)">
+              ${iconSvg('settings', 16)}
+            </button>
+          </div>
+        </nav>
+
+        <aside class="sidebar" id="sidebar">
           <div class="sidebar-header">
-            <span>Explorer</span>
+            <span id="explorer-header-title">Explorer</span>
             <div class="sidebar-actions">
+              <button id="btn-switch-project" title="Switch Solutions &amp; Projects in Repository">${iconSvg('layers', 14)}</button>
               <button id="btn-new-file" title="New File">${iconSvg('plus', 14)}</button>
               <button id="btn-new-dir" title="New Folder">${iconSvg('folderPlus', 14)}</button>
               <button id="btn-refresh-tree" title="Refresh Explorer">${iconSvg('refresh', 13)}</button>
               <button id="btn-collapse-tree" title="Collapse All">${iconSvg('collapseAll', 14)}</button>
             </div>
           </div>
+          <div id="project-switcher-mount"></div>
           <div class="sidebar-filter">
             <input type="text" id="tree-filter" placeholder="Filter open folders..." />
             <span class="sidebar-filter-icon">${iconSvg('search', 13)}</span>
@@ -92,7 +104,6 @@ function createLayout(): HTMLElement {
           <div class="tree-container" id="tree-container"></div>
           <div id="dbg-sidebar-mount"></div>
           <div id="git-sidebar-mount"></div>
-          <div id="jira-sidebar-mount"></div>
         </aside>
 
         <div class="sidebar-resizer" id="sidebar-resizer"></div>
@@ -117,6 +128,7 @@ function createLayout(): HTMLElement {
             <div class="editor-pane-slot focused" id="pane-primary">
               <div class="editor-pane-body">
                 <div class="editor-mount" id="editor-mount"></div>
+                <div class="settings-view-host hidden" id="settings-view-host"></div>
                 <div class="empty-state" id="empty-state">
                   <div class="empty-logo">eddy.</div>
                   <div>Select a file from the explorer to start reading code.</div>
@@ -130,7 +142,6 @@ function createLayout(): HTMLElement {
                     <span class="kbd">Ctrl+S</span><span>Save current file</span>
                     <span class="kbd">Ctrl+B</span><span>Toggle explorer</span>
                     <span class="kbd">Ctrl+Shift+G</span><span>Toggle Git source control</span>
-                    <span class="kbd">Ctrl+Shift+J</span><span>Toggle Jira tasks</span>
                     <span class="kbd">Ctrl+'</span><span>Toggle terminal panel</span>
                     <span class="kbd">Ctrl+L</span><span>Toggle AI chat panel</span>
                     <span class="kbd">Ctrl+K</span><span>AI inline code edit</span>
@@ -192,6 +203,7 @@ function createLayout(): HTMLElement {
       </footer>
     </div>
 
+    <div class="welcome-root hidden" id="welcome-root"></div>
     <div class="modal-backdrop hidden" id="modal-backdrop"></div>
     <div class="toast" id="toast"></div>
   `;
@@ -230,8 +242,10 @@ function setupSidebarResizer() {
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const maxW = Math.max(170, Math.min(520, Math.floor(window.innerWidth * 0.45)));
-    const width = Math.max(170, Math.min(maxW, e.clientX));
+    const activityBar = document.getElementById('activity-bar');
+    const railOffset = activityBar ? activityBar.getBoundingClientRect().right : 0;
+    const maxW = Math.max(170, Math.min(520, Math.floor((window.innerWidth - railOffset) * 0.45)));
+    const width = Math.max(170, Math.min(maxW, e.clientX - railOffset));
     sidebar.style.width = `${width}px`;
   });
 
@@ -316,6 +330,8 @@ async function bootstrapApp() {
   const mdSplitResizerEl = document.getElementById('md-split-resizer')!;
   const paneMdPreviewEl = document.getElementById('pane-md-preview')!;
   const mdPreviewHeaderEl = document.getElementById('md-preview-header')!;
+  let projectSwitcherOpen = false;
+  let projectSwitcher: ProjectSwitcherPanel | null = null;
 
   const markdownPreview = new MarkdownPreview(document.getElementById('md-preview-mount')!, {
     onOpenFile: (relPath) => void openFile(relPath, true),
@@ -353,7 +369,11 @@ async function bootstrapApp() {
 
   const saveFile = async (relPath: string) => {
     const tab = store.get().tabs.find((t) => t.path === relPath);
-    if (!tab || tab.isBinary || tab.kind === 'jira') return;
+    if (tab?.kind === 'settings') {
+      await settingsModal?.save();
+      return;
+    }
+    if (!tab || tab.isBinary || tab.kind === 'jira' || tab.kind === 'plugin') return;
     if (store.get().readOnly) {
       notify('Editor is in Read-Only mode');
       return;
@@ -400,7 +420,8 @@ async function bootstrapApp() {
   let debugFeature: DebugFeatureHandle | null = null;
   let aiFeature: AiFeatureHandle | null = null;
   let gitFeature: GitFeatureHandle | null = null;
-  let jiraFeature: JiraFeatureHandle | null = null;
+  let pluginsFeature: PluginsFeatureHandle | null = null;
+  let settingsModal: SettingsModal | null = null;
 
   const getAuxEditorExtensions = (filePath: string, cfg: EddyConfig) => [
     ...(debugFeature ? [debugFeature.getEditorExtension(filePath, cfg)] : []),
@@ -576,59 +597,37 @@ async function bootstrapApp() {
     }
   };
 
-  const openJiraTab = (issueKey: string, summary?: string) => {
-    const key = issueKey.trim().toUpperCase();
-    if (!key) return;
-    const virtualPath = `jira:${key}`;
-    const label = summary ? `${key}: ${summary}` : key;
-    const existing = store.get().tabs.find((t) => t.path === virtualPath);
+  const SETTINGS_TAB_PATH = 'settings:eddy';
+
+  const ensureSettingsEditorTab = () => {
+    const existing = store.get().tabs.find((t) => t.path === SETTINGS_TAB_PATH);
     if (existing) {
-      store.update((prev) => ({
-        ...prev,
-        activeTabPath: virtualPath,
-        focusedPane: 'primary',
-        tabs: summary && existing.name !== label
-          ? prev.tabs.map((t) => (t.path === virtualPath ? { ...t, name: label } : t))
-          : prev.tabs,
-      }));
+      store.set({ activeTabPath: SETTINGS_TAB_PATH, focusedPane: 'primary' });
       return;
     }
-
-    const jiraTab: OpenTab = {
-      path: virtualPath,
-      name: label,
-      kind: 'jira',
-      jiraKey: key,
-      languageId: 'jira',
-      languageLabel: 'Jira Issue',
-      content: '',
-      savedContent: '',
-      dirty: false,
-      isPreview: false,
-      isBinary: true,
-      size: 0,
-      mtimeMs: Date.now(),
-      cursorLine: 1,
-      cursorCol: 1,
-    };
-
     store.update((prev) => ({
       ...prev,
-      tabs: [...prev.tabs, jiraTab],
-      activeTabPath: virtualPath,
+      tabs: [
+        ...prev.tabs,
+        {
+          path: SETTINGS_TAB_PATH,
+          name: 'Settings',
+          kind: 'settings',
+          languageId: 'settings',
+          languageLabel: 'Settings',
+          content: '',
+          savedContent: '',
+          dirty: false,
+          isPreview: false,
+          isBinary: true,
+          size: 0,
+          mtimeMs: Date.now(),
+          cursorLine: 1,
+          cursorCol: 1,
+        },
+      ],
+      activeTabPath: SETTINGS_TAB_PATH,
       focusedPane: 'primary',
-    }));
-  };
-
-  const updateJiraTabTitle = (issueKey: string, summary: string) => {
-    const key = issueKey.trim().toUpperCase();
-    const virtualPath = `jira:${key}`;
-    const label = `${key}: ${summary}`;
-    const existing = store.get().tabs.find((t) => t.path === virtualPath);
-    if (!existing || existing.name === label) return;
-    store.update((prev) => ({
-      ...prev,
-      tabs: prev.tabs.map((t) => (t.path === virtualPath ? { ...t, name: label } : t)),
     }));
   };
 
@@ -639,7 +638,16 @@ async function bootstrapApp() {
     }
     editorPane.dropCachedTab(relPath);
     secondaryPane.dropCachedTab(relPath);
-    if (tab && !tab.isBinary && tab.kind !== 'jira') {
+    if (tab?.kind === 'plugin') {
+      pluginsFeature?.onTabClosed(relPath);
+    }
+    if (tab?.kind === 'git-diff') {
+      gitFeature?.onTabClosed(relPath);
+    }
+    if (tab?.kind === 'settings') {
+      settingsModal?.close();
+    }
+    if (tab && !tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff') {
       lspClient.notifyClose(tab.path, tab.languageId);
     }
     store.update((prev) => {
@@ -715,7 +723,6 @@ async function bootstrapApp() {
     },
     onOpenToSide: (p) => toggleSplit(p),
     onRevealInFolder: (p) => void revealInFolder(p),
-    onOpenJiraInBrowser: (key) => jiraFeature?.openInBrowser(key),
     onClose: closeTab,
     onCloseOthers: (keepPath) => {
       for (const t of store.get().tabs) {
@@ -843,19 +850,22 @@ async function bootstrapApp() {
     sidebarEl.classList.toggle('hidden', !state.sidebarVisible);
     sidebarResizerEl.classList.toggle('hidden', !state.sidebarVisible);
 
-    // Sync unified Explorer | Debug | Git sidebar tabs
+    // Sync Activity Bar (Explorer | Debug | Git | Plugins)
     const showingExplorer = state.sidebarTab === 'explorer';
+    const showingProjSwitcher = showingExplorer && projectSwitcherOpen;
     sidebarEl.querySelector<HTMLElement>('.sidebar-header')?.classList.toggle('hidden', !showingExplorer);
-    sidebarEl.querySelector<HTMLElement>('.sidebar-filter')?.classList.toggle('hidden', !showingExplorer);
-    document.getElementById('tree-container')?.classList.toggle('hidden', !showingExplorer);
-    sidebarEl.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
-      const isAct = btn.dataset.sidebarTab === state.sidebarTab;
+    sidebarEl.querySelector<HTMLElement>('.sidebar-filter')?.classList.toggle('hidden', !showingExplorer || showingProjSwitcher);
+    document.getElementById('tree-container')?.classList.toggle('hidden', !showingExplorer || showingProjSwitcher);
+    document.getElementById('project-switcher-mount')?.classList.toggle('hidden', !showingProjSwitcher);
+    document.getElementById('btn-switch-project')?.classList.toggle('active', showingProjSwitcher);
+    document.querySelectorAll<HTMLButtonElement>('#sidebar-tabs .sidebar-tab-btn').forEach((btn) => {
+      const isAct = state.sidebarVisible && btn.dataset.sidebarTab === state.sidebarTab;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-selected', String(isAct));
     });
     debugFeature?.onSidebarTabChanged(state.sidebarTab);
     gitFeature?.onSidebarTabChanged(state.sidebarTab);
-    jiraFeature?.onSidebarTabChanged(state.sidebarTab);
+    pluginsFeature?.onSidebarTabChanged(state.sidebarTab);
     shellEl.classList.toggle('zen', state.zenMode);
     btnReadOnly.classList.toggle('active', state.readOnly);
     btnZen.classList.toggle('active', state.zenMode);
@@ -864,7 +874,10 @@ async function bootstrapApp() {
 
     const active = store.getActiveTab();
     const isJiraActive = Boolean(active && active.kind === 'jira');
-    const isMdActive = Boolean(active && !isJiraActive && active.languageId === 'markdown' && !active.isBinary);
+    const isPluginActive = Boolean(active && active.kind === 'plugin');
+    const isSettingsActive = Boolean(active && active.kind === 'settings');
+    const isGitDiffActive = Boolean(active && active.kind === 'git-diff');
+    const isMdActive = Boolean(active && !isJiraActive && !isPluginActive && !isSettingsActive && !isGitDiffActive && active.languageId === 'markdown' && !active.isBinary);
     const activeMdMode: MarkdownViewMode = isMdActive ? state.markdownMode : 'code';
     const showMdPreview = activeMdMode === 'preview' || activeMdMode === 'split';
     const showCodeSplit = state.splitOpen && !showMdPreview;
@@ -934,6 +947,24 @@ async function bootstrapApp() {
       statusLangEl.textContent = 'Jira';
       statusCursorEl.textContent = '';
       document.title = `${active.name} — eddy`;
+    } else if (active && active.kind === 'plugin') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = active.name;
+      statusLangEl.textContent = 'Plugin';
+      statusCursorEl.textContent = '';
+      document.title = `${active.name} — eddy`;
+    } else if (active && active.kind === 'settings') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = 'Eddy Settings';
+      statusLangEl.textContent = 'Settings';
+      statusCursorEl.textContent = '';
+      document.title = `${active.dirty ? '● ' : ''}Settings — eddy`;
+    } else if (active && active.kind === 'git-diff') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = active.gitDiffPath || active.name;
+      statusLangEl.textContent = 'Git Diff';
+      statusCursorEl.textContent = '';
+      document.title = `${active.name} — eddy`;
     } else if (active) {
       breadcrumbsEl.classList.remove('hidden');
       const parts = active.path.split('/');
@@ -959,15 +990,31 @@ async function bootstrapApp() {
 
     if (config) {
       const primaryTab = store.getTabByPath(state.activeTabPath);
-      const isPrimaryJira = Boolean(primaryTab && primaryTab.kind === 'jira');
+      const isPrimaryPlugin = Boolean(primaryTab && primaryTab.kind === 'plugin');
+      const isPrimarySettings = Boolean(primaryTab && primaryTab.kind === 'settings');
+      const isPrimaryGitDiff = Boolean(primaryTab && primaryTab.kind === 'git-diff');
       const secondaryTab = state.splitOpen ? store.getTabByPath(state.secondaryTabPath) : null;
       const configOrRoChanged = config !== lastConfig || state.readOnly !== lastReadOnly;
 
-      if (isPrimaryJira && primaryTab?.jiraKey) {
-        jiraFeature?.showIssueTab(primaryTab.jiraKey);
+      if (isPrimaryPlugin && primaryTab) {
+        settingsModal?.setVisible(false);
+        gitFeature?.renderActiveDiffTab(null);
+        pluginsFeature?.renderActiveViewTab(primaryTab.path);
+        lastPrimaryPath = state.activeTabPath;
+      } else if (isPrimarySettings) {
+        pluginsFeature?.renderActiveViewTab(null);
+        gitFeature?.renderActiveDiffTab(null);
+        settingsModal?.setVisible(true);
+        lastPrimaryPath = state.activeTabPath;
+      } else if (isPrimaryGitDiff && primaryTab) {
+        pluginsFeature?.renderActiveViewTab(null);
+        settingsModal?.setVisible(false);
+        gitFeature?.renderActiveDiffTab(primaryTab.path);
         lastPrimaryPath = state.activeTabPath;
       } else {
-        jiraFeature?.showIssueTab(null);
+        pluginsFeature?.renderActiveViewTab(null);
+        gitFeature?.renderActiveDiffTab(null);
+        settingsModal?.setVisible(false);
         if (state.activeTabPath !== lastPrimaryPath) {
           lastPrimaryPath = state.activeTabPath;
           editorPane.showTab(primaryTab, config, state.readOnly);
@@ -1011,14 +1058,14 @@ async function bootstrapApp() {
     getSidebarTab: () => store.get().sidebarTab,
     setSidebarTab: (tab) => store.set({ sidebarTab: tab }),
     openFileAtLine: (filePath, line, col) => void openFile(filePath, true, line, col || 1),
-    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
+    openSettingsTab: (tab) => void settingsModal?.open(tab as SettingsTab),
     notify,
     modalBackdrop,
   });
 
   const reloadCleanOpenTabs = async () => {
     for (const openTab of store.get().tabs) {
-      if (openTab.dirty || openTab.isBinary || openTab.kind === 'jira') continue;
+      if (openTab.dirty || openTab.isBinary || openTab.kind === 'jira' || openTab.kind === 'plugin' || openTab.kind === 'settings' || openTab.kind === 'git-diff') continue;
       try {
         const fresh = await api.readFile(openTab.path);
         if (fresh.content !== openTab.content) {
@@ -1054,6 +1101,7 @@ async function bootstrapApp() {
       void fileTree.refresh('');
       void reloadCleanOpenTabs();
     },
+    onDiffTabOpened: () => renderState(),
     onStatusChanged: (_status, statusByPath, dirtyDirs) => {
       fileTree.setGitStatus(statusByPath, dirtyDirs);
       tabBar.setGitStatus(statusByPath);
@@ -1062,43 +1110,29 @@ async function bootstrapApp() {
     modalBackdrop,
   });
 
-  jiraFeature = mountJiraFeature({
-    isSidebarVisible: () => store.get().sidebarVisible,
-    setSidebarVisible: (visible) => store.set({ sidebarVisible: visible }),
-    getSidebarTab: () => store.get().sidebarTab,
-    setSidebarTab: (tab) => store.set({ sidebarTab: tab }),
-    openJiraTab: (issueKey, summary) => openJiraTab(issueKey, summary),
-    updateJiraTabTitle: (issueKey, summary) => updateJiraTabTitle(issueKey, summary),
-    openFile: (relPath) => void openFile(relPath, true),
-    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
-    getConfig: () => store.get().config,
-    getAiProfiles: () => aiFeature?.getProfiles() || [],
-    runAiWorkflow: async (opts) => (aiFeature ? aiFeature.runWorkflowPrompt(opts) : false),
-    runInTerminal: (command, title) => {
-      store.set({ terminalVisible: true });
-      terminalPanel.runCommandInNewTerminal(command, title);
-    },
-    onGitBranchChanged: () => {
-      gitFeature?.refreshNow();
-      void fileTree.refresh('');
-      void reloadCleanOpenTabs();
-    },
-    notify,
-    modalBackdrop,
-  });
-
-  sidebarEl.querySelectorAll<HTMLButtonElement>('.sidebar-tab-btn').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('#sidebar-tabs .sidebar-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.sidebarTab as SidebarTab | undefined;
       if (!tab) return;
-      store.set({ sidebarVisible: true, sidebarTab: tab });
+      const cur = store.get();
+      if (cur.sidebarVisible && cur.sidebarTab === tab) {
+        store.set({ sidebarVisible: false });
+      } else {
+        store.set({ sidebarVisible: true, sidebarTab: tab });
+      }
     });
+  });
+  document.getElementById('btn-activity-plugins')?.addEventListener('click', () => {
+    void settingsModal?.open('plugins');
+  });
+  document.getElementById('btn-activity-settings')?.addEventListener('click', () => {
+    void settingsModal?.open();
   });
 
   aiFeature = mountAiFeature({
     getActiveFileInfo: () => {
       const tab = store.getActiveTab();
-      if (!tab || tab.kind === 'jira') return null;
+      if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') return null;
       return {
         path: tab.path,
         languageId: tab.languageId,
@@ -1113,24 +1147,51 @@ async function bootstrapApp() {
     getConfig: () => store.get().config,
     insertTextAtCursor: (text) => getFocusedEditorPane().insertTextAtCursor(text),
     openFile: (filePath, line) => void openFile(filePath, true, line),
-    openSettingsTab: (tab) => void settingsModal.open(tab as SettingsTab),
+    openSettingsTab: (tab) => void settingsModal?.open(tab as SettingsTab),
     runInTerminal: (command, title) => {
-      settingsModal.close();
       store.set({ terminalVisible: true });
       terminalPanel.runCommandInNewTerminal(command, title);
     },
     notify,
   });
 
-  const settingsModal = new SettingsModal(
+  pluginsFeature = mountPluginsFeature({
+    notify,
+    openFile: (relPath) => openFile(relPath, true),
+    getSelection: () => getFocusedEditorPane().getSelectionContext()?.text || '',
+    insertText: (text) => getFocusedEditorPane().insertTextAtCursor(text),
+    runTerminalCommand: (command, title) => {
+      store.set({ terminalVisible: true });
+      terminalPanel.runCommandInNewTerminal(command, title);
+    },
+    openSettingsTab: (tab) => void settingsModal?.open(tab),
     modalBackdrop,
+    getAiProfiles: () => aiFeature?.getProfiles() || [],
+    runAiWorkflow: async (opts) => (aiFeature ? aiFeature.runWorkflowPrompt(opts) : false),
+    onGitRefresh: () => gitFeature?.refreshNow(),
+    onWorkspaceMutated: () => {
+      void fileTree.refresh('');
+      void reloadCleanOpenTabs();
+    },
+    onPluginTabOpened: () => renderState(),
+    onPluginsChanged: () => {
+      if (!settingsModal?.isDirty()) {
+        void api.getConfig().then((cfg) => store.set({ config: cfg.merged })).catch(() => undefined);
+      }
+      settingsModal?.refreshIfLoaded();
+    },
+  });
+
+  const settingsViewHost = document.getElementById('settings-view-host')!;
+  settingsModal = new SettingsModal(
+    settingsViewHost,
     (msg) => {
       notify(msg);
       void fileTree.refresh('');
       // Notify newly enabled LSP servers about already open tabs
       const cfg = store.get().config;
       for (const tab of store.get().tabs) {
-        if (!tab.isBinary) {
+        if (!tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff') {
           lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
         }
       }
@@ -1138,11 +1199,19 @@ async function bootstrapApp() {
     {
       renderDebugTab: debugFeature.renderSettingsTab,
       renderAiTab: aiFeature.renderSettingsTab,
-      renderJiraTab: jiraFeature.renderSettingsTab,
+      renderPluginsTab: pluginsFeature.renderSettingsTab,
+      getPluginSettingsSections: () => pluginsFeature?.getSettingsSections() || [],
+      onOpenSettingsTab: () => ensureSettingsEditorTab(),
+      onDirtyChanged: (dirty) => {
+        store.update((prev) => ({
+          ...prev,
+          tabs: prev.tabs.map((t) => (t.path === SETTINGS_TAB_PATH ? { ...t, dirty } : t)),
+        }));
+      },
       onConfigSaved: (cfg, adapters, aiProfiles) => {
         debugFeature?.onConfigChanged(cfg, adapters);
         aiFeature?.onConfigChanged(cfg, aiProfiles);
-        jiraFeature?.onConfigChanged(cfg);
+        pluginsFeature?.onConfigChanged();
       },
     },
   );
@@ -1156,7 +1225,98 @@ async function bootstrapApp() {
       }
     }
   });
+  const switchToWorkspace = async (folderPath: string, projectFile?: string | null) => {
+    const dirtyTabs = store.get().tabs.filter((t) => t.dirty);
+    if (dirtyTabs.length > 0) {
+      if (!window.confirm(`You have ${dirtyTabs.length} unsaved tab(s). Switch workspace anyway?`)) {
+        return;
+      }
+    }
+    await api.openWorkspace(folderPath, projectFile);
+    api.prepareForReload();
+    window.location.reload();
+  };
+
+  const setProjectSwitcherOpen = (open: boolean) => {
+    projectSwitcherOpen = open;
+    if (open) {
+      store.set({ sidebarVisible: true, sidebarTab: 'explorer' });
+    }
+    void projectSwitcher?.setVisible(open);
+    renderState();
+  };
+
+  projectSwitcher = new ProjectSwitcherPanel(document.getElementById('project-switcher-mount')!, {
+    onSelectProject: async (item) => {
+      const projectFile = item.ecosystem === 'dotnet-sln' ? item.projectFile || null : null;
+      await switchToWorkspace(item.dirPath, projectFile);
+    },
+    onClose: () => setProjectSwitcherOpen(false),
+    onNotify: notify,
+  });
+
+  document.getElementById('btn-switch-project')?.addEventListener('click', () => {
+    setProjectSwitcherOpen(!projectSwitcherOpen);
+  });
+
+  const returnToWelcomeScreen = async () => {
+    const dirtyTabs = store.get().tabs.filter((t) => t.dirty);
+    if (dirtyTabs.length > 0) {
+      if (!window.confirm(`You have ${dirtyTabs.length} unsaved tab(s). Return to Welcome Screen anyway?`)) {
+        return;
+      }
+    }
+    await api.closeWorkspace();
+    api.prepareForReload();
+    window.location.reload();
+  };
+
+  const promptOpenLocalFolder = async () => {
+    try {
+      const res = await api.browseFolder('Open Project Folder', store.get().bootstrap?.rootPath || undefined);
+      if (res.path) {
+        await switchToWorkspace(res.path);
+      }
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
+
+  const triggerCloneModal = async () => {
+    let defaultDir = store.get().bootstrap?.defaultCloneDir || '';
+    if (!defaultDir) {
+      try {
+        const res = await api.getRecentWorkspaces();
+        defaultDir = res.defaultCloneDir || '';
+      } catch {
+        // ignore
+      }
+    }
+    openCloneRepoModal({
+      defaultParentDir: defaultDir,
+      onClonedAndOpened: () => {
+        api.prepareForReload();
+        window.location.reload();
+      },
+      onNotify: notify,
+    });
+  };
+
+  const triggerCreateDesktopShortcut = async () => {
+    try {
+      const res = await api.createDesktopShortcut();
+      notify(`Desktop shortcut created: ${res.shortcutPath}`);
+    } catch (err) {
+      notify(`Failed to create shortcut: ${(err as Error).message}`);
+    }
+  };
+
   const getCommands = (): PaletteCommand[] => [
+    { id: 'ws-switch-project', label: 'Workspace: Switch Project / Solution in Repository...', run: () => setProjectSwitcherOpen(true) },
+    { id: 'ws-open-folder', label: 'Workspace: Open Local Folder...', run: () => void promptOpenLocalFolder() },
+    { id: 'ws-clone-repo', label: 'Workspace: Clone Git Repository...', run: () => void triggerCloneModal() },
+    { id: 'ws-welcome', label: 'Workspace: Close Folder (Welcome Screen)', run: () => void returnToWelcomeScreen() },
+    { id: 'ws-shortcut', label: 'Workspace: Create Desktop Shortcut', run: () => void triggerCreateDesktopShortcut() },
     { id: 'quick-open', label: 'File: Quick Open', shortcut: 'Ctrl+P', run: () => void quickOpenModal.open('files') },
     { id: 'outline', label: 'Code: Go to Symbol (Outline)', shortcut: 'Ctrl+Shift+O', run: () => void quickOpenModal.open('outline') },
     { id: 'autocomplete', label: 'Code: Trigger Autocomplete (IntelliSense)', shortcut: 'Ctrl+Space', run: () => getFocusedEditorPane().triggerAutocomplete() },
@@ -1173,14 +1333,14 @@ async function bootstrapApp() {
     { id: 'terminal', label: 'View: Toggle Terminal Panel', shortcut: "Ctrl+'", run: () => store.set({ terminalVisible: !store.get().terminalVisible }) },
     { id: 'zen', label: 'View: Toggle Zen Reading Mode', shortcut: 'Alt+Z', run: () => store.set({ zenMode: !store.get().zenMode }) },
     { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
-    { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal.open() },
-    { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal.open('lsp') },
+    { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal?.open() },
+    { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal?.open('lsp') },
     { id: 'python-env', label: 'Python: Select Interpreter / Virtual Environment', run: () => void pythonEnvModal.open() },
     { id: 'lsp-restart', label: 'LSP: Restart Active Language Server', run: () => { const a = store.getActiveTab(); if (a) { lspClient.restartServer(a.languageId); notify(`Restarting LSP for ${a.languageLabel}...`); } } },
     ...(debugFeature ? debugFeature.getPaletteCommands() : []),
     ...(gitFeature ? gitFeature.getPaletteCommands() : []),
-    ...(jiraFeature ? jiraFeature.getPaletteCommands() : []),
     ...(aiFeature ? aiFeature.getPaletteCommands() : []),
+    ...(pluginsFeature ? pluginsFeature.getPaletteCommands() : []),
   ];
 
   const quickOpenModal = new QuickOpenModal(modalBackdrop, {
@@ -1203,8 +1363,89 @@ async function bootstrapApp() {
   });
   store.subscribe(syncDrawerScrim);
   window.addEventListener('resize', syncDrawerScrim);
-  workspacePill.addEventListener('click', () => {
-    void revealInFolder('');
+  let activeWorkspaceMenu: HTMLElement | null = null;
+  const closeWorkspaceMenu = () => {
+    if (activeWorkspaceMenu) {
+      activeWorkspaceMenu.remove();
+      activeWorkspaceMenu = null;
+    }
+  };
+  document.addEventListener('click', () => closeWorkspaceMenu());
+
+  workspacePill.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (activeWorkspaceMenu) {
+      closeWorkspaceMenu();
+      return;
+    }
+    document.querySelectorAll('.context-menu').forEach((el) => el.remove());
+
+    const rect = workspacePill.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'context-menu workspace-switcher-menu';
+    menu.style.left = `${Math.max(8, rect.left)}px`;
+    menu.style.top = `${rect.bottom + 6}px`;
+    menu.style.minWidth = '240px';
+
+    const addBtn = (icon: Parameters<typeof iconSvg>[0], label: string, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = `${iconSvg(icon, 14)}<span>${label}</span>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        closeWorkspaceMenu();
+        onClick();
+      });
+      menu.appendChild(btn);
+    };
+    const addSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'context-menu-sep';
+      menu.appendChild(sep);
+    };
+
+    addBtn('layers', 'Switch Project / Solution in Repo...', () => setProjectSwitcherOpen(true));
+    addBtn('folderOpen', 'Open Local Folder...', () => void promptOpenLocalFolder());
+    addBtn('gitBranch', 'Clone Git Repository...', () => void triggerCloneModal());
+    addBtn('folderExternal', 'Open in File Manager', () => void revealInFolder(''));
+    addSep();
+    addBtn('close', 'Close Folder (Welcome Screen)', () => void returnToWelcomeScreen());
+
+    let recentList = store.get().bootstrap?.recentWorkspaces || [];
+    try {
+      const fresh = await api.getRecentWorkspaces();
+      recentList = fresh.recent;
+    } catch {
+      // fallback to bootstrap list
+    }
+    const curRoot = (store.get().bootstrap?.rootPath || '').toLowerCase();
+    const others = recentList.filter((r) => r.exists !== false && r.path.toLowerCase() !== curRoot).slice(0, 6);
+    if (others.length > 0) {
+      addSep();
+      const hdr = document.createElement('div');
+      hdr.className = 'workspace-menu-header';
+      hdr.textContent = 'Recent Folders';
+      menu.appendChild(hdr);
+      for (const item of others) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = item.path;
+        btn.innerHTML = `${iconSvg(item.isGitRepo ? 'gitBranch' : 'folder', 13)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${item.name.replace(/</g, '&lt;')}</span>`;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeWorkspaceMenu();
+          void switchToWorkspace(item.path).catch((err) => notify((err as Error).message));
+        });
+        menu.appendChild(btn);
+      }
+    }
+
+    document.body.appendChild(menu);
+    const mRect = menu.getBoundingClientRect();
+    if (mRect.right > window.innerWidth - 8) {
+      menu.style.left = `${Math.max(8, window.innerWidth - mRect.width - 8)}px`;
+    }
+    activeWorkspaceMenu = menu;
   });
   document.getElementById('btn-quick-open')!.addEventListener('click', () => {
     void quickOpenModal.open('files');
@@ -1295,15 +1536,23 @@ async function bootstrapApp() {
     } else if (mod && e.key === '\\') {
       e.preventDefault();
       toggleSplit();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
+      if (store.getActiveTab()?.kind === 'settings') {
+        e.preventDefault();
+        void settingsModal?.save();
+      }
     } else if (mod && e.key === ',') {
       e.preventDefault();
-      void settingsModal.open();
+      void settingsModal?.open();
     } else if (mod && (e.key === "'" || e.code === 'Backquote')) {
       e.preventDefault();
       store.set({ terminalVisible: !store.get().terminalVisible });
     } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       store.set({ sidebarVisible: !store.get().sidebarVisible });
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      store.set({ sidebarVisible: true, sidebarTab: 'explorer' });
     } else if (e.altKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       store.set({ zenMode: !store.get().zenMode });
@@ -1343,6 +1592,11 @@ async function bootstrapApp() {
       return;
     }
 
+    if (msg.type.startsWith('plugin:')) {
+      pluginsFeature?.handleWsMessage(msg as import('../shared/types.js').PluginWsServerMessage);
+      return;
+    }
+
     if (msg.type.startsWith('terminal:')) {
       terminalPanel.handleWsMessage(msg);
       if (msg.type === 'terminal:list') {
@@ -1352,12 +1606,10 @@ async function bootstrapApp() {
     }
 
     if (msg.type === 'fs:change') {
-      gitFeature?.scheduleRefresh(300);
-      if (msg.path.startsWith('.insights/') || msg.path === '.insights') {
-        jiraFeature?.onInsightsFsChanged();
-      }
+      gitFeature?.scheduleRefresh(450);
+      pluginsFeature?.onFsChange(msg.event, msg.path);
       if (msg.event === 'add' || msg.event === 'addDir' || msg.event === 'unlink' || msg.event === 'unlinkDir') {
-        void fileTree.refresh('');
+        fileTree.scheduleRefreshForPath(msg.path);
       } else if (msg.event === 'change') {
         const openTab = store.get().tabs.find((t) => t.path === msg.path);
         if (openTab && !openTab.dirty) {
@@ -1380,13 +1632,16 @@ async function bootstrapApp() {
     }
   });
 
+  const getSessionStorageKey = (b: { rootPath: string; activeSolution?: { slnPath: string } | null }) =>
+    b.activeSolution?.slnPath ? `${b.rootPath}::${b.activeSolution.slnPath}` : b.rootPath;
+
   // Persist workspace session automatically
   let sessionReady = false;
   store.subscribe((s) => {
-    if (!sessionReady || !s.bootstrap) return;
-    const fileTabs = s.tabs.filter((t) => t.kind !== 'jira');
+    if (!sessionReady || !s.bootstrap || !s.bootstrap.hasWorkspace) return;
+    const fileTabs = s.tabs.filter((t) => t.kind !== 'jira' && t.kind !== 'plugin' && t.kind !== 'settings' && t.kind !== 'git-diff');
     const activeIsFile = fileTabs.some((t) => t.path === s.activeTabPath);
-    saveWorkspaceSession(s.bootstrap.rootPath, {
+    saveWorkspaceSession(getSessionStorageKey(s.bootstrap), {
       openTabs: fileTabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
       activeTabPath: activeIsFile ? s.activeTabPath : fileTabs[0]?.path ?? null,
       secondaryTabPath: s.secondaryTabPath,
@@ -1399,12 +1654,61 @@ async function bootstrapApp() {
   // Load workspace bootstrap
   try {
     const boot = await api.bootstrap();
+    const welcomeRootEl = document.getElementById('welcome-root')!;
+
+    if (!boot.hasWorkspace) {
+      store.set({
+        bootstrap: boot,
+        config: boot.config,
+        shells: [],
+        terminals: [],
+        lspServers: [],
+        pythonEnvs: [],
+        activePythonEnv: null,
+        readOnly: boot.config.editor.readOnlyByDefault,
+        sidebarVisible: false,
+        terminalVisible: false,
+      });
+
+      const syncWelcomeVisibility = () => {
+        const s = store.get();
+        if (s.bootstrap && !s.bootstrap.hasWorkspace) {
+          const showWelcome = s.tabs.length === 0;
+          shellEl.classList.toggle('welcome-mode', showWelcome);
+          welcomeRootEl.classList.toggle('hidden', !showWelcome);
+          if (showWelcome) document.title = 'Welcome — Eddy';
+        }
+      };
+      store.subscribe(syncWelcomeVisibility);
+      syncWelcomeVisibility();
+
+      new WelcomeView(welcomeRootEl, boot, {
+        onOpenWorkspace: switchToWorkspace,
+        onOpenSettings: () => {
+          void settingsModal?.open('editor');
+        },
+        onNotify: notify,
+      });
+
+      api.connectWs();
+      window.addEventListener('pagehide', () => api.disconnectCleanly());
+      return;
+    }
+
     const workspacePillName = document.getElementById('workspace-pill-name');
     if (workspacePillName) workspacePillName.textContent = boot.workspaceName;
     else workspacePill.textContent = boot.workspaceName;
-    workspacePill.title = `${boot.rootPath} (Click to open in file manager)`;
+    workspacePill.title = boot.activeSolution
+      ? `Solution: ${boot.activeSolution.slnPath} (${boot.activeSolution.projects.length} project(s))\nClick to switch project or folder`
+      : `${boot.rootPath} (Click to switch workspace, open folder, or clone repo)`;
 
-    const savedSession = loadWorkspaceSession(boot.rootPath);
+    const explorerHdrTitle = document.getElementById('explorer-header-title');
+    if (explorerHdrTitle) {
+      explorerHdrTitle.textContent = boot.activeSolution ? 'Solution' : 'Explorer';
+    }
+    fileTree.setSolutionView(boot.activeSolution || null);
+
+    const savedSession = loadWorkspaceSession(getSessionStorageKey(boot));
 
     store.set({
       bootstrap: boot,
@@ -1421,8 +1725,8 @@ async function bootstrapApp() {
 
     debugFeature?.onBootstrap(boot.rootPath, boot.config, boot.debugAdapters || []);
     gitFeature?.onBootstrap();
-    jiraFeature?.onBootstrap(boot.config);
     aiFeature?.onBootstrap(boot.rootPath, boot.config, boot.aiProfiles || [], boot.aiStoragePaths);
+    void pluginsFeature?.onBootstrap(boot.rootPath);
     api.connectWs();
     window.addEventListener('pagehide', () => api.disconnectCleanly());
     await fileTree.refresh('');

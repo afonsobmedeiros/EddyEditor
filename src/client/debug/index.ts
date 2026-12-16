@@ -22,8 +22,8 @@ export interface DebugHostBridge {
   getConfig: () => EddyConfig | null;
   isSidebarVisible: () => boolean;
   setSidebarVisible: (visible: boolean) => void;
-  getSidebarTab: () => 'explorer' | 'debug' | 'git' | 'jira';
-  setSidebarTab: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
+  getSidebarTab: () => string;
+  setSidebarTab: (tab: string) => void;
   openFileAtLine: (path: string, line: number, col?: number) => void;
   openSettingsTab: (tab: string) => void;
   notify: (msg: string) => void;
@@ -34,7 +34,7 @@ export interface DebugFeatureHandle {
   onBootstrap: (workspaceRoot: string, config: EddyConfig, adapters: DetectedDebugAdapter[]) => void;
   onConfigChanged: (config: EddyConfig, adapters?: DetectedDebugAdapter[]) => void;
   onFileOpened: (filePath: string) => void;
-  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
+  onSidebarTabChanged: (tab: string) => void;
   handleWsMessage: (msg: DebugWsServerMessage) => void;
   getEditorExtension: (filePath: string, config: EddyConfig) => Extension;
   getPaletteCommands: () => PaletteCommand[];
@@ -141,16 +141,15 @@ export function mountDebugFeature(host: DebugHostBridge): DebugFeatureHandle {
       toggleDebugSidebar();
       return;
     }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
-      e.preventDefault();
-      host.setSidebarVisible(true);
-      host.setSidebarTab('explorer');
-      return;
-    }
 
     if (e.key === 'F5' && !mod && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       startOrContinue();
+    } else if (e.key === 'F6' && !mod && !e.shiftKey && !e.altKey) {
+      if (st.snapshot.state === 'running') {
+        e.preventDefault();
+        debugClient.pause();
+      }
     } else if (e.key === 'F5' && e.shiftKey && !mod) {
       if (st.snapshot.state !== 'idle') {
         e.preventDefault();

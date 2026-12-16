@@ -17,6 +17,7 @@ import type {
 } from '../../shared/debugTypes.js';
 import type { EddyConfig } from '../../shared/types.js';
 import { openInBrowser } from '../browser.js';
+import { getPrivacyTelemetryEnv } from '../privacyEnv.js';
 import {
   detectDebugAdapters,
   findRubyExecutable,
@@ -750,7 +751,12 @@ export class DebugManager {
         ? path.dirname(activeFileAbs)
         : this.workspaceRoot;
 
+    // Never pollute the user's debugged application environment with third-party tool flags
     const mergedEnv: NodeJS.ProcessEnv = { ...process.env };
+    const dotnetBuildEnv = () => ({
+      ...mergedEnv,
+      ...getPrivacyTelemetryEnv(this.config.privacy, { scope: 'dotnet' }),
+    });
     if (profile.envFile) {
       const envAbs = this.resolveAbsPath(expandVariables(profile.envFile, this.workspaceRoot, activeFileAbs));
       Object.assign(mergedEnv, loadEnvFile(envAbs));
@@ -931,7 +937,7 @@ export class DebugManager {
           const buildCode = await runShellCommand(
             `dotnet build "${csprojAbs}" -c Debug --nologo`,
             path.dirname(csprojAbs),
-            mergedEnv,
+            dotnetBuildEnv(),
             (cat, text) => this.emitOutput(cat, text),
           );
           if (buildCode !== 0) {
@@ -1111,7 +1117,7 @@ export class DebugManager {
           const buildCode = await runShellCommand(
             `dotnet build "${csprojAbs}" -c Debug --nologo`,
             path.dirname(csprojAbs),
-            mergedEnv,
+            dotnetBuildEnv(),
             (cat, text) => this.emitOutput(cat, text),
           );
           if (buildCode !== 0) {

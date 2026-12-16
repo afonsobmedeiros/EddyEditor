@@ -1,7 +1,15 @@
-import type { FileEntry, GitChangedFile } from '../../shared/types.js';
+import type { ActiveSolutionView, FileEntry, GitChangedFile } from '../../shared/types.js';
 import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
+
+function esc(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function gitStatusPresentation(f: GitChangedFile): { cls: string; code: string; label: string } {
   if (f.conflicted) return { cls: 'conflict', code: '!', label: 'Git: Merge Conflict' };
@@ -14,6 +22,26 @@ function gitStatusPresentation(f: GitChangedFile): { cls: string; code: string; 
     code: 'M',
     label: f.staged && f.unstaged ? 'Git: Staged & Modified' : f.staged ? 'Git: Staged' : 'Git: Modified',
   };
+}
+
+// Pre-cached SVG snippets so rendering 2,000+ rows does zero repeated SVG template work
+const SVG_CHEVRON_DOWN = iconSvg('chevronDown', 12);
+const SVG_CHEVRON_RIGHT = iconSvg('chevronRight', 12);
+const SVG_FOLDER_OPEN = iconSvg('folderOpen', 14);
+const SVG_FOLDER_CLOSED = iconSvg('folder', 14);
+const SVG_LAYERS_13 = iconSvg('layers', 13);
+
+const fileIconCache = new Map<string, { html: string; color: string }>();
+function getCachedFileIcon(fileName: string): { html: string; color: string } {
+  const dotIdx = fileName.lastIndexOf('.');
+  const key = dotIdx >= 0 ? fileName.slice(dotIdx).toLowerCase() : fileName.toLowerCase();
+  const hit = fileIconCache.get(key);
+  if (hit) return hit;
+  const lang = detectLanguage(fileName);
+  const fi = fileTypeIcon(fileName, lang.id, lang.color, 14);
+  const val = { html: fi.html, color: fi.color };
+  if (fileIconCache.size < 400) fileIconCache.set(key, val);
+  return val;
 }
 
 export interface FileTreeCallbacks {
@@ -29,11 +57,18 @@ export class FileTree {
   private callbacks: FileTreeCallbacks;
   private expandedDirs = new Set<string>(['']);
   private dirCache = new Map<string, FileEntry[]>();
+  private loadingDirs = new Set<string>();
   private selectedPath: string | null = null;
   private filterQuery = '';
+  private filterDebounceTimer: number | null = null;
   private activeMenu: HTMLElement | null = null;
   private gitStatusByPath = new Map<string, GitChangedFile>();
   private gitDirtyDirs = new Set<string>();
+  private lastGitSig = '0:0:';
+  private solutionView: ActiveSolutionView | null = null;
+  private renderRafId: number | null = null;
+  private pendingRefreshDirs = new Set<string>();
+  private refreshDebounceTimer: number | null = null;
 
   constructor(
     container: HTMLElement,
@@ -45,47 +80,159 @@ export class FileTree {
     this.callbacks = callbacks;
 
     this.filterInput.addEventListener('input', () => {
-      this.filterQuery = this.filterInput.value.trim().toLowerCase();
-      this.render();
+      if (this.filterDebounceTimer !== null) window.clearTimeout(this.filterDebounceTimer);
+      this.filterDebounceTimer = window.setTimeout(() => {
+        this.filterDebounceTimer = null;
+        this.filterQuery = this.filterInput.value.trim().toLowerCase();
+        this.scheduleRender();
+      }, 80);
     });
 
     document.addEventListener('click', () => this.closeContextMenu());
 
+    // Delegated click / dblclick / contextmenu (3 listeners total regardless of tree size!)
+    this.container.addEventListener('click', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.tree-row');
+      if (!row || row.classList.contains('missing')) return;
+      e.stopPropagation();
+      const relPath = row.dataset.path ?? '';
+      const isDir = row.dataset.isDir === '1';
+      if (isDir) {
+        void this.toggleDir(relPath);
+      } else {
+        this.setSelected(relPath);
+        this.callbacks.onOpenFile(relPath, false);
+      }
+    });
+
+    this.container.addEventListener('dblclick', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.tree-row');
+      if (!row || row.dataset.isDir === '1' || row.classList.contains('missing')) return;
+      e.stopPropagation();
+      const relPath = row.dataset.path;
+      if (relPath) this.callbacks.onOpenFile(relPath, true);
+    });
+
     this.container.addEventListener('contextmenu', (e) => {
-      if (e.target !== this.container) return;
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.tree-row');
+      if (!row) {
+        if (e.target !== this.container) return;
+        e.preventDefault();
+        this.showRootContextMenu(e.clientX, e.clientY);
+        return;
+      }
+      if (row.classList.contains('missing')) return;
       e.preventDefault();
-      this.showRootContextMenu(e.clientX, e.clientY);
+      e.stopPropagation();
+      const relPath = row.dataset.path ?? '';
+      const name = row.dataset.name || relPath.split('/').pop() || relPath;
+      const isDirectory = row.dataset.isDir === '1';
+      this.showContextMenu(e.clientX, e.clientY, { name, path: relPath, isDirectory });
     });
   }
 
+  public setSolutionView(solution: ActiveSolutionView | null) {
+    this.solutionView = solution;
+    this.scheduleRender();
+  }
+
+  /** O(1) DOM selection update — never rebuilds the tree! */
   public setSelected(relPath: string | null) {
+    if (this.selectedPath === relPath) return;
     this.selectedPath = relPath;
-    this.render();
+    const prev = this.container.querySelector<HTMLElement>('.tree-row.selected');
+    if (prev) prev.classList.remove('selected');
+    if (relPath) {
+      const rows = this.container.querySelectorAll<HTMLElement>('.tree-row[data-is-dir="0"]');
+      for (const r of rows) {
+        if (r.dataset.path === relPath) {
+          r.classList.add('selected');
+          break;
+        }
+      }
+    }
   }
 
   public setGitStatus(statusByPath: Map<string, GitChangedFile>, dirtyDirs: Set<string>) {
+    // Skip re-rendering if Git decorations didn't actually change
+    let sig = `${statusByPath.size}:${dirtyDirs.size}:`;
+    let count = 0;
+    for (const [k, v] of statusByPath) {
+      sig += `${k}=${v.displayCode}${v.staged ? 1 : 0}${v.unstaged ? 1 : 0};`;
+      if (++count > 200) break;
+    }
+    if (sig === this.lastGitSig) return;
+    this.lastGitSig = sig;
+
     this.gitStatusByPath = statusByPath;
     this.gitDirtyDirs = dirtyDirs;
-    this.render();
+    this.scheduleRender();
+  }
+
+  /** Debounced surgical refresh for file-watcher bursts (only refreshes affected expanded folders!) */
+  public scheduleRefreshForPath(changedRelPath: string) {
+    const clean = changedRelPath.replace(/^[/\\]+/, '').replace(/\\/g, '/');
+    const parent = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
+
+    // Only queue refresh if the affected parent directory is currently cached/expanded
+    if (this.expandedDirs.has(parent) || this.dirCache.has(parent)) {
+      this.pendingRefreshDirs.add(parent);
+    } else if (!parent && (!this.solutionView || this.solutionView.projects.some((p) => p.dirRelPath === ''))) {
+      this.pendingRefreshDirs.add('');
+    } else {
+      return;
+    }
+
+    if (this.refreshDebounceTimer !== null) window.clearTimeout(this.refreshDebounceTimer);
+    this.refreshDebounceTimer = window.setTimeout(() => {
+      this.refreshDebounceTimer = null;
+      const dirs = Array.from(this.pendingRefreshDirs);
+      this.pendingRefreshDirs.clear();
+      if (dirs.length === 0) return;
+      void this.refreshDirsParallel(dirs);
+    }, 240);
+  }
+
+  private async refreshDirsParallel(dirs: string[]) {
+    const unique = Array.from(new Set(dirs));
+    await Promise.all(
+      unique.map(async (dir) => {
+        try {
+          const { entries } = await api.listTree(dir);
+          this.dirCache.set(dir, entries);
+        } catch {
+          this.expandedDirs.delete(dir);
+          this.dirCache.delete(dir);
+        }
+      }),
+    );
+    this.scheduleRender();
   }
 
   public async refresh(dirPath = '') {
     try {
-      const { entries } = await api.listTree(dirPath);
-      this.dirCache.set(dirPath, entries);
-      // Refresh any currently expanded subdirectories under dirPath
-      for (const expanded of Array.from(this.expandedDirs)) {
+      if (this.solutionView && this.solutionView.projects.length > 0 && dirPath === '') {
+        const hasExpandedProj = this.solutionView.projects.some(
+          (p) => p.exists && this.expandedDirs.has(p.dirRelPath),
+        );
+        if (!hasExpandedProj) {
+          const first = this.solutionView.projects.find((p) => p.exists);
+          if (first) this.expandedDirs.add(first.dirRelPath);
+        }
+        const toLoad = Array.from(this.expandedDirs).filter(
+          (expanded) => expanded !== '' || this.solutionView!.projects.some((p) => p.dirRelPath === ''),
+        );
+        await this.refreshDirsParallel(toLoad);
+        return;
+      }
+
+      const toLoad = new Set<string>([dirPath]);
+      for (const expanded of this.expandedDirs) {
         if (expanded && (dirPath === '' || expanded.startsWith(dirPath + '/'))) {
-          try {
-            const sub = await api.listTree(expanded);
-            this.dirCache.set(expanded, sub.entries);
-          } catch {
-            this.expandedDirs.delete(expanded);
-            this.dirCache.delete(expanded);
-          }
+          toLoad.add(expanded);
         }
       }
-      this.render();
+      await this.refreshDirsParallel(Array.from(toLoad));
     } catch (err) {
       this.callbacks.onNotify(`Explorer error: ${(err as Error).message}`);
     }
@@ -93,8 +240,10 @@ export class FileTree {
 
   public collapseAll() {
     this.expandedDirs.clear();
-    this.expandedDirs.add('');
-    this.render();
+    if (!this.solutionView) {
+      this.expandedDirs.add('');
+    }
+    this.scheduleRender();
   }
 
   public async promptCreate(type: 'file' | 'dir', baseDir = '') {
@@ -119,115 +268,139 @@ export class FileTree {
   private async toggleDir(dirPath: string) {
     if (this.expandedDirs.has(dirPath)) {
       this.expandedDirs.delete(dirPath);
-      this.render();
+      this.scheduleRender();
       return;
     }
     this.expandedDirs.add(dirPath);
     if (!this.dirCache.has(dirPath)) {
+      if (this.loadingDirs.has(dirPath)) return;
+      this.loadingDirs.add(dirPath);
+      this.scheduleRender();
       try {
         const { entries } = await api.listTree(dirPath);
         this.dirCache.set(dirPath, entries);
       } catch (err) {
+        this.expandedDirs.delete(dirPath);
         this.callbacks.onNotify((err as Error).message);
+      } finally {
+        this.loadingDirs.delete(dirPath);
       }
     }
-    this.render();
+    this.scheduleRender();
   }
 
-  private render() {
-    this.container.innerHTML = '';
-    const frag = document.createDocumentFragment();
-    this.renderLevel('', 0, frag);
-    this.container.appendChild(frag);
+  private scheduleRender() {
+    if (this.renderRafId !== null) return;
+    this.renderRafId = window.requestAnimationFrame(() => {
+      this.renderRafId = null;
+      this.renderNow();
+    });
   }
 
-  private renderLevel(dirPath: string, depth: number, target: DocumentFragment) {
-    const entries = this.dirCache.get(dirPath) || [];
-    for (const entry of entries) {
+  private renderNow() {
+    const scrollTop = this.container.scrollTop;
+    const parts: string[] = [];
+    if (this.solutionView && this.solutionView.projects.length > 0) {
+      this.renderSolutionRootHtml(this.solutionView, parts);
+    } else {
+      this.renderLevelHtml('', 0, parts);
+    }
+    this.container.innerHTML = parts.join('');
+    this.container.scrollTop = scrollTop;
+  }
+
+  private renderSolutionRootHtml(sol: ActiveSolutionView, out: string[]) {
+    out.push(
+      `<div class="sln-tree-banner" title="${esc(`${sol.slnPath} (${sol.projects.length} project(s) referenced in solution)`)}"` +
+        `><span class="sln-tree-banner-icon">${SVG_LAYERS_13}</span>` +
+        `<span class="sln-tree-banner-name">${esc(sol.name)}</span>` +
+        `<span class="sln-tree-banner-count">${sol.projects.length}</span></div>`,
+    );
+
+    const q = this.filterQuery;
+    for (const proj of sol.projects) {
       if (
-        this.filterQuery &&
-        !entry.isDirectory &&
-        !entry.path.toLowerCase().includes(this.filterQuery)
+        q &&
+        !proj.name.toLowerCase().includes(q) &&
+        !proj.dirRelPath.toLowerCase().includes(q) &&
+        !this.expandedDirs.has(proj.dirRelPath)
       ) {
         continue;
       }
 
-      const row = document.createElement('div');
-      const gitFile = !entry.isDirectory ? this.gitStatusByPath.get(entry.path) : undefined;
+      const isExpanded = proj.exists && this.expandedDirs.has(proj.dirRelPath);
+      const title = proj.exists
+        ? `${proj.name} (${proj.relPath})`
+        : `${proj.name} — project folder not found (${proj.relPath})`;
+      const dirtyHtml =
+        proj.exists && this.gitDirtyDirs.has(proj.dirRelPath)
+          ? '<span class="tree-git-dot" title="Contains modified or new Git files"></span>'
+          : '';
+
+      out.push(
+        `<div class="tree-row sln-project-row${!proj.exists ? ' missing' : ''}" data-sln-project="${esc(proj.name)}" data-path="${esc(proj.dirRelPath)}" data-name="${esc(proj.name)}" data-is-dir="1" style="padding-left:8px" title="${esc(title)}">` +
+          `<span class="tree-chevron">${proj.exists ? (isExpanded ? SVG_CHEVRON_DOWN : SVG_CHEVRON_RIGHT) : ''}</span>` +
+          `<span class="tree-badge" style="color:${proj.exists ? 'var(--accent)' : 'var(--fg-dim)'}">${SVG_LAYERS_13}</span>` +
+          `<span class="tree-label">${esc(proj.name)}</span>` +
+          dirtyHtml +
+          `</div>`,
+      );
+
+      if (isExpanded) {
+        this.renderLevelHtml(proj.dirRelPath, 1, out);
+      }
+    }
+  }
+
+  private renderLevelHtml(dirPath: string, depth: number, out: string[]) {
+    const entries = this.dirCache.get(dirPath);
+    if (!entries) return;
+
+    const padLeft = 8 + depth * 14;
+    const q = this.filterQuery;
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (q && !entry.isDirectory && !entry.path.toLowerCase().includes(q)) {
+        continue;
+      }
+
+      const isDir = entry.isDirectory;
+      const isOpen = isDir && this.expandedDirs.has(entry.path);
+      const gitFile = !isDir ? this.gitStatusByPath.get(entry.path) : undefined;
       const gitPres = gitFile ? gitStatusPresentation(gitFile) : null;
-      row.className =
-        'tree-row' +
-        (this.selectedPath === entry.path ? ' selected' : '') +
-        (gitPres ? ` git-st-${gitPres.cls}` : '');
-      row.style.paddingLeft = `${8 + depth * 14}px`;
-      row.title = gitPres ? `${entry.path} — ${gitPres.label}` : entry.path;
+      const selectedCls = !isDir && this.selectedPath === entry.path ? ' selected' : '';
+      const gitCls = gitPres ? ` git-st-${gitPres.cls}` : '';
+      const title = gitPres ? `${entry.path} — ${gitPres.label}` : entry.path;
 
-      const chevron = document.createElement('span');
-      chevron.className = 'tree-chevron';
-      if (entry.isDirectory) {
-        chevron.innerHTML = iconSvg(this.expandedDirs.has(entry.path) ? 'chevronDown' : 'chevronRight', 12);
-      }
-
-      const badge = document.createElement('span');
-      badge.className = 'tree-badge';
-      if (entry.isDirectory) {
-        const isOpen = this.expandedDirs.has(entry.path);
-        badge.innerHTML = iconSvg(isOpen ? 'folderOpen' : 'folder', 14);
-        badge.style.color = isOpen ? 'var(--accent)' : 'var(--fg-muted)';
+      let badgeHtml: string;
+      let chevronHtml = '';
+      if (isDir) {
+        chevronHtml = isOpen ? SVG_CHEVRON_DOWN : SVG_CHEVRON_RIGHT;
+        badgeHtml = `<span class="tree-badge" style="color:${isOpen ? 'var(--accent)' : 'var(--fg-muted)'}">${isOpen ? SVG_FOLDER_OPEN : SVG_FOLDER_CLOSED}</span>`;
       } else {
-        const lang = detectLanguage(entry.path);
-        const fi = fileTypeIcon(entry.path, lang.id, lang.color, 14);
-        badge.innerHTML = fi.html;
-        badge.style.color = fi.color;
+        const fi = getCachedFileIcon(entry.name);
+        badgeHtml = `<span class="tree-badge" style="color:${fi.color}">${fi.html}</span>`;
       }
 
-      const label = document.createElement('span');
-      label.className = 'tree-label';
-      label.textContent = entry.name;
-
-      row.append(chevron, badge, label);
-
+      let rightBadgeHtml = '';
       if (gitPres) {
-        const gitBadge = document.createElement('span');
-        gitBadge.className = `tree-git-badge git-st-${gitPres.cls}`;
-        gitBadge.textContent = gitPres.code;
-        gitBadge.title = gitPres.label;
-        row.appendChild(gitBadge);
-      } else if (entry.isDirectory && this.gitDirtyDirs.has(entry.path)) {
-        const dot = document.createElement('span');
-        dot.className = 'tree-git-dot';
-        dot.title = 'Contains modified or new Git files';
-        row.appendChild(dot);
+        rightBadgeHtml = `<span class="tree-git-badge git-st-${gitPres.cls}" title="${esc(gitPres.label)}">${gitPres.code}</span>`;
+      } else if (isDir && this.gitDirtyDirs.has(entry.path)) {
+        rightBadgeHtml = `<span class="tree-git-dot" title="Contains modified or new Git files"></span>`;
       }
 
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.selectedPath = entry.path;
-        if (entry.isDirectory) {
-          void this.toggleDir(entry.path);
-        } else {
-          this.render();
-          this.callbacks.onOpenFile(entry.path, false);
-        }
-      });
+      out.push(
+        `<div class="tree-row${selectedCls}${gitCls}" data-path="${esc(entry.path)}" data-name="${esc(entry.name)}" data-is-dir="${isDir ? '1' : '0'}" style="padding-left:${padLeft}px" title="${esc(title)}">` +
+          `<span class="tree-chevron">${chevronHtml}</span>` +
+          badgeHtml +
+          `<span class="tree-label">${esc(entry.name)}</span>` +
+          rightBadgeHtml +
+          `</div>`,
+      );
 
-      row.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        if (!entry.isDirectory) {
-          this.callbacks.onOpenFile(entry.path, true);
-        }
-      });
-
-      row.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.showContextMenu(e.clientX, e.clientY, entry);
-      });
-
-      target.appendChild(row);
-
-      if (entry.isDirectory && this.expandedDirs.has(entry.path)) {
-        this.renderLevel(entry.path, depth + 1, target);
+      if (isOpen) {
+        this.renderLevelHtml(entry.path, depth + 1, out);
       }
     }
   }

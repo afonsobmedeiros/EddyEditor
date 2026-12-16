@@ -7,6 +7,7 @@ import type {
   DetectedDebugAdapter,
   EddyConfig,
 } from '../../shared/types.js';
+import { buildToolInstallFailure } from '../toolInstallFailure.js';
 import { DebugManager } from './debugManager.js';
 import { getIisEnvironmentWithProcesses } from './iisSupport.js';
 import { getLaunchJsonPath } from './launchProfiles.js';
@@ -80,9 +81,24 @@ export function createDebugPlugin(workspaceRoot: string, config: EddyConfig): De
             adapters,
           });
         } catch (err) {
+          const msg = (err as Error).message || 'Failed to install netcoredbg';
+          const failure = buildToolInstallFailure({
+            toolId: 'netcoredbg',
+            toolName: 'Samsung netcoredbg (.NET Debugger)',
+            attemptedTarget: 'https://api.github.com/repos/Samsung/netcoredbg/releases/latest',
+            errorCode: 'NETCOREDBG_INSTALL_FAILED',
+            errorMessage: msg,
+            officialUrl: 'https://github.com/Samsung/netcoredbg/releases',
+            manualSteps: [
+              'Open https://github.com/Samsung/netcoredbg/releases in your browser.',
+              'Download the latest archive for your OS/architecture (e.g. netcoredbg-win64.zip).',
+              'Extract into ~/.eddy/tools/netcoredbg/ or point to netcoredbg.exe in Settings → Run & Debug.',
+            ],
+          });
           sendJson(res, 500, {
             ok: false,
-            error: (err as Error).message || 'Failed to install netcoredbg',
+            error: msg,
+            failure,
           });
         }
         return true;

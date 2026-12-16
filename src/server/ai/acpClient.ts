@@ -180,6 +180,9 @@ export class AntigravityAcpClient {
       });
       this.child = child;
       this.stdoutBuf = '';
+      child.stdin.on('error', () => {
+        // ignore EPIPE on closed ACP stdin
+      });
 
       child.stdout.on('data', (chunk: Buffer) => {
         this.handleStdout(chunk.toString('utf8'));
@@ -215,10 +218,12 @@ export class AntigravityAcpClient {
   }
 
   private sendRaw(payload: Record<string, unknown>) {
-    if (!this.child || this.child.killed || !this.child.stdin.writable) {
+    if (!this.child || this.child.killed || this.child.exitCode !== null || this.child.stdin.destroyed || !this.child.stdin.writable) {
       throw new Error('Antigravity ACP server is not running.');
     }
-    this.child.stdin.write(JSON.stringify(payload) + '\n');
+    this.child.stdin.write(JSON.stringify(payload) + '\n', () => {
+      // ignore async EPIPE
+    });
   }
 
   private sendRequest(method: string, params: Record<string, unknown>): Promise<unknown> {

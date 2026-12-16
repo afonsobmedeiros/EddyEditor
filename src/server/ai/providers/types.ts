@@ -3,6 +3,7 @@ import type {
   AiImageAttachment,
   AiModelProfile,
   AiToolCallRecord,
+  PrivacyConfig,
 } from '../../../shared/types.js';
 import type { AgentToolSchema } from '../toolRegistry.js';
 
@@ -37,6 +38,7 @@ export interface ProviderStreamRequest {
   mode?: AiChatMode;
   autoApproveEdits?: boolean;
   autoApproveCommands?: boolean;
+  privacy?: PrivacyConfig;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
   onThoughtDelta?: (chunk: string) => void;

@@ -33,14 +33,21 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 portuguesebr.PathGroupDesc=Linha de comando (CLI):
 portuguesebr.AddToPathTask=Adicionar o comando "eddy" ao PATH do usuário (recomendado)
-portuguesebr.FinishHint=Abra um novo terminal e execute "eddy ." em qualquer projeto (modo app por padrão) ou "eddy . mode=browser".
+portuguesebr.ShortcutGroupDesc=Atalhos:
+portuguesebr.DesktopShortcutTask=Criar atalho na Área de Trabalho (abre a Tela Inicial)
+portuguesebr.FinishHint=Abra pelo atalho da Área de Trabalho (Tela Inicial) ou execute "eddy" / "eddy ." em qualquer terminal.
 english.PathGroupDesc=Command Line (CLI):
 english.AddToPathTask=Add "eddy" command to user PATH (recommended)
-english.FinishHint=Open a new terminal and run "eddy ." in any project (app mode by default) or "eddy . mode=browser".
+english.ShortcutGroupDesc=Shortcuts:
+english.DesktopShortcutTask=Create a Desktop shortcut (opens Welcome Screen)
+english.FinishHint=Launch from the Desktop shortcut (Welcome Screen) or run "eddy" / "eddy ." in any terminal.
 
 [Tasks]
-; Sem atalho na Area de Trabalho por definicao do projeto
 Name: "addtopath"; Description: "{cm:AddToPathTask}"; GroupDescription: "{cm:PathGroupDesc}"; Flags: checkedonce
+Name: "desktopicon"; Description: "{cm:DesktopShortcutTask}"; GroupDescription: "{cm:ShortcutGroupDesc}"; Flags: checkedonce
+
+[Icons]
+Name: "{autodesktop}\Eddy"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\bin\eddy-welcome.vbs"""; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\assets\eddy.ico"; Comment: "Eddy — Lightweight code editor"; Tasks: desktopicon
 
 [Files]
 Source: "..\build-stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -12,15 +12,17 @@ import type {
   DetectedDebugAdapter,
 } from './debugTypes.js';
 import type { JiraConfig } from './jiraTypes.js';
+import type { PluginsConfig, PluginWsServerMessage } from './pluginTypes.js';
 
 export type * from './aiTypes.js';
 export type * from './debugTypes.js';
 export type * from './gitTypes.js';
 export type * from './jiraTypes.js';
+export type * from './pluginTypes.js';
 
 export type BrowserMode = 'default' | 'custom' | 'none';
 
-export type ThemeId = 'eddy-dark' | 'monokai' | 'vscode-dark' | 'eddy-light';
+export type ThemeId = 'eddy-dark' | 'monokai' | 'vscode-dark' | 'gloom' | 'magic-python' | 'eddy-light';
 
 export type LspActivationMode = 'auto' | 'on' | 'off';
 
@@ -147,6 +149,13 @@ export interface ExplorerConfig {
   excludePatterns: string[];
 }
 
+export interface PrivacyConfig {
+  /** Inject standard telemetry opt-out env vars (DO_NOT_TRACK, DOTNET_CLI_TELEMETRY_OPTOUT, POWERSHELL_TELEMETRY_OPTOUT, GH_TELEMETRY, GEMINI_TELEMETRY_ENABLED) into spawned third-party tools (default: true) */
+  disableThirdPartyTelemetry: boolean;
+  /** Also inject opt-out env vars (DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) into third-party AI CLIs (default: false; may disable remote feature flags in some CLIs) */
+  disableAiCliTelemetry: boolean;
+}
+
 export interface EddyConfig {
   server: {
     port: number;
@@ -154,6 +163,7 @@ export interface EddyConfig {
     /** Automatically shut down the local Eddy server when the last editor window closes (default: true) */
     shutdownOnClose?: boolean;
   };
+  privacy?: PrivacyConfig;
   browser: BrowserConfig;
   editor: EditorConfig;
   autocomplete: AutocompleteConfig;
@@ -161,7 +171,8 @@ export interface EddyConfig {
   python: PythonConfig;
   debug: DebugConfig;
   ai: AiConfig;
-  jira: JiraConfig;
+  jira?: JiraConfig;
+  plugins: PluginsConfig;
   terminal: TerminalConfig;
   explorer: ExplorerConfig;
 }
@@ -274,11 +285,139 @@ export interface LspDiagnostic {
   code?: string | number;
 }
 
+export type MonorepoProjectEcosystem =
+  | 'folder'
+  | 'dotnet-sln'
+  | 'dotnet-proj'
+  | 'node'
+  | 'python'
+  | 'go'
+  | 'rust'
+  | 'java'
+  | 'php'
+  | 'ruby'
+  | 'cpp';
+
+export interface MonorepoProjectItem {
+  id: string;
+  name: string;
+  ecosystem: MonorepoProjectEcosystem;
+  badge: string;
+  dirPath: string;
+  relPath: string;
+  projectFile?: string;
+  projectFileName?: string;
+  detail?: string;
+  pinned?: boolean;
+}
+
+export interface MonorepoProjectsResponse {
+  isGitRepo: boolean;
+  repoRoot: string;
+  repoName: string;
+  currentRoot: string;
+  activeSolutionPath?: string | null;
+  projects: MonorepoProjectItem[];
+}
+
+export interface ActiveSolutionProject {
+  name: string;
+  relPath: string;
+  dirRelPath: string;
+  projectFileName: string;
+  exists: boolean;
+}
+
+export interface ActiveSolutionView {
+  name: string;
+  slnPath: string;
+  slnRelPath: string;
+  projects: ActiveSolutionProject[];
+}
+
+export interface RecentWorkspaceEntry {
+  path: string;
+  name: string;
+  lastOpenedAt: number;
+  pinned?: boolean;
+  exists?: boolean;
+  isGitRepo?: boolean;
+  gitBranch?: string;
+}
+
+export interface ToolCapability {
+  available: boolean;
+  path?: string;
+  version?: string;
+}
+
+export interface AiCliCapability {
+  id: 'agy' | 'claude' | 'gemini' | 'codex';
+  name: string;
+  command: string;
+  available: boolean;
+  path?: string;
+}
+
+export interface EnvironmentCapabilities {
+  git: ToolCapability;
+  dotnet: ToolCapability;
+  python: ToolCapability & { pipAvailable?: boolean };
+  node: ToolCapability & { npmAvailable?: boolean; npmPath?: string };
+  pwsh: ToolCapability;
+  gh: ToolCapability;
+  ruby: ToolCapability;
+  aiClis: AiCliCapability[];
+  hasAnyAiCli: boolean;
+  telemetryToolsDetected: string[];
+}
+
+export type InstallableLspId = 'pyright' | 'pylsp' | 'roslyn' | 'csharp-ls' | 'ts-ls';
+
+export interface LspInstallPlan {
+  serverId: InstallableLspId;
+  name: string;
+  languageId: string;
+  description: string;
+  ecosystemBadge?: string;
+  prerequisite: string;
+  prerequisiteMet: boolean;
+  prerequisiteDetail: string;
+  installDir: string;
+  packages: string[];
+  commandPreview: string;
+  officialUrl: string;
+  manualSteps: string[];
+}
+
+export interface ToolInstallFailure {
+  toolId: string;
+  toolName: string;
+  attemptedTarget: string;
+  errorCode?: string;
+  errorMessage: string;
+  officialUrl: string;
+  manualSteps: string[];
+  os: string;
+  arch: string;
+  aiAssistantPrompt: string;
+  canUseAiAssistant: boolean;
+  detectedAiClis: AiCliCapability[];
+}
+
 export interface WorkspaceBootstrap {
+  hasWorkspace: boolean;
+  version?: string;
   rootPath: string;
   workspaceName: string;
+  repoRoot?: string;
+  repoName?: string;
+  activeSolution?: ActiveSolutionView | null;
   initialFile?: string;
   platform: string;
+  capabilities?: EnvironmentCapabilities;
+  recentWorkspaces?: RecentWorkspaceEntry[];
+  defaultCloneDir?: string;
   shells: ShellProfile[];
   terminals: TerminalSessionInfo[];
   lspServers: DetectedLspServer[];
@@ -344,4 +483,5 @@ export type WsServerMessage =
       signatureTriggerCharacters?: string[];
     }
   | DebugWsServerMessage
-  | AiWsServerMessage;
+  | AiWsServerMessage
+  | PluginWsServerMessage;

@@ -838,6 +838,7 @@ export class AiManager {
           mode,
           autoApproveEdits: Boolean(this.config.ai?.autoApproveEdits),
           autoApproveCommands: Boolean(this.config.ai?.autoApproveCommands),
+          privacy: this.config.privacy,
           signal: controller.signal,
           onDelta: (delta) => {
             accumulated += delta;

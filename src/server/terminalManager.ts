@@ -11,6 +11,7 @@ import type {
   WsServerMessage,
 } from '../shared/types.js';
 import { discoverPythonEnvironments } from './pythonEnv.js';
+import { getPrivacyTelemetryEnv } from './privacyEnv.js';
 import type { TerminalHandlerHooks } from './server.js';
 import { detectInstalledShells } from './shells.js';
 
@@ -105,6 +106,7 @@ export class TerminalManager {
     env['TERM'] = 'xterm-256color';
     env['COLORTERM'] = 'truecolor';
     env['EDDY_WORKSPACE'] = this.workspaceRoot;
+    Object.assign(env, getPrivacyTelemetryEnv(this.config.privacy, { scope: 'terminal', shellId: shell.id }));
 
     // Auto-activate selected Python virtual environment in new terminals when enabled
     if (this.config.python?.activateInTerminal !== false) {

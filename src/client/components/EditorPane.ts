@@ -49,6 +49,9 @@ export class EditorPane {
   private activeLangId = 'plaintext';
   private cachedSymbols: DocumentSymbol[] = [];
   private stickyRaf: number | null = null;
+  private symbolTimer: number | null = null;
+  private symbolIdleId: number | null = null;
+  private symbolSeq = 0;
   private config: EddyConfig | null = null;
   private readOnly = false;
   private suppressChange = false;
@@ -67,8 +70,12 @@ export class EditorPane {
   private lspComp = new Compartment();
   private debugComp = new Compartment();
 
-  // Preserve scroll/cursor/undo state per open file path
-  private savedStates = new Map<string, { state: EditorState; scrollTop: number; scrollLeft: number }>();
+  // Preserve scroll/cursor/undo state per open file path (contentRef enables O(1) cache validation)
+  private savedStates = new Map<
+    string,
+    { state: EditorState; scrollTop: number; scrollLeft: number; contentRef: string }
+  >();
+  private activeContentRef = '';
 
   constructor(mount: HTMLElement, emptyState: HTMLElement, callbacks: EditorPaneCallbacks) {
     this.mount = mount;
@@ -178,14 +185,52 @@ export class EditorPane {
     return true;
   }
 
-  private recomputeSymbols(docText: string) {
-    if (!this.config?.editor.stickyScroll) {
+  private cancelPendingSymbols() {
+    if (this.symbolTimer !== null) {
+      window.clearTimeout(this.symbolTimer);
+      this.symbolTimer = null;
+    }
+    if (this.symbolIdleId !== null) {
+      const cancelIdle = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      cancelIdle?.(this.symbolIdleId);
+      this.symbolIdleId = null;
+    }
+  }
+
+  private recomputeSymbols(docText: string, debounceMs = 0) {
+    this.cancelPendingSymbols();
+    const seq = ++this.symbolSeq;
+
+    // Skip expensive full-file regex scan when Sticky Scroll is off or on very large files (>1.2MB / ~30k+ lines)
+    if (!this.config?.editor.stickyScroll || docText.length > 1_200_000) {
       this.cachedSymbols = [];
       this.stickyBar.classList.add('hidden');
       return;
     }
-    this.cachedSymbols = extractSymbols(docText, this.activeLangId);
-    this.scheduleStickyUpdate();
+
+    const targetPath = this.activePath;
+    const targetLang = this.activeLangId;
+    const runExtract = () => {
+      this.symbolTimer = null;
+      this.symbolIdleId = null;
+      if (seq !== this.symbolSeq || this.activePath !== targetPath || !this.config?.editor.stickyScroll) return;
+      this.cachedSymbols = extractSymbols(docText, targetLang);
+      this.scheduleStickyUpdate();
+    };
+
+    if (debounceMs > 0) {
+      this.symbolTimer = window.setTimeout(runExtract, debounceMs);
+      return;
+    }
+
+    const reqIdle = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }).requestIdleCallback;
+    if (reqIdle) {
+      this.symbolIdleId = reqIdle(runExtract, { timeout: 200 });
+    } else {
+      this.symbolTimer = window.setTimeout(runExtract, 0);
+    }
   }
 
   private scheduleStickyUpdate() {
@@ -372,8 +417,9 @@ export class EditorPane {
         if (!this.activePath) return;
         if (update.docChanged && !this.suppressChange) {
           const text = update.state.doc.toString();
+          this.activeContentRef = text;
           this.callbacks.onContentChange(this.activePath, text);
-          this.recomputeSymbols(text);
+          this.recomputeSymbols(text, 250);
         }
         if (update.selectionSet || update.docChanged) {
           const head = update.state.selection.main.head;
@@ -394,11 +440,14 @@ export class EditorPane {
         state: this.view.state,
         scrollTop: this.view.scrollDOM.scrollTop,
         scrollLeft: this.view.scrollDOM.scrollLeft,
+        contentRef: this.activeContentRef,
       });
     }
 
     if (!tab) {
+      this.cancelPendingSymbols();
       this.activePath = null;
+      this.activeContentRef = '';
       this.cachedSymbols = [];
       this.stickyBar.classList.add('hidden');
       if (this.view) {
@@ -425,10 +474,16 @@ export class EditorPane {
 
     const lang = detectLanguage(tab.path);
     this.activeLangId = lang.id;
+    this.activeContentRef = tab.content;
     const cached = this.savedStates.get(tab.path);
     let nextState: EditorState;
 
-    if (cached && cached.state.doc.toString() === tab.content) {
+    const cacheHit =
+      Boolean(cached) &&
+      (cached!.contentRef === tab.content ||
+        (cached!.state.doc.length === tab.content.length && cached!.state.doc.toString() === tab.content));
+
+    if (cacheHit && cached) {
       nextState = cached.state;
     } else {
       const exts = this.buildExtensions(tab.path, lang.id, config, readOnly);

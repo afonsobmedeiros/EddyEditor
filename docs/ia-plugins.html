@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IA, Ctrl+K &amp; Plugins (Jira / GitHub) — Eddy Editor</title>
+    <meta
+      name="description"
+      content="AI Chat & Agent, edição inline Ctrl+K com diff colorido, permissões interativas do Claude Code, Antigravity ACP, MCP e Sistema Full-Stack de Plugins (Jira e GitHub)."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.3.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="./index.html">Início</a>
+          <a href="./screenshots.html">Screenshots &amp; Temas</a>
+          <a href="./instalacao.html">Instalação &amp; CLI</a>
+          <a href="./editor.html">Editor &amp; LSP</a>
+          <a href="./debug-git.html">Debug &amp; Git</a>
+          <a href="./ia-plugins.html" class="active">IA &amp; Plugins</a>
+          <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+          <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-label="Abrir menu">
+            Menu
+          </button>
+          <div class="theme-picker" id="theme-picker"></div>
+          <a class="icon-btn" href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-hero">
+        <div class="breadcrumb"><a href="./index.html">Início</a> <span>/</span> <span>IA &amp; Plugins</span></div>
+        <h1>AI Chat, Ctrl+K &amp; Sistema de Plugins</h1>
+        <p>
+          Assistente de IA 100% isolado (com kill-switch) suportando CLIs locais, APIs HTTP e Ollama, além de uma arquitetura
+          extensível de plugins externos incluindo os plugins oficiais de <strong>Jira</strong> e <strong>GitHub</strong>.
+        </p>
+      </section>
+
+      <div class="docs-shell">
+        <aside class="toc" aria-label="Nesta página">
+          <p class="toc-title">Nesta página</p>
+          <ul>
+            <li><a href="#ia">1. AI Chat &amp; Agent Mode</a></li>
+            <li><a href="#ctrl-k">2. Ctrl+K Inline Edit</a></li>
+            <li><a href="#plugins">3. Sistema de Plugins Externos</a></li>
+            <li><a href="#jira">4. Plugins Oficiais: Jira &amp; GitHub</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <section class="doc-section" id="ia">
+            <h2>1. AI Chat &amp; Agent Mode (<kbd>Ctrl</kbd>+<kbd>L</kbd>)</h2>
+            <p>
+              O módulo de IA do Eddy é completamente isolado (<code>src/server/ai/</code> + <code>src/client/ai/</code>)
+              com kill-switch geral em <em>Settings &rarr; AI Chat</em> e zero novas dependências npm.
+            </p>
+            <ul>
+              <li><strong>CLI Agents com Permissões Interativas:</strong> integração persistente com <strong>Antigravity PRO (<code>agy acp --stdio</code>)</strong> e protocolo bidirecional <code>stream-json</code> para <strong>Claude Code</strong> (solicitando aprovação <em>Approve / Approve Always / Reject</em> diretamente no chat, com <code>--add-dir</code> para monorepos), além de Gemini CLI, Codex e CLIs customizados.</li>
+              <li><strong>APIs HTTP &amp; Modelos 100% Locais:</strong> Google Gemini API, Anthropic Claude API e qualquer endpoint OpenAI-Compatible (OpenAI, <strong>Ollama</strong>, <strong>LM Studio</strong>, OpenRouter, DeepSeek, Groq).</li>
+              <li><strong>Auto-Import sob Demanda:</strong> descoberta opcional (só executa quando você clica) de CLIs, Ollama e variáveis de ambiente, com chaves sempre salvas no cofre criptografado <code>~/.eddy/secrets.json</code>.</li>
+              <li><strong>Modo <code>Ask</code> vs <code>Agent</code>:</strong> leitura/busca de workspace, edições com preview de diff, aprovação interativa e <strong>Undo com 1 clique</strong>.</li>
+              <li><strong>Thinking, Imagens, Regras &amp; MCP:</strong> cards colapsáveis de raciocínio, cola de imagens (<kbd>Ctrl</kbd>+<kbd>V</kbd>), carregamento automático de <code>.eddy/rules.md</code> / <code>AGENTS.md</code> / <code>CLAUDE.md</code>, servidores <strong>MCP via stdio</strong> e slash commands (<code>/model</code>, <code>/compact</code>, <code>/new</code>, <code>/agent</code>, <code>/ask</code>, <code>/rules</code>).</li>
+            </ul>
+          </section>
+
+          <section class="doc-section" id="ctrl-k">
+            <h2>2. Edição Inline com IA (<kbd>Ctrl</kbd>+<kbd>K</kbd>)</h2>
+            <p>
+              Selecione um trecho de código (ou posicione o cursor) e pressione <kbd>Ctrl</kbd>+<kbd>K</kbd>. O Eddy gera a
+              sugestão sem tocar no disco, exibe o <strong>unified diff colorido</strong> e permite aceitar com
+              <kbd>Ctrl</kbd>+<kbd>Enter</kbd> preservando integralmente o <kbd>Ctrl</kbd>+<kbd>Z</kbd> nativo do CodeMirror 6.
+            </p>
+
+            <figure class="inline-shot">
+              <button
+                type="button"
+                class="shot-thumb"
+                data-lightbox-src="./assets/screenshots/02-ctrl-k-inline-edit.png"
+                data-lightbox-caption="Overlay Ctrl+K Inline Edit sobre src/pricing.ts com preview de unified diff colorido e botões Reject / Retry / Accept."
+              >
+                <img src="./assets/screenshots/02-ctrl-k-inline-edit.png" alt="Overlay Ctrl+K Inline Edit com diff colorido no Eddy" loading="lazy" />
+              </button>
+              <figcaption>Overlay flutuante <code>Ctrl+K</code> com diff colorido em tempo real.</figcaption>
+            </figure>
+          </section>
+
+          <section class="doc-section" id="plugins">
+            <h2>3. Sistema Full-Stack de Plugins Externos</h2>
+            <p>
+              Estenda o Eddy sem alterar o núcleo usando o manifesto <code>eddy-plugin.json</code> (com entrypoints ESM
+              <code>server.mjs</code>, <code>client.js</code>, <code>styles.css</code> e <code>cli.mjs</code>):
+            </p>
+            <ul>
+              <li><strong>Escopos Global e Workspace:</strong> <code>~/.eddy/plugins/&lt;id&gt;</code> ou <code>&lt;projeto&gt;/.eddy/plugins/&lt;id&gt;</code>.</li>
+              <li><strong>Dependências, Serviços &amp; Extension Slots:</strong> ordenação topológica (<code>dependencies</code>), compartilhamento de APIs entre plugins (<code>provideService</code> / <code>getPluginService</code>) e injeção de UI via <code>contributeToSlot</code>.</li>
+              <li><strong>Segredos Isolados:</strong> cada plugin tem namespace próprio com allowlist no cofre criptografado (<code>ctx.secrets.*Scoped</code>).</li>
+            </ul>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Gerenciamento de plugins via CLI</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>eddy plugin list
+eddy plugin install ./plugins/eddy-plugin-jira --scope global
+eddy plugin install ./plugins/eddy-plugin-jira-github --scope global
+eddy plugin create meu-plugin --template full --scope global</code></pre>
+            </div>
+          </section>
+
+          <section class="doc-section" id="jira">
+            <h2>4. Plugins Oficiais: Jira &amp; GitHub Intelligence</h2>
+            <ul>
+              <li>
+                <strong><code>eddy-plugin-jira</code> (ID: <code>jira</code> — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> / <code>eddy jira</code>):</strong>
+                suporte a Jira Server/DC (REST v2 + PAT) e Cloud (REST v3 + Basic Auth), verificação <code>/mypermissions</code>,
+                <strong>Inbox Badge &amp; Polling</strong> na Activity Bar, Original Estimate, <strong>Log Work</strong>,
+                vínculo de branch Git e workflow de IA com pasta não trackeada <code>.insights/&lt;KEY&gt;/</code>, trava de
+                aprovação humana e prompts 100% customizáveis.
+              </li>
+              <li>
+                <strong><code>eddy-plugin-jira-github</code> (ID: <code>jira-github-bridge</code> — <code>eddy jira-gh</code>):</strong>
+                plugin dependente de <code>jira</code> que injeta o card <strong>Git &amp; GitHub Intelligence</strong> no detalhe
+                das tasks — listando branches da task e Sub-Jiras (checkout 1-clique), contagem exata de merges Git, PRs pendentes,
+                <strong>PR Viewer inline em aba do editor</strong> e modal <strong>+ Create PR</strong>.
+              </li>
+            </ul>
+
+            <figure class="inline-shot">
+              <button
+                type="button"
+                class="shot-thumb"
+                data-lightbox-src="./assets/screenshots/08-jira-integration.png"
+                data-lightbox-caption="Plugin oficial eddy-plugin-jira na Activity Bar com Inbox Badge, Original Estimate, Log Work e Insights aprovados."
+              >
+                <img src="./assets/screenshots/08-jira-integration.png" alt="Plugin oficial Jira no Eddy Editor" loading="lazy" />
+              </button>
+              <figcaption>Plugin oficial <code>eddy-plugin-jira</code> com Inbox Badge, Log Work e <code>.insights/EDDY-142/</code> aprovado.</figcaption>
+            </figure>
+          </section>
+        </div>
+      </div>
+
+      <nav class="page-pager" aria-label="Paginação">
+        <a class="pager-link prev" href="./debug-git.html">
+          <span class="pager-label">&larr; Anterior</span>
+          <span class="pager-title">Debug (DAP &amp; IIS) &amp; Git</span>
+        </a>
+        <a class="pager-link next" href="./atalhos-config.html">
+          <span class="pager-label">Próxima &rarr;</span>
+          <span class="pager-title">Atalhos, Configuração &amp; Cofre</span>
+        </a>
+      </nav>
+    </main>
+
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Visualização ampliada do screenshot">
+      <button type="button" class="lightbox-close" id="lightbox-close">Fechar (Esc)</button>
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </div>
+
+    <footer class="footer">
+      <div class="footer-nav">
+        <a href="./index.html">Início</a>
+        <a href="./screenshots.html">Screenshots</a>
+        <a href="./instalacao.html">Instalação</a>
+        <a href="./editor.html">Editor &amp; LSP</a>
+        <a href="./debug-git.html">Debug &amp; Git</a>
+        <a href="./ia-plugins.html">IA &amp; Plugins</a>
+        <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+        <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+      </div>
+      <p>Eddy v0.3.0-beta.1 &bull; <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">Repositório GitHub</a></p>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

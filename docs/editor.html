@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Editor, Temas, Markdown, LSP &amp; Terminal — Eddy Editor</title>
+    <meta
+      name="description"
+      content="Motor CodeMirror 6 do Eddy, 6 temas nativos sincronizados, Markdown Preview GFM + KaTeX + Mermaid, instalação guiada de LSPs, ambientes Python e terminal PTY."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.3.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="./index.html">Início</a>
+          <a href="./screenshots.html">Screenshots &amp; Temas</a>
+          <a href="./instalacao.html">Instalação &amp; CLI</a>
+          <a href="./editor.html" class="active">Editor &amp; LSP</a>
+          <a href="./debug-git.html">Debug &amp; Git</a>
+          <a href="./ia-plugins.html">IA &amp; Plugins</a>
+          <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+          <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-label="Abrir menu">
+            Menu
+          </button>
+          <div class="theme-picker" id="theme-picker"></div>
+          <a class="icon-btn" href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-hero">
+        <div class="breadcrumb"><a href="./index.html">Início</a> <span>/</span> <span>Editor &amp; LSP</span></div>
+        <h1>Editor, Temas, Markdown, LSP &amp; Terminal</h1>
+        <p>
+          Leitura confortável com CodeMirror 6, 6 temas sincronizados, Markdown GFM com KaTeX/Mermaid, instalação guiada de
+          LSPs principais e terminal PTY multi-aba.
+        </p>
+      </section>
+
+      <div class="docs-shell">
+        <aside class="toc" aria-label="Nesta página">
+          <p class="toc-title">Nesta página</p>
+          <ul>
+            <li><a href="#editor">1. Editor, Activity Bar &amp; Settings</a></li>
+            <li><a href="#temas">2. 6 Temas Sincronizados</a></li>
+            <li><a href="#markdown">3. Markdown Preview (GFM)</a></li>
+            <li><a href="#lsp">4. Autocomplete &amp; LSP Guiado</a></li>
+            <li><a href="#python">5. Ambientes Python</a></li>
+            <li><a href="#terminal">6. Terminal Integrado</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <section class="doc-section" id="editor">
+            <h2>1. Editor, Activity Bar Vertical &amp; Settings em Aba</h2>
+            <p>
+              Construído sobre <strong>CodeMirror 6</strong> com foco total em nitidez tipográfica,
+              <strong>Activity Bar vertical</strong> (Explorer, Debug, Git, plugins dinâmicos, Plugins e Settings),
+              <strong>Settings em aba completa</strong> (<code>settings://eddy</code> com busca instantânea e salvamento via
+              <kbd>Ctrl</kbd>+<kbd>S</kbd>) e ícones SVG monocromáticos sem dependências externas.
+            </p>
+            <ul>
+              <li><strong>Split Editor &amp; Modo Zen:</strong> divida a tela lado a lado (<kbd>Ctrl</kbd>+<kbd>\</kbd>) ou entre em modo Zen (<kbd>Alt</kbd>+<kbd>Z</kbd>).</li>
+              <li><strong>Sticky Scroll &amp; Preview Tabs:</strong> cabeçalho da classe/função fixo durante a rolagem e abas temporárias com clique simples.</li>
+              <li><strong>Modo Somente Leitura (Read-Only):</strong> trave edições acidentais na topbar ou com <code>readOnlyByDefault: true</code>.</li>
+              <li><strong>Open Containing Folder:</strong> clique direito em qualquer arquivo, pasta, aba ou pílula do projeto para abrir no gerenciador de arquivos do SO.</li>
+              <li><strong>Layout Responsivo &amp; Drawers:</strong> topbar adaptativa, drawers flutuantes em telas compactas e empilhamento vertical automático no Split View.</li>
+              <li><strong>Linguagens com Syntax Highlighting:</strong> TypeScript, JavaScript, JSX/TSX, Python, Kivy (<code>.kv</code>), C#, Ruby, Java, HTML, CSS, SQL, JSON, XML, YAML, Markdown, PowerShell, Shell, C/C++, Rust, Go, PHP e mais.</li>
+            </ul>
+          </section>
+
+          <section class="doc-section" id="temas">
+            <h2>2. Seis Temas Nativos Sincronizados</h2>
+            <p>
+              Todos os 6 temas do Eddy sincronizam simultaneamente o editor (CodeMirror 6), o terminal integrado
+              (<code>xterm.js</code>) e a interface completa. Você pode experimentar todos eles ao vivo no seletor de temas
+              no canto superior direito desta página ou na <a href="./screenshots.html#temas">Galeria de Temas</a>:
+            </p>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Nome</th>
+                    <th>Estilo &amp; Origem</th>
+                    <th>Testar no site</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>eddy-dark</code></td>
+                    <td><strong>Eddy Dark</strong></td>
+                    <td>Tema escuro padrão inspirado no Zed (<code>#14171d</code> + azul suave).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="eddy-dark">Aplicar</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>monokai</code></td>
+                    <td><strong>Monokai</strong></td>
+                    <td>Clássico vibrante inspirado no Sublime Text (<code>#23241f</code> + lima/magenta).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="monokai">Aplicar</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>vscode-dark</code></td>
+                    <td><strong>VS Code Dark+</strong></td>
+                    <td>Paleta escura neutra familiar para usuários do VS Code (<code>#1e1e1e</code>).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="vscode-dark">Aplicar</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>gloom</code></td>
+                    <td><strong>Gloom</strong></td>
+                    <td>Fundo musgo/terroso (<code>#232a24</code>) com coral, lima e esmeralda — inspirado em Dayle Rees / Rainglow (<strong>MIT</strong>).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="gloom">Aplicar</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>magic-python</code></td>
+                    <td><strong>MagicPython</strong></td>
+                    <td>Carvão elegante (<code>#1e1f26</code>) com lavanda, menta e azul suave — inspirado em MagicStack Chromodynamics (<strong>MIT</strong>).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="magic-python">Aplicar</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy-light</code></td>
+                    <td><strong>Eddy Light</strong></td>
+                    <td>Tema claro minimalista de alto contraste para leitura à luz do dia (<code>#fafbfc</code>).</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-apply-theme="eddy-light">Aplicar</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <figure class="inline-shot">
+              <button
+                type="button"
+                class="shot-thumb"
+                data-lightbox-src="./assets/screenshots/10-settings-themes.png"
+                data-lightbox-caption="Settings em aba completa (Ctrl+,) mostrando os cartões visuais dos 6 temas nativos do Eddy."
+              >
+                <img src="./assets/screenshots/10-settings-themes.png" alt="Cartões dos 6 temas nativos em Settings -> Editor & Reading" loading="lazy" />
+              </button>
+              <figcaption>Seletor visual dos 6 temas nativos em <em>Settings &rarr; Editor &amp; Reading</em> (<code>Ctrl+,</code>).</figcaption>
+            </figure>
+          </section>
+
+          <section class="doc-section" id="markdown">
+            <h2>3. Markdown Preview (GFM)</h2>
+            <p>
+              Ao abrir qualquer <code>.md</code> ou <code>.markdown</code>, a barra do editor exibe <strong>Code | Split | Preview</strong>
+              (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> e <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).
+            </p>
+            <ul>
+              <li><strong>GitHub Flavored Markdown:</strong> tabelas, checklists, texto riscado, autolinks e footnotes.</li>
+              <li><strong>GitHub Alerts:</strong> <code>[!NOTE]</code>, <code>[!TIP]</code>, <code>[!IMPORTANT]</code>, <code>[!WARNING]</code> e <code>[!CAUTION]</code>.</li>
+              <li><strong>highlight.js + KaTeX + Mermaid:</strong> blocos de código com botão <em>Copiar</em>, fórmulas LaTeX e diagramas Mermaid (<code>securityLevel: 'strict'</code>) com lazy-load.</li>
+              <li><strong>Desempenho em documentos extensos:</strong> <code>content-visibility: auto</code> nos blocos renderizados e debounce adaptativo para arquivos <code>&gt; 60 KB</code>.</li>
+            </ul>
+          </section>
+
+          <section class="doc-section" id="lsp">
+            <h2>4. Autocomplete &amp; Instalação Guiada de LSPs</h2>
+            <p>
+              O Eddy combina autocomplete local (palavras, palavras-chave e snippets) com um gerenciador <strong>Multi-LSP</strong>
+              via JSON-RPC sobre WebSocket (modos <code>auto</code>, <code>on</code> ou <code>off</code> por linguagem).
+            </p>
+            <h3>Instalação Guiada Transparente (Python, C#/.NET e TS/JS)</h3>
+            <p>
+              Em <em>Settings &rarr; LSP Servers</em>, antes de instalar qualquer servidor, o Eddy exibe exatamente quais pacotes
+              serão baixados, os pré-requisitos locais, o comando exato e o destino isolado em <code>~/.eddy/tools/lsp/</code>:
+            </p>
+            <ul>
+              <li><strong>Python:</strong> <strong>Pyright</strong> (mesmo motor do VS Code / Pylance) e <strong><code>pylsp</code></strong>.</li>
+              <li><strong>C# / .NET:</strong> <strong>Microsoft Roslyn LSP</strong> (motor do Visual Studio 2026, iniciado com <code>--telemetryLevel=off</code>) e <strong><code>csharp-ls</code></strong>.</li>
+              <li><strong>TypeScript / JavaScript:</strong> <strong><code>typescript-language-server</code></strong> + <code>typescript</code>.</li>
+              <li><strong>Demais linguagens (Java, XML, SQL, PowerShell, HTML/CSS/JSON):</strong> totalmente configuráveis manualmente na tabela de servidores LSP.</li>
+            </ul>
+            <div class="callout">
+              <strong>Recuperação resiliente em falhas de download:</strong> caso uma URL de download de LSP ou <code>netcoredbg</code>
+              fique indisponível, o Eddy exibe instruções manuais, link oficial de consulta e — <em>somente se houver um CLI de agente
+              de IA configurado no computador</em> — um botão opcional de busca assistida por IA (sempre aguardando sua confirmação).
+            </div>
+          </section>
+
+          <section class="doc-section" id="python">
+            <h2>5. Ambientes Python</h2>
+            <p>
+              Ao abrir um arquivo <code>.py</code> ou <code>.kv</code>, a barra de status exibe o seletor de interpretador Python
+              com auto-detecção de <code>.venv</code>, <code>venv</code>, Conda, Poetry e instalações globais — propagando o
+              ambiente escolhido para o Terminal Integrado, o LSP (Pyright/pylsp) e o Depurador (<code>debugpy</code>).
+            </p>
+          </section>
+
+          <section class="doc-section" id="terminal">
+            <h2>6. Terminal Integrado</h2>
+            <p>
+              Abra ou recolha com <kbd>Ctrl</kbd>+<kbd>'</kbd>. Crie múltiplas instâncias simultâneas no mesmo workspace via
+              <code>xterm.js</code> + <code>@lydell/node-pty</code>:
+            </p>
+            <ul>
+              <li>Detecção automática de PowerShell 7 (<code>pwsh</code>), Windows PowerShell, CMD, Git Bash e WSL (Windows), ou <code>zsh</code>/<code>bash</code>/<code>fish</code> (Linux/macOS).</li>
+              <li>Perfis de shell customizados em Configurações, links clicáveis e sincronização automática com o tema ativo do Eddy.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <nav class="page-pager" aria-label="Paginação">
+        <a class="pager-link prev" href="./instalacao.html">
+          <span class="pager-label">&larr; Anterior</span>
+          <span class="pager-title">Instalação, CLI &amp; Welcome</span>
+        </a>
+        <a class="pager-link next" href="./debug-git.html">
+          <span class="pager-label">Próxima &rarr;</span>
+          <span class="pager-title">Debug (DAP &amp; IIS) &amp; Git</span>
+        </a>
+      </nav>
+    </main>
+
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Visualização ampliada do screenshot">
+      <button type="button" class="lightbox-close" id="lightbox-close">Fechar (Esc)</button>
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </div>
+
+    <footer class="footer">
+      <div class="footer-nav">
+        <a href="./index.html">Início</a>
+        <a href="./screenshots.html">Screenshots</a>
+        <a href="./instalacao.html">Instalação</a>
+        <a href="./editor.html">Editor &amp; LSP</a>
+        <a href="./debug-git.html">Debug &amp; Git</a>
+        <a href="./ia-plugins.html">IA &amp; Plugins</a>
+        <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+        <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+      </div>
+      <p>Eddy v0.3.0-beta.1 &bull; <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">Repositório GitHub</a></p>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

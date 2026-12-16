@@ -2,8 +2,10 @@ import type { Extension } from '@codemirror/state';
 import type { GitChangedFile, GitOperationKind, GitStatusSnapshot } from '../../shared/gitTypes.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
 import { iconSvg } from '../icons.js';
+import { store } from '../state.js';
 import './git.css';
 import { gitClient } from './gitClient.js';
+import { GitDiffView } from './GitDiffView.js';
 import { createGitGutterExtension } from './gitGutterExtension.js';
 import { GitModals } from './GitOperationModal.js';
 import { GIT_OPERATION_GROUPS } from './gitOperationsMeta.js';
@@ -12,10 +14,11 @@ import { GitSidebar } from './GitSidebar.js';
 export interface GitHostBridge {
   isSidebarVisible: () => boolean;
   setSidebarVisible: (visible: boolean) => void;
-  getSidebarTab: () => 'explorer' | 'debug' | 'git' | 'jira';
-  setSidebarTab: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
+  getSidebarTab: () => string;
+  setSidebarTab: (tab: string) => void;
   openFile: (path: string) => void;
   onWorkspaceMutated: () => void;
+  onDiffTabOpened?: () => void;
   onStatusChanged: (
     status: GitStatusSnapshot,
     statusByPath: Map<string, GitChangedFile>,
@@ -27,10 +30,13 @@ export interface GitHostBridge {
 
 export interface GitFeatureHandle {
   onBootstrap: () => void;
-  onSidebarTabChanged: (tab: 'explorer' | 'debug' | 'git' | 'jira') => void;
+  onSidebarTabChanged: (tab: string) => void;
   scheduleRefresh: (delayMs?: number) => void;
   refreshNow: () => void;
   openOperation: (op: GitOperationKind) => void;
+  openDiffTab: (filePath: string, staged?: boolean, workspacePath?: string) => void;
+  renderActiveDiffTab: (tabPath: string | null) => void;
+  onTabClosed: (tabPath: string) => void;
   getEditorExtension: (filePath: string) => Extension;
   getPaletteCommands: () => PaletteCommand[];
 }
@@ -40,6 +46,10 @@ export interface GitFeatureHandle {
  */
 export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
   const sidebarEl = document.getElementById('sidebar')!;
+  const panePrimaryBody = document.querySelector('#pane-primary .editor-pane-body') as HTMLElement | null;
+  const diffHosts = new Map<string, { el: HTMLElement; view: GitDiffView }>();
+  let activeDiffTabPath: string | null = null;
+
   let gitMount = document.getElementById('git-sidebar-mount');
   if (!gitMount) {
     gitMount = document.createElement('div');
@@ -47,7 +57,6 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     sidebarEl.appendChild(gitMount);
   }
 
-  const gitTabBadge = document.getElementById('git-tab-badge');
   const statusGitBtn = document.getElementById('status-git');
 
   const modals = new GitModals(host.modalBackdrop, {
@@ -56,8 +65,85 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     onWorkspaceMutated: host.onWorkspaceMutated,
   });
 
+  const renderActiveDiffTab = (tabPath: string | null) => {
+    activeDiffTabPath = tabPath;
+    for (const [key, entry] of diffHosts.entries()) {
+      entry.el.classList.toggle('hidden', key !== tabPath);
+    }
+  };
+
+  const openDiffTab = (filePath: string, staged = false, workspacePath?: string) => {
+    const cleanPath = filePath.trim();
+    if (!cleanPath) return;
+    const tabPath = `gitdiff://${cleanPath}`;
+    const baseName = cleanPath.split('/').pop() || cleanPath;
+    const tabTitle = `${baseName} (Diff)`;
+
+    const existingTab = store.get().tabs.find((t) => t.path === tabPath);
+    if (!existingTab) {
+      store.update((prev) => ({
+        ...prev,
+        tabs: [
+          ...prev.tabs,
+          {
+            path: tabPath,
+            name: tabTitle,
+            kind: 'git-diff',
+            gitDiffPath: cleanPath,
+            languageId: 'git-diff',
+            languageLabel: 'Git Diff',
+            content: '',
+            savedContent: '',
+            dirty: false,
+            isPreview: false,
+            isBinary: true,
+            size: 0,
+            mtimeMs: Date.now(),
+            cursorLine: 1,
+            cursorCol: 1,
+          },
+        ],
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    } else {
+      store.update((prev) => ({
+        ...prev,
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    }
+
+    if (panePrimaryBody) {
+      let entry = diffHosts.get(tabPath);
+      if (!entry) {
+        const el = document.createElement('div');
+        el.className = 'git-diff-view-host hidden';
+        el.dataset.gitDiffTab = tabPath;
+        panePrimaryBody.appendChild(el);
+        const view = new GitDiffView(
+          el,
+          { filePath: cleanPath, staged, workspacePath },
+          {
+            onOpenFile: host.openFile,
+            onNotify: host.notify,
+            onWorkspaceMutated: host.onWorkspaceMutated,
+          },
+        );
+        entry = { el, view };
+        diffHosts.set(tabPath, entry);
+      } else {
+        entry.view.setTarget({ staged, workspacePath });
+      }
+      renderActiveDiffTab(tabPath);
+    }
+
+    host.onDiffTabOpened?.();
+  };
+
   const sidebar = new GitSidebar(gitMount, modals, {
     onOpenFile: host.openFile,
+    onOpenDiff: (repoPath, staged, wsPath) => openDiffTab(repoPath, staged, wsPath),
     onNotify: host.notify,
     onWorkspaceMutated: host.onWorkspaceMutated,
   });
@@ -68,10 +154,6 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     dirtyDirs: Set<string>,
   ) => {
     const totalChanged = status.files.length;
-    if (gitTabBadge) {
-      gitTabBadge.textContent = String(totalChanged);
-      gitTabBadge.classList.toggle('hidden', !status.isRepo || totalChanged === 0);
-    }
 
     if (statusGitBtn) {
       if (!status.isRepo) {
@@ -92,6 +174,14 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     }
 
     host.onStatusChanged(status, statusByPath, dirtyDirs);
+
+    // Live-refresh the currently visible Git Diff editor tab if open
+    if (activeDiffTabPath) {
+      const visibleEntry = diffHosts.get(activeDiffTabPath);
+      if (visibleEntry) {
+        void visibleEntry.view.reload();
+      }
+    }
   };
 
   gitClient.onStatusChanged(syncBadgesAndStatusBar);
@@ -141,6 +231,21 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
       void modals.openOperation(op);
     },
 
+    openDiffTab,
+
+    renderActiveDiffTab,
+
+    onTabClosed: (tabPath) => {
+      const entry = diffHosts.get(tabPath);
+      if (entry) {
+        entry.el.remove();
+        diffHosts.delete(tabPath);
+      }
+      if (activeDiffTabPath === tabPath) {
+        activeDiffTabPath = null;
+      }
+    },
+
     getEditorExtension: (filePath) => createGitGutterExtension(filePath),
 
     getPaletteCommands: (): PaletteCommand[] => {
@@ -152,6 +257,20 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
         })),
       );
       return [
+        {
+          id: 'git-active-diff',
+          label: 'Git: View Diff of Active File',
+          run: () => {
+            const tab = store.getActiveTab();
+            if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') {
+              host.notify('Open a source file first to view its Git Diff.');
+              return;
+            }
+            const fileInfo = gitClient.get().statusByPath.get(tab.path);
+            const repoPath = fileInfo?.repoPath || tab.path;
+            openDiffTab(repoPath, Boolean(fileInfo?.staged && !fileInfo?.unstaged), tab.path);
+          },
+        },
         {
           id: 'git-sidebar',
           label: 'Git: Toggle Source Control Tab',

@@ -1,0 +1,66 @@
+{
+  "id": "jira-github-bridge",
+  "name": "Jira × Git & GitHub Intelligence",
+  "version": "1.0.0",
+  "description": "Deep Git & GitHub integration for Jira tasks: shows branches for the task and every Sub-Jira, pending Pull Requests, exact merge counts, inline PR viewer with diff, and 1-click PR creation.",
+  "author": "Eddy Editor",
+  "icon": "gitPullRequest",
+  "dependencies": ["jira"],
+  "main": {
+    "server": "server.mjs",
+    "client": "client.js",
+    "styles": "styles.css",
+    "cli": "cli.mjs"
+  },
+  "contributes": {
+    "cliCommands": [
+      {
+        "name": "jira-gh",
+        "description": "Inspect branches, Sub-Jira branches, pending GitHub PRs and merge count for a Jira issue"
+      }
+    ],
+    "settings": [
+      {
+        "key": "githubRepo",
+        "label": "GitHub Repository Override (owner/repo)",
+        "type": "string",
+        "default": "",
+        "description": "Leave empty to auto-detect from git remote origin.",
+        "placeholder": "e.g. my-org/my-repo"
+      },
+      {
+        "key": "githubApiBase",
+        "label": "GitHub API Base URL",
+        "type": "string",
+        "default": "https://api.github.com",
+        "description": "Change only if using GitHub Enterprise Server (e.g. https://github.company.com/api/v3)."
+      },
+      {
+        "key": "defaultBaseBranch",
+        "label": "Default PR Base Branch",
+        "type": "string",
+        "default": "",
+        "description": "Optional default base branch when creating PRs (leave blank to auto-detect main/develop).",
+        "placeholder": "e.g. develop or main"
+      },
+      {
+        "key": "githubToken",
+        "label": "GitHub Personal Access Token (Optional — Encrypted)",
+        "type": "secret",
+        "description": "Optional: if left empty, uses the locally authenticated `gh` CLI automatically. Stored encrypted in ~/.eddy/secrets.json (AES-256-GCM + DPAPI).",
+        "placeholder": "ghp_..."
+      }
+    ]
+  },
+  "permissions": [
+    "plugin:jira",
+    "ui:view",
+    "ui:slot",
+    "server:routes",
+    "git:read",
+    "git:write",
+    "network",
+    "secrets",
+    "cli:command"
+  ]
+}

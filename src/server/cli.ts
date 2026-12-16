@@ -1,24 +1,27 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BrowserMode } from '../shared/types.js';
+import type { BrowserMode, WsServerMessage } from '../shared/types.js';
 import { createAiPlugin } from './ai/index.js';
 import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
 import { FsService } from './fsService.js';
 import { createGitPlugin } from './git/index.js';
-import { createJiraPlugin } from './jira/index.js';
-import { runJiraCli } from './jira/jiraCli.js';
 import { LspManager } from './lspManager.js';
-import { startEddyServer } from './server.js';
+import { createPluginsPlugin } from './plugins/index.js';
+import { runPluginCli, tryDispatchPluginCliCommand } from './plugins/pluginCli.js';
+import { startEddyServer, type WorkspaceRuntime, type WorkspaceSwitchOptions } from './server.js';
 import { TerminalManager } from './terminalManager.js';
 import { startTrayIcon } from './tray.js';
+import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
+import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
 
 const EDDY_VERSION = '0.3.0-beta.1';
 
 interface ParsedArgs {
-  target: string;
+  target: string | null;
+  welcome: boolean;
   port?: number;
   browserMode?: BrowserMode;
   browserExe?: string;
@@ -33,7 +36,8 @@ interface ParsedArgs {
 
 function parseCliArgs(argv: string[]): ParsedArgs {
   const result: ParsedArgs = {
-    target: '.',
+    target: null,
+    welcome: false,
     noOpen: false,
     noTray: false,
     keepAlive: false,
@@ -55,6 +59,8 @@ function parseCliArgs(argv: string[]): ParsedArgs {
       result.help = true;
     } else if (arg === '-v' || arg === '--version') {
       result.version = true;
+    } else if (arg === '--welcome' || arg === '--home') {
+      result.welcome = true;
     } else if (arg === '--no-open') {
       result.noOpen = true;
     } else if (arg === '--no-tray') {
@@ -87,6 +93,10 @@ function parseCliArgs(argv: string[]): ParsedArgs {
     }
   }
 
+  if (!result.target) {
+    result.welcome = true;
+  }
+
   return result;
 }
 
@@ -95,21 +105,32 @@ function printHelp() {
 Eddy v${EDDY_VERSION} — Lightweight, reading-focused web code editor
 
 Usage:
+  eddy                                Open Welcome Screen (recent folders, open folder, clone repo)
   eddy [directory|file] [mode=app|mode=browser] [options]
+  eddy shortcut                       Create a Desktop shortcut opening the Welcome Screen
+  eddy plugin <list|create|install|remove|enable|disable|info> [args]
   eddy jira <action> [args] [options]
+  eddy <plugin-command> [args]
 
 Examples:
+  eddy                                Open Welcome Screen (no default folder required)
   eddy .                              Open current directory in dedicated App window (default)
   eddy . mode=app                     Explicitly open in dedicated App window
   eddy . mode=browser                 Open in a regular browser tab
   eddy ./src/index.ts                 Open workspace with file focused
   eddy . --browser chrome             Launch using Chrome in App mode
   eddy . --no-open --port 4170        Start local server without opening a browser
+  eddy shortcut                       Create Eddy Desktop shortcut (Welcome Screen)
+  eddy plugin list                    List installed & built-in plugins
+  eddy plugin create my-plugin        Scaffold a new full-stack Eddy plugin
+  eddy plugin install <path|zip|git>  Install a plugin from folder, .zip, or Git URL
+  eddy plugin remove my-plugin        Uninstall a plugin
   eddy jira list --mine --open        List your open Jira tasks from the CLI
   eddy jira view PROJ-123             Inspect a Jira issue from the CLI
   eddy jira help                      Show all Jira CLI actions
 
 Options:
+  --welcome / --home         Force Welcome Screen on startup (default when no path is passed)
   mode=app | mode=browser    Launch mode (default: mode=app)
   --mode <app|browser>       Same as mode=app / mode=browser
   --app / --no-app           Alias for mode=app / mode=browser
@@ -127,9 +148,29 @@ Options:
 
 async function main() {
   const rawArgs = process.argv.slice(2);
-  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'jira') {
-    const exitCode = await runJiraCli(rawArgs.slice(1));
+  if (rawArgs[0] && (rawArgs[0].toLowerCase() === 'plugin' || rawArgs[0].toLowerCase() === 'plugins')) {
+    const exitCode = await runPluginCli(rawArgs.slice(1), process.cwd());
     process.exit(exitCode);
+  }
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'shortcut') {
+    const created = await createDesktopShortcut();
+    console.log(`[eddy] Desktop shortcut created: ${created.shortcutPath}`);
+    process.exit(0);
+  }
+  if (
+    rawArgs[0] &&
+    !rawArgs[0].startsWith('-') &&
+    !/^mode=/i.test(rawArgs[0]) &&
+    !fs.existsSync(path.resolve(process.cwd(), rawArgs[0]))
+  ) {
+    const pluginExit = await tryDispatchPluginCliCommand(rawArgs[0], rawArgs.slice(1), process.cwd());
+    if (pluginExit !== null) {
+      process.exit(pluginExit);
+    }
+    if (rawArgs[0].toLowerCase() === 'jira') {
+      console.error('[eddy] Jira is now an installable plugin. Install it with: eddy plugin install <path-to-eddy-plugin-jira>');
+      process.exit(1);
+    }
   }
 
   const args = parseCliArgs(rawArgs);
@@ -144,49 +185,140 @@ async function main() {
     process.exit(0);
   }
 
-  const resolvedTarget = path.resolve(process.cwd(), args.target);
-  if (!fs.existsSync(resolvedTarget)) {
-    console.error(`[eddy] Path does not exist: ${resolvedTarget}`);
-    process.exit(1);
+  const applyCliOverrides = (cfg: ReturnType<typeof loadConfig>) => {
+    if (args.browserMode) cfg.browser.mode = args.browserMode;
+    if (args.browserExe) cfg.browser.customExecutable = args.browserExe;
+    if (args.appMode !== undefined) cfg.browser.appMode = args.appMode;
+    if (args.userDataDir) cfg.browser.userDataDir = args.userDataDir;
+    return cfg;
+  };
+
+  let broadcastFn: ((msg: WsServerMessage) => void) | null = null;
+
+  const buildRuntime = async (
+    rawTarget: string | null,
+    switchOpts?: WorkspaceSwitchOptions,
+  ): Promise<WorkspaceRuntime> => {
+    if (!rawTarget) {
+      const cfg = applyCliOverrides(loadConfig(''));
+      const deferredBroadcast = (msg: WsServerMessage) => {
+        broadcastFn?.(msg);
+      };
+      // Initialize workspace-independent managers so Settings (Plugins, LSPs, Debug, AI) work seamlessly on the Welcome Screen
+      const lspManager = new LspManager('', cfg);
+      const debugPlugin = createDebugPlugin('', cfg);
+      const aiPlugin = createAiPlugin('', cfg);
+      const pluginsPlugin = await createPluginsPlugin('', cfg);
+      lspManager.attachBroadcast(deferredBroadcast);
+      debugPlugin.attachBroadcast(deferredBroadcast);
+      aiPlugin.attachBroadcast(deferredBroadcast);
+      pluginsPlugin.setBroadcast(deferredBroadcast);
+      return {
+        workspaceRoot: '',
+        activeSolution: null,
+        config: cfg,
+        lspHooks: lspManager.toServerHooks(),
+        debugHooks: debugPlugin,
+        aiHooks: aiPlugin,
+        pluginsHooks: pluginsPlugin,
+      };
+    }
+
+    const resolvedTarget = path.resolve(process.cwd(), rawTarget);
+    if (!fs.existsSync(resolvedTarget)) {
+      throw new Error(`Path does not exist: ${resolvedTarget}`);
+    }
+    const stat = fs.statSync(resolvedTarget);
+    let workspaceRoot = stat.isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
+    let initialFile = stat.isFile() ? path.basename(resolvedTarget) : undefined;
+    let activeSolution: WorkspaceRuntime['activeSolution'] = null;
+
+    // Option A: If opening a .NET Solution (.sln / .slnx), parse its referenced projects and
+    // scope the Explorer to those projects while setting workspaceRoot to their common ancestor.
+    const explicitProjFile = switchOpts?.projectFile ? path.resolve(switchOpts.projectFile) : null;
+    const slnCandidate =
+      explicitProjFile && /\.(sln|slnx)$/i.test(explicitProjFile) && fs.existsSync(explicitProjFile)
+        ? explicitProjFile
+        : stat.isFile() && /\.(sln|slnx)$/i.test(resolvedTarget)
+          ? resolvedTarget
+          : null;
+
+    if (slnCandidate) {
+      const resolvedSln = resolveDotnetSolutionWorkspace(slnCandidate);
+      workspaceRoot = resolvedSln.workspaceRoot;
+      activeSolution = resolvedSln.solution;
+      initialFile = undefined;
+    }
+
+    const cfg = applyCliOverrides(loadConfig(workspaceRoot));
+
+    const watchRoots = activeSolution
+      ? activeSolution.projects
+          .filter((p) => p.exists)
+          .map((p) => path.resolve(workspaceRoot, p.dirRelPath))
+      : undefined;
+    const fsService = new FsService(workspaceRoot, cfg, watchRoots);
+    const terminalManager = new TerminalManager(workspaceRoot, cfg);
+    const lspManager = new LspManager(workspaceRoot, cfg);
+    const debugPlugin = createDebugPlugin(workspaceRoot, cfg);
+    const aiPlugin = createAiPlugin(workspaceRoot, cfg);
+    const gitPlugin = createGitPlugin(workspaceRoot);
+    const pluginsPlugin = await createPluginsPlugin(workspaceRoot, cfg);
+
+    const deferredBroadcast = (msg: WsServerMessage) => {
+      broadcastFn?.(msg);
+    };
+    fsService.attachBroadcast(deferredBroadcast);
+    terminalManager.attachBroadcast(deferredBroadcast);
+    lspManager.attachBroadcast(deferredBroadcast);
+    debugPlugin.attachBroadcast(deferredBroadcast);
+    aiPlugin.attachBroadcast(deferredBroadcast);
+    pluginsPlugin.setBroadcast(deferredBroadcast);
+
+    try {
+      recordRecentWorkspace(workspaceRoot);
+    } catch {
+      // non-fatal if recent registry cannot be written
+    }
+
+    return {
+      workspaceRoot,
+      initialFile,
+      activeSolution,
+      config: cfg,
+      fsHooks: fsService.toServerHooks(),
+      terminalHooks: terminalManager.toServerHooks(),
+      lspHooks: lspManager.toServerHooks(),
+      debugHooks: debugPlugin,
+      aiHooks: aiPlugin,
+      gitHooks: gitPlugin,
+      pluginsHooks: pluginsPlugin,
+    };
+  };
+
+  let initialRuntime: WorkspaceRuntime;
+  if (args.welcome || !args.target) {
+    initialRuntime = await buildRuntime(null);
+  } else {
+    const resolvedTarget = path.resolve(process.cwd(), args.target);
+    if (!fs.existsSync(resolvedTarget)) {
+      console.error(`[eddy] Path does not exist: ${resolvedTarget}`);
+      process.exit(1);
+    }
+    initialRuntime = await buildRuntime(resolvedTarget);
   }
 
-  const stat = fs.statSync(resolvedTarget);
-  const workspaceRoot = stat.isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
-  const initialFile = stat.isFile() ? path.basename(resolvedTarget) : undefined;
-
-  const config = loadConfig(workspaceRoot);
-
-  // Apply CLI overrides (in-memory only)
-  if (args.browserMode) config.browser.mode = args.browserMode;
-  if (args.browserExe) config.browser.customExecutable = args.browserExe;
-  if (args.appMode !== undefined) config.browser.appMode = args.appMode;
-  if (args.userDataDir) config.browser.userDataDir = args.userDataDir;
-
-  const fsService = new FsService(workspaceRoot, config);
-  const terminalManager = new TerminalManager(workspaceRoot, config);
-  const lspManager = new LspManager(workspaceRoot, config);
-  const debugPlugin = createDebugPlugin(workspaceRoot, config);
-  const aiPlugin = createAiPlugin(workspaceRoot, config);
-  const gitPlugin = createGitPlugin(workspaceRoot);
-  const jiraPlugin = createJiraPlugin(workspaceRoot, config);
-
+  const config = initialRuntime.config;
   const shouldShutdownOnClose =
     !args.noOpen && !args.keepAlive && config.server.shutdownOnClose !== false;
 
   let shutdownHandler: ((reason?: string) => Promise<void>) | null = null;
 
   const instance = await startEddyServer({
-    workspaceRoot,
-    initialFile,
-    config,
+    ...initialRuntime,
+    version: EDDY_VERSION,
     port: args.port,
-    fsHooks: fsService.toServerHooks(),
-    terminalHooks: terminalManager.toServerHooks(),
-    lspHooks: lspManager.toServerHooks(),
-    debugHooks: debugPlugin,
-    aiHooks: aiPlugin,
-    gitHooks: gitPlugin,
-    jiraHooks: jiraPlugin,
+    onSwitchWorkspace: (targetPath, switchOpts) => buildRuntime(targetPath, switchOpts),
     onAllClientsDisconnected: shouldShutdownOnClose
       ? () => {
           void shutdownHandler?.('Editor window closed');
@@ -194,11 +326,7 @@ async function main() {
       : undefined,
   });
 
-  fsService.attachBroadcast(instance.broadcast);
-  terminalManager.attachBroadcast(instance.broadcast);
-  lspManager.attachBroadcast(instance.broadcast);
-  debugPlugin.attachBroadcast(instance.broadcast);
-  aiPlugin.attachBroadcast(instance.broadcast);
+  broadcastFn = instance.broadcast;
 
   let shuttingDown = false;
   let trayHandle: ReturnType<typeof startTrayIcon> | null = null;
@@ -217,7 +345,9 @@ async function main() {
 
   if (!args.noTray && process.platform === 'win32') {
     trayHandle = startTrayIcon({
-      workspaceName: path.basename(workspaceRoot) || workspaceRoot,
+      workspaceName: initialRuntime.workspaceRoot
+        ? path.basename(initialRuntime.workspaceRoot) || initialRuntime.workspaceRoot
+        : 'Welcome Screen',
       url: instance.url,
       onOpenApp: () => {
         openInBrowser(instance.url, { ...config.browser, appMode: true });
@@ -233,7 +363,7 @@ async function main() {
 
   const launchModeLabel = config.browser.appMode ? 'app' : 'browser';
   console.log(`[eddy] Version   : ${EDDY_VERSION}`);
-  console.log(`[eddy] Workspace : ${workspaceRoot}`);
+  console.log(`[eddy] Workspace : ${initialRuntime.workspaceRoot || '(Welcome Screen)'}`);
   console.log(`[eddy] Local URL : ${instance.url}`);
   console.log(`[eddy] Mode      : ${launchModeLabel}`);
 

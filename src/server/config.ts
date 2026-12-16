@@ -10,6 +10,10 @@ export const DEFAULT_CONFIG: EddyConfig = {
     openOnStart: true,
     shutdownOnClose: true,
   },
+  privacy: {
+    disableThirdPartyTelemetry: true,
+    disableAiCliTelemetry: false,
+  },
   browser: {
     mode: 'default',
     customExecutable: '',
@@ -76,35 +80,10 @@ export const DEFAULT_CONFIG: EddyConfig = {
       'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be concise, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
     profiles: [],
   },
-  jira: {
+  plugins: {
     enabled: true,
-    baseUrl: '',
-    instanceType: 'auto',
-    authType: 'pat',
-    email: '',
-    tokenEnv: 'JIRA_TOKEN',
-    defaultProject: '',
-    defaultJql: 'assignee = currentUser() ORDER BY updated DESC',
-    maxResults: 50,
-    branchPrefix: 'feature/',
-    allowWriteActions: true,
-    workflow: {
-      runnerMode: 'ai-chat',
-      aiProfileId: '',
-      cliCommand: '',
-      showInsightsButton: true,
-      showDevelopButton: true,
-      autoDiscoverMdFiles: true,
-      projectMdFiles: [],
-      baseBranch: 'develop',
-      branchPattern: 'feature/{ID-TASK}-{slug-curto}',
-      commitPattern: 'Conventional Commits -> feat({ID-TASK}): descrição imperativa em minúsculo',
-      testCommand: '',
-      prTemplate: 'Resumo técnico, motivação, como testar e checklist de impacto',
-      defaultReviewers: '',
-      customInsightsPrompt: '',
-      customDevelopPrompt: '',
-    },
+    disabledIds: [],
+    settings: {},
   },
   terminal: {
     defaultShell: 'auto',
@@ -125,7 +104,7 @@ export function getConfigPaths(workspaceRoot: string) {
   const globalDir = process.env.EDDY_HOME_DIR || path.join(os.homedir(), '.eddy');
   return {
     global: path.join(globalDir, 'config.json'),
-    workspace: path.join(workspaceRoot, '.eddy', 'config.json'),
+    workspace: workspaceRoot ? path.join(workspaceRoot, '.eddy', 'config.json') : '',
   };
 }
 
@@ -194,6 +173,21 @@ function sanitizeConfigSecrets(configData: Record<string, unknown>): Record<stri
       }
     }
   }
+  // Never persist plugin secrets in config.json — move suspicious secret fields to encrypted vault
+  if (isPlainObject(clone.plugins) && isPlainObject(clone.plugins.settings)) {
+    const pluginSettings = clone.plugins.settings as Record<string, unknown>;
+    const secretKeyRegex = /(token|secret|password|apikey|api_key|passkey|pat)$/i;
+    for (const [pluginId, settingsObj] of Object.entries(pluginSettings)) {
+      if (!isPlainObject(settingsObj)) continue;
+      for (const [field, val] of Object.entries(settingsObj)) {
+        if (!secretKeyRegex.test(field)) continue;
+        if (typeof val === 'string' && val.trim()) {
+          setSecret(`plugin:${pluginId}`, field, val.trim());
+        }
+        delete settingsObj[field];
+      }
+    }
+  }
   return clone;
 }
 
@@ -201,7 +195,7 @@ export function loadConfig(workspaceRoot: string): EddyConfig {
   ensureSecretsMigrated();
   const paths = getConfigPaths(workspaceRoot);
   const globalOverride = readJsonFileSafe(paths.global);
-  const workspaceOverride = readJsonFileSafe(paths.workspace);
+  const workspaceOverride = paths.workspace ? readJsonFileSafe(paths.workspace) : {};
 
   const withGlobal = deepMerge(DEFAULT_CONFIG, globalOverride);
   return deepMerge(withGlobal, workspaceOverride);
@@ -213,7 +207,8 @@ export function saveConfig(
   configData: Record<string, unknown>,
 ): EddyConfig {
   const paths = getConfigPaths(workspaceRoot);
-  const targetPath = scope === 'global' ? paths.global : paths.workspace;
+  const effectiveScope = scope === 'workspace' && !paths.workspace ? 'global' : scope;
+  const targetPath = effectiveScope === 'global' ? paths.global : paths.workspace;
   const dir = path.dirname(targetPath);
 
   if (!fs.existsSync(dir)) {

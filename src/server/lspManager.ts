@@ -15,9 +15,12 @@ import type {
   LspServerDefinition,
   LspSignatureHelp,
   LspTextEdit,
+  PrivacyConfig,
   WsClientMessage,
   WsServerMessage,
 } from '../shared/types.js';
+import { getManagedLspToolDirs } from './lspInstaller.js';
+import { getPrivacyTelemetryEnv } from './privacyEnv.js';
 import { discoverPythonEnvironments } from './pythonEnv.js';
 import type { LspHandlerHooks } from './server.js';
 
@@ -239,6 +242,13 @@ function resolveCommandInPath(cmd: string): string | null {
   const pathEnv = process.env.PATH || process.env.Path || '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
 
+  // Probe Eddy-managed isolated LSP installations (~/.eddy/tools/lsp/*) first so guided installs activate automatically
+  for (const managedDir of getManagedLspToolDirs()) {
+    if (!dirs.some((d) => d.toLowerCase() === managedDir.toLowerCase())) {
+      dirs.unshift(managedDir);
+    }
+  }
+
   // Also probe standard .NET global tools folder on Windows/Unix
   const dotnetTools = path.join(os.homedir(), '.dotnet', 'tools');
   if (!dirs.some((d) => d.toLowerCase() === dotnetTools.toLowerCase())) {
@@ -359,7 +369,7 @@ function solutionReferencesCsproj(slnPath: string, csprojPath: string): boolean 
 
 /**
  * Resolves the exact .sln/.slnx (or .csproj + transitive ProjectReferences) owning a given .cs file.
- * Critical for Visual Studio-style monorepos (like brazil-services) containing dozens of solutions.
+ * Critical for Visual Studio-style monorepos containing dozens of solutions.
  */
 function resolveDotnetTargetForFile(absFilePath: string, workspaceRoot: string): DotnetTarget | null {
   const rootNorm = process.platform === 'win32' ? path.resolve(workspaceRoot).toLowerCase() : path.resolve(workspaceRoot);
@@ -505,6 +515,7 @@ class LspProcess {
     onNotification: (method: string, params: unknown) => void,
     onExitCb: () => void,
     initialDotnetTarget?: DotnetTarget | null,
+    privacy?: PrivacyConfig,
   ) {
     this.languageId = languageId;
     this.server = server;
@@ -554,10 +565,17 @@ class LspProcess {
       }
     }
 
+    const privacyScope =
+      languageId === 'csharp' ? 'dotnet' : languageId === 'powershell' ? 'powershell' : null;
+    const lspEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(privacyScope ? getPrivacyTelemetryEnv(privacy, { scope: privacyScope }) : {}),
+    };
     const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(spawnBin);
     if (isWinBatch) {
       this.proc = spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${spawnBin}" ${spawnArgs.join(' ')}`], {
         cwd: projectCtx.rootPath,
+        env: lspEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsVerbatimArguments: true,
         windowsHide: true,
@@ -565,6 +583,7 @@ class LspProcess {
     } else {
       this.proc = spawn(spawnBin, spawnArgs, {
         cwd: projectCtx.rootPath,
+        env: lspEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -582,6 +601,10 @@ class LspProcess {
       }
       this.pending.clear();
       this.onExitCb();
+    });
+
+    this.proc.stdin.on('error', () => {
+      // ignore EPIPE on closed LSP stdin
     });
 
     this.proc.on('error', (err) => {
@@ -840,11 +863,13 @@ class LspProcess {
   }
 
   private writeFrame(payload: Record<string, unknown>) {
-    if (this.proc.killed || !this.proc.stdin.writable) return;
+    if (this.proc.killed || this.proc.exitCode !== null || this.proc.stdin.destroyed || !this.proc.stdin.writable) return;
     const json = JSON.stringify({ jsonrpc: '2.0', ...payload });
     const body = Buffer.from(json, 'utf8');
     const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, 'ascii');
-    this.proc.stdin.write(Buffer.concat([header, body]));
+    this.proc.stdin.write(Buffer.concat([header, body]), () => {
+      // ignore async EPIPE
+    });
   }
 
   public notify(method: string, params: unknown) {
@@ -1022,10 +1047,23 @@ export class LspManager {
   private broadcast: ((msg: WsServerMessage) => void) | null = null;
 
   constructor(workspaceRoot: string, config: EddyConfig) {
-    this.workspaceRoot = path.resolve(workspaceRoot);
-    this.projectCtx = discoverProjectContext(this.workspaceRoot, config.python?.interpreterPath || 'auto');
+    this.workspaceRoot = workspaceRoot ? path.resolve(workspaceRoot) : '';
+    this.projectCtx = this.workspaceRoot
+      ? discoverProjectContext(this.workspaceRoot, config.python?.interpreterPath || 'auto')
+      : {
+          rootPath: '',
+          dotnetSolutions: [],
+          dotnetProjects: [],
+          pythonExecutable: null,
+          pythonVenvDir: null,
+        };
     this.config = config;
     this.detectedServers = detectInstalledLanguageServers(config.lsp?.servers || []);
+  }
+
+  public refreshDetectedServers(): DetectedLspServer[] {
+    this.detectedServers = detectInstalledLanguageServers(this.config.lsp?.servers || []);
+    return this.detectedServers;
   }
 
   public attachBroadcast(broadcast: (msg: WsServerMessage) => void) {
@@ -1216,6 +1254,7 @@ export class LspManager {
         });
       },
       targetForFile,
+      this.config.privacy,
     );
 
     this.processes.set(languageId, proc);

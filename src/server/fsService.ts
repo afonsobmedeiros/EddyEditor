@@ -1,11 +1,37 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import ignore, { type Ignore } from 'ignore';
 import type { EddyConfig, FileEntry, FileReadResult, WsServerMessage } from '../shared/types.js';
 import type { FsHandlerHooks } from './server.js';
+
+const TREE_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+const WATCHER_IGNORED_SEGMENTS = new Set([
+  '.git',
+  'node_modules',
+  'bin',
+  'obj',
+  'packages',
+  '.vs',
+  '.idea',
+  'dist',
+  'build',
+  'out',
+  'target',
+  '__pycache__',
+  '.venv',
+  'venv',
+  'TestResults',
+  '.next',
+  '.nuxt',
+  'coverage',
+  '.gradle',
+  'vendor',
+]);
 
 const MAX_READ_BYTES = 8 * 1024 * 1024; // 8MB safety limit for editor reading
 const MAX_RAW_ASSET_BYTES = 25 * 1024 * 1024; // 25MB limit for raw preview assets (images/media)
@@ -52,14 +78,22 @@ function isBinaryBuffer(buf: Buffer): boolean {
 export class FsService {
   private readonly root: string;
   private readonly rootNormalized: string;
+  private readonly watchRoots: string[];
   private config: EddyConfig;
   private ig: Ignore;
   private watcher: FSWatcher | null = null;
+  private nativeWatchers: fs.FSWatcher[] = [];
   private broadcast: ((msg: WsServerMessage) => void) | null = null;
+  private pendingEvents = new Map<string, 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'>();
+  private flushEventsTimer: NodeJS.Timeout | null = null;
 
-  constructor(workspaceRoot: string, config: EddyConfig) {
+  constructor(workspaceRoot: string, config: EddyConfig, watchRoots?: string[]) {
     this.root = path.resolve(workspaceRoot);
     this.rootNormalized = process.platform === 'win32' ? this.root.toLowerCase() : this.root;
+    this.watchRoots =
+      watchRoots && watchRoots.length > 0
+        ? watchRoots.map((d) => path.resolve(d)).filter((d) => fs.existsSync(d))
+        : [this.root];
     this.config = config;
     this.ig = this.buildIgnore();
   }
@@ -130,8 +164,49 @@ export class FsService {
     if (!this.config.explorer.showHidden && name.startsWith('.') && name !== '.env') {
       return true;
     }
-    const testPath = isDirectory ? `${relPosix}/` : relPosix;
-    return this.ig.ignores(testPath) || this.ig.ignores(relPosix);
+    if (isDirectory) {
+      return this.ig.ignores(`${relPosix}/`) || this.ig.ignores(relPosix);
+    }
+    return this.ig.ignores(relPosix);
+  }
+
+  public async listDirectoryAsync(relDir = ''): Promise<FileEntry[]> {
+    const absDir = this.resolveSafePath(relDir);
+    let dirents: fs.Dirent[];
+    try {
+      dirents = await fsp.readdir(absDir, { withFileTypes: true });
+    } catch {
+      throw new Error(`Directory not found: ${relDir || '.'}`);
+    }
+
+    const prefix = relDir ? `${relDir.replace(/^[/\\]+|[/\\]+$/g, '').replace(/\\/g, '/')}/` : '';
+    const entries: FileEntry[] = [];
+
+    for (const dirent of dirents) {
+      let isDirectory = dirent.isDirectory();
+      if (!isDirectory && dirent.isSymbolicLink()) {
+        try {
+          isDirectory = (await fsp.stat(path.join(absDir, dirent.name))).isDirectory();
+        } catch {
+          // broken symlink
+        }
+      }
+      const relPosix = `${prefix}${dirent.name}`;
+      if (this.isExcluded(relPosix, dirent.name, isDirectory)) continue;
+
+      entries.push({
+        name: dirent.name,
+        path: relPosix,
+        isDirectory,
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      return TREE_COLLATOR.compare(a.name, b.name);
+    });
+
+    return entries;
   }
 
   public listDirectory(relDir = ''): FileEntry[] {
@@ -141,37 +216,25 @@ export class FsService {
     }
 
     const dirents = fs.readdirSync(absDir, { withFileTypes: true });
+    const prefix = relDir ? `${relDir.replace(/^[/\\]+|[/\\]+$/g, '').replace(/\\/g, '/')}/` : '';
     const entries: FileEntry[] = [];
 
     for (const dirent of dirents) {
-      const absChild = path.join(absDir, dirent.name);
-      const relPosix = this.toRelPosix(absChild);
+      const relPosix = `${prefix}${dirent.name}`;
       const isDirectory = dirent.isDirectory();
 
       if (this.isExcluded(relPosix, dirent.name, isDirectory)) continue;
-
-      let size: number | undefined;
-      let mtimeMs: number | undefined;
-      try {
-        const st = fs.statSync(absChild);
-        size = st.size;
-        mtimeMs = st.mtimeMs;
-      } catch {
-        // Broken symlink or unreadable file
-      }
 
       entries.push({
         name: dirent.name,
         path: relPosix,
         isDirectory,
-        size,
-        mtimeMs,
       });
     }
 
     entries.sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return TREE_COLLATOR.compare(a.name, b.name);
     });
 
     return entries;
@@ -354,25 +417,84 @@ export class FsService {
     return results;
   }
 
+  private isIgnoredPathFast(absPath: string): boolean {
+    const rel = this.toRelPosix(absPath);
+    if (!rel || rel === '.' || rel.startsWith('..')) return true;
+    const parts = rel.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      if (WATCHER_IGNORED_SEGMENTS.has(parts[i])) return true;
+    }
+    return this.ig.ignores(rel) || this.ig.ignores(`${rel}/`);
+  }
+
   private startWatcher() {
-    if (this.watcher) return;
-    this.watcher = chokidar.watch(this.root, {
-      ignoreInitial: true,
-      awaitWriteFinish: { stabilityThreshold: 120, pollInterval: 40 },
-      ignored: (filePath: string) => {
-        const rel = this.toRelPosix(filePath);
-        if (!rel || rel === '.') return false;
-        const base = path.basename(filePath);
-        if (base === '.git' || base === 'node_modules' || base === 'bin' || base === 'obj') return true;
-        return this.ig.ignores(rel) || this.ig.ignores(`${rel}/`);
-      },
-    });
+    if (this.watcher || this.nativeWatchers.length > 0) return;
+    const targets = this.watchRoots.length > 0 ? this.watchRoots : [this.root];
+
+    const flushPending = () => {
+      this.flushEventsTimer = null;
+      if (this.pendingEvents.size === 0) return;
+      const batch = Array.from(this.pendingEvents.entries());
+      this.pendingEvents.clear();
+      // Cap burst broadcasts to avoid overwhelming WebSocket clients during mass builds/checkouts
+      const slice = batch.slice(0, 40);
+      for (const [rel, event] of slice) {
+        this.broadcast?.({ type: 'fs:change', event, path: rel });
+      }
+    };
 
     const emit = (event: 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir', absPath: string) => {
       const rel = this.toRelPosix(absPath);
       if (!rel || rel.startsWith('..')) return;
-      this.broadcast?.({ type: 'fs:change', event, path: rel });
+      const prev = this.pendingEvents.get(rel);
+      // On Windows, creating a file emits 'rename' (add) immediately followed by 'change' — keep 'add'!
+      if (event === 'change' && (prev === 'add' || prev === 'addDir')) return;
+      this.pendingEvents.set(rel, event);
+      if (!this.flushEventsTimer) {
+        this.flushEventsTimer = setTimeout(flushPending, 120);
+        this.flushEventsTimer.unref?.();
+      }
     };
+
+    // On Windows & macOS, native recursive fs.watch uses 1 kernel handle per root with ZERO startup crawl!
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      for (const target of targets) {
+        try {
+          const w = fs.watch(target, { recursive: true }, (eventType, filename) => {
+            if (!filename) return;
+            const absPath = path.join(target, String(filename));
+            if (this.isIgnoredPathFast(absPath)) return;
+            if (eventType === 'rename') {
+              try {
+                const st = fs.statSync(absPath);
+                emit(st.isDirectory() ? 'addDir' : 'add', absPath);
+              } catch {
+                emit('unlink', absPath);
+              }
+            } else {
+              emit('change', absPath);
+            }
+          });
+          w.on('error', () => {
+            // ignore transient EPERM/EBUSY on Windows folder deletions
+          });
+          this.nativeWatchers.push(w);
+        } catch {
+          // ignore unwatchable target
+        }
+      }
+      return;
+    }
+
+    this.watcher = chokidar.watch(targets, {
+      ignoreInitial: true,
+      depth: 6,
+      ignored: (filePath: string) => {
+        const base = path.basename(filePath);
+        if (WATCHER_IGNORED_SEGMENTS.has(base)) return true;
+        return this.isIgnoredPathFast(filePath);
+      },
+    });
 
     this.watcher
       .on('add', (p) => emit('add', p))
@@ -388,6 +510,19 @@ export class FsService {
   }
 
   public async close() {
+    if (this.flushEventsTimer) {
+      clearTimeout(this.flushEventsTimer);
+      this.flushEventsTimer = null;
+    }
+    this.pendingEvents.clear();
+    for (const w of this.nativeWatchers) {
+      try {
+        w.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.nativeWatchers = [];
     if (this.watcher) {
       await this.watcher.close();
       this.watcher = null;
@@ -444,7 +579,7 @@ export class FsService {
         try {
           if (pathname === '/api/fs/tree' && req.method === 'GET') {
             const relDir = url.searchParams.get('path') || '';
-            const entries = this.listDirectory(relDir);
+            const entries = await this.listDirectoryAsync(relDir);
             sendJson(res, 200, { path: relDir, entries });
             return true;
           }

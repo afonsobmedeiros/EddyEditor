@@ -99,6 +99,9 @@ class McpStdioConnection {
     });
     this.child = child;
     this.stdoutBuf = '';
+    child.stdin.on('error', () => {
+      // ignore EPIPE on closed MCP stdin
+    });
 
     child.stdout.on('data', (chunk: Buffer) => {
       this.handleStdout(chunk.toString('utf8'));
@@ -170,10 +173,12 @@ class McpStdioConnection {
   }
 
   private sendRaw(obj: Record<string, unknown>) {
-    if (!this.child || this.child.killed || !this.child.stdin.writable) {
+    if (!this.child || this.child.killed || this.child.exitCode !== null || this.child.stdin.destroyed || !this.child.stdin.writable) {
       throw new Error(`MCP server "${this.config.name}" is not running`);
     }
-    this.child.stdin.write(JSON.stringify(obj) + '\n');
+    this.child.stdin.write(JSON.stringify(obj) + '\n', () => {
+      // ignore async EPIPE
+    });
   }
 
   private request(

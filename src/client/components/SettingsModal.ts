@@ -1,22 +1,42 @@
+import './settings.css';
 import type {
   AiProfileStatus,
   DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
+  EnvironmentCapabilities,
+  InstallableLspId,
   LspActivationMode,
+  LspInstallPlan,
   LspServerDefinition,
   ThemeId,
+  ToolInstallFailure,
 } from '../../shared/types.js';
 import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
+import { iconSvg, renderIconOrGlyph, type IconName } from '../icons.js';
+import type { PluginSettingsSectionRegistration } from '../plugins/pluginHost.js';
 import { store } from '../state.js';
 
-export type SettingsTab = 'editor' | 'autocomplete' | 'lsp' | 'debug' | 'ai' | 'jira' | 'browser' | 'terminal' | 'json';
+export type SettingsTab =
+  | 'editor'
+  | 'autocomplete'
+  | 'lsp'
+  | 'debug'
+  | 'ai'
+  | 'plugins'
+  | 'browser'
+  | 'terminal'
+  | 'json'
+  | (string & {});
 
 export interface SettingsModalHooks {
   renderDebugTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
   renderAiTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
-  renderJiraTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
+  renderPluginsTab?: (container: HTMLElement, draft: EddyConfig, onMutate: () => void) => void;
+  getPluginSettingsSections?: () => Array<PluginSettingsSectionRegistration & { pluginId: string; fullTabId: string }>;
+  onOpenSettingsTab?: () => void;
+  onDirtyChanged?: (dirty: boolean) => void;
   onConfigSaved?: (
     config: EddyConfig,
     debugAdapters?: DetectedDebugAdapter[],
@@ -24,41 +44,149 @@ export interface SettingsModalHooks {
   ) => void;
 }
 
+interface SearchIndexEntry {
+  tab: SettingsTab;
+  category: string;
+  title: string;
+  description: string;
+  keywords: string;
+}
+
+const SEARCH_INDEX: SearchIndexEntry[] = [
+  { tab: 'editor', category: 'Editor & Reading', title: 'Color Theme (Eddy Dark, Monokai, VS Dark+, Gloom, MagicPython, Eddy Light)', description: 'Switch editor & UI color theme with instant live preview.', keywords: 'theme dark light monokai vscode gloom magicpython chromodynamics color appearance' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Typography — Font Family, Font Size & Line Height', description: 'Customize code font family, size in px, and reading line height.', keywords: 'font size family line height typography mono jetbrains cascadia' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Tab Size & Word Wrap', description: 'Set indentation width and toggle soft line wrapping.', keywords: 'tab size indent spaces wrap wordwrap' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Sticky Scroll, Code Folding & Line Numbers', description: 'Pin enclosing classes/functions while scrolling and configure reading aids.', keywords: 'sticky scroll folding line numbers bracket matching active line preview tabs' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Read-Only Default, Hidden Files & .gitignore', description: 'Control Explorer visibility and default read-only mode.', keywords: 'readonly hidden files gitignore explorer' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Auto-Shutdown on Window Close', description: 'Automatically stop Eddy server & tray icon when closing the last editor window.', keywords: 'shutdown close server tray exit keep-alive' },
+  { tab: 'editor', category: 'Editor & Reading', title: 'Privacy & Third-Party Telemetry Opt-Out', description: 'Eddy collects zero data; automatically inject telemetry opt-out flags into spawned third-party tools and AI CLIs.', keywords: 'privacy telemetry opt-out do not track dotnet powershell gh claude gemini' },
+  { tab: 'autocomplete', category: 'Autocomplete', title: 'IntelliSense, Activate on Typing & Auto-Import', description: 'Configure completion trigger behavior, Ctrl+. Quick Import, and per-language LSP mode.', keywords: 'autocomplete intellisense typing autoimport ctrl+. completion snippets' },
+  { tab: 'lsp', category: 'LSP Servers', title: 'Language Server Registry & Paths', description: 'Manage Roslyn, csharp-ls, Pyright, pylsp, TypeScript, HTML/CSS/JSON and custom LSP binaries.', keywords: 'lsp roslyn csharp pyright pylsp typescript java xml sql powershell server' },
+  { tab: 'debug', category: 'Run & Debug', title: 'Debug Plugin, Adapters, netcoredbg & IIS Express', description: 'Toggle DAP debugging, install netcoredbg, configure Just My Code and debug adapters.', keywords: 'debug dap breakpoint netcoredbg iis express w3wp python debugpy ruby' },
+  { tab: 'ai', category: 'AI Chat & Agent', title: 'AI Models, Auto-Import, Rules & MCP Servers', description: 'Configure Antigravity ACP, Claude Code, Gemini, OpenAI/Ollama, API keys vault and MCP.', keywords: 'ai chat agent claude gemini openai ollama mcp rules secret api key' },
+  { tab: 'plugins', category: 'Plugins', title: 'External Plugins — Create, Install, Configure & Remove', description: 'Create plugins from templates, install from folder/.zip/Git URL, manage encrypted secrets and built-in plugins.', keywords: 'plugin install create remove scaffold zip git extension built-in jira github' },
+  { tab: 'browser', category: 'Browser (eddy .)', title: 'App Mode, Browser Executable & Isolated Profile', description: 'Choose how `eddy .` launches: dedicated App window, default browser, custom executable, or no-open.', keywords: 'browser app mode chrome edge brave firefox profile flags launch' },
+  { tab: 'terminal', category: 'Terminal', title: 'Default Shell, Font, Scrollback & Custom Profiles', description: 'Configure PowerShell, CMD, Git Bash, WSL, cursor blink and terminal font.', keywords: 'terminal shell powershell bash cmd wsl font scrollback blink' },
+  { tab: 'json', category: 'Raw JSON', title: 'Edit Raw config.json', description: 'Inspect and edit the underlying JSON configuration directly for Global or Workspace scope.', keywords: 'json raw config.json settings file' },
+];
+
+const THEME_CARDS: Array<{
+  id: ThemeId;
+  name: string;
+  tag: string;
+  bg: string;
+  l1: string;
+  l2: string;
+  l3: string;
+}> = [
+  { id: 'eddy-dark', name: 'Eddy Dark', tag: 'Zed-inspired', bg: '#131720', l1: '#61afef', l2: '#98c379', l3: '#c678dd' },
+  { id: 'monokai', name: 'Monokai', tag: 'Sublime', bg: '#272822', l1: '#f92672', l2: '#a6e22e', l3: '#66d9ef' },
+  { id: 'vscode-dark', name: 'VS Dark+', tag: 'Classic', bg: '#1e1e1e', l1: '#569cd6', l2: '#ce9178', l3: '#4ec9b0' },
+  { id: 'gloom', name: 'Gloom', tag: 'Earthy Dark · MIT', bg: '#232a24', l1: '#ff5d38', l2: '#bcd42a', l3: '#26a6a6' },
+  { id: 'magic-python', name: 'MagicPython', tag: 'Chromodynamics · MIT', bg: '#1e1f26', l1: '#c792ea', l2: '#9ece6a', l3: '#7aa2f7' },
+  { id: 'eddy-light', name: 'Eddy Light', tag: 'Daylight', bg: '#f8fafc', l1: '#2563eb', l2: '#16a34a', l3: '#9333ea' },
+];
+
+/**
+ * Full-tab modern Settings view hosted inside `#pane-primary .editor-pane-body`.
+ * Replaces the old cramped modal with a VS Code / Zed / Linear-inspired workspace view.
+ */
 export class SettingsModal {
-  private backdrop: HTMLElement;
+  private host: HTMLElement;
   private onNotify: (msg: string) => void;
   private hooks: SettingsModalHooks;
   private activeTab: SettingsTab = 'editor';
+  private lastNonJsonTab: SettingsTab = 'editor';
   private scope: 'global' | 'workspace' = 'global';
   private draft: EddyConfig | null = null;
+  private baselineConfig: EddyConfig | null = null;
+  private globalRaw: Record<string, unknown> = {};
+  private workspaceRaw: Record<string, unknown> = {};
   private browsers: DetectedBrowserInfo[] = [];
   private lspServers: DetectedLspServer[] = [];
   private lspTableRows: LspServerDefinition[] = [];
+  private lspInstallPlans: LspInstallPlan[] = [];
+  private capabilities: EnvironmentCapabilities | null = null;
+  private installingLspId: InstallableLspId | null = null;
+  private lastLspFailure: ToolInstallFailure | null = null;
   private configPaths = { global: '', workspace: '' };
   private rawJsonText = '';
+  private searchQuery = '';
+  private dirty = false;
+  private loaded = false;
 
-  constructor(backdrop: HTMLElement, onNotify: (msg: string) => void, hooks: SettingsModalHooks = {}) {
-    this.backdrop = backdrop;
+  constructor(container: HTMLElement, onNotify: (msg: string) => void, hooks: SettingsModalHooks = {}) {
+    this.host = container;
     this.onNotify = onNotify;
     this.hooks = hooks;
   }
 
-  public async open(initialTab?: SettingsTab) {
-    if (initialTab) this.activeTab = initialTab;
+  public refreshIfLoaded() {
+    if (!this.loaded) return;
+    const pluginSectionIds = new Set(this.hooks.getPluginSettingsSections?.().map((s) => s.fullTabId) || []);
+    if (String(this.activeTab).startsWith('plugin:') && !pluginSectionIds.has(String(this.activeTab))) {
+      this.activeTab = 'plugins';
+      this.lastNonJsonTab = 'plugins';
+    }
+    if (!this.dirty) {
+      void api.getConfig().then((cfgResp) => {
+        store.set({ config: cfgResp.merged });
+        this.baselineConfig = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
+        this.draft = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
+        if (!this.draft.lsp) this.draft.lsp = { servers: [] };
+        if (!this.draft.plugins) this.draft.plugins = { enabled: true, disabledIds: [], settings: {} };
+        this.globalRaw = cfgResp.global || {};
+        this.workspaceRaw = cfgResp.workspace || {};
+        this.syncRawJsonFromScope();
+        if (!this.host.classList.contains('hidden')) {
+          this.render();
+        }
+      }).catch(() => {
+        if (!this.host.classList.contains('hidden')) this.render();
+      });
+      return;
+    }
+    if (!this.host.classList.contains('hidden')) {
+      this.render();
+    }
+  }
 
-    const [cfgResp, browserResp, lspResp] = await Promise.all([
+  public isDirty(): boolean {
+    return this.dirty;
+  }
+
+  public setVisible(visible: boolean) {
+    this.host.classList.toggle('hidden', !visible);
+  }
+
+  public async open(initialTab?: SettingsTab) {
+    if (initialTab) {
+      this.activeTab = initialTab;
+      if (initialTab !== 'json') this.lastNonJsonTab = initialTab;
+      this.searchQuery = '';
+    }
+
+    this.hooks.onOpenSettingsTab?.();
+
+    const [cfgResp, browserResp, lspResp, plansResp] = await Promise.all([
       api.getConfig(),
       api.getBrowsers().catch(() => ({ browsers: [] })),
       api.getLspServers().catch(() => ({ servers: [] })),
+      api.getLspInstallPlans().catch(() => ({ plans: [], capabilities: null as unknown as EnvironmentCapabilities })),
     ]);
 
+    this.baselineConfig = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
     this.draft = JSON.parse(JSON.stringify(cfgResp.merged)) as EddyConfig;
     if (!this.draft.lsp) this.draft.lsp = { servers: [] };
+    if (!this.draft.plugins) this.draft.plugins = { enabled: true, disabledIds: [], settings: {} };
+    this.globalRaw = cfgResp.global || {};
+    this.workspaceRaw = cfgResp.workspace || {};
     this.configPaths = cfgResp.paths;
     this.browsers = browserResp.browsers;
     this.lspServers = lspResp.servers;
+    this.lspInstallPlans = plansResp.plans || [];
+    this.capabilities = plansResp.capabilities || null;
 
-    // Populate editable LSP table from detected catalog (built-ins + user overrides/custom rows)
     this.lspTableRows = this.lspServers.map((s) => ({
       id: s.id,
       languageId: s.languageId,
@@ -69,22 +197,45 @@ export class SettingsModal {
       installHint: s.installHint,
     }));
 
-    this.rawJsonText = JSON.stringify(
-      this.scope === 'global' ? cfgResp.global : cfgResp.workspace,
-      null,
-      2,
-    );
-    if (this.rawJsonText === '{}') {
-      this.rawJsonText = JSON.stringify(this.draft, null, 2);
-    }
-
-    this.backdrop.classList.remove('hidden');
+    this.syncRawJsonFromScope();
+    this.setDirty(false);
+    this.loaded = true;
+    this.host.classList.remove('hidden');
     this.render();
   }
 
   public close() {
-    this.backdrop.classList.add('hidden');
-    this.backdrop.innerHTML = '';
+    if (this.dirty && this.baselineConfig) {
+      // Revert live visual preview if closing unsaved
+      store.set({ config: JSON.parse(JSON.stringify(this.baselineConfig)) as EddyConfig });
+      this.setDirty(false);
+    }
+    this.host.classList.add('hidden');
+  }
+
+  private setDirty(next: boolean) {
+    if (this.dirty === next) return;
+    this.dirty = next;
+    this.hooks.onDirtyChanged?.(next);
+    const bar = this.host.querySelector('#stv-save-bar');
+    if (bar) bar.classList.toggle('hidden', !next);
+  }
+
+  private markDirty(livePreview = false) {
+    if (this.draft) {
+      this.rawJsonText = JSON.stringify(this.draft, null, 2);
+      if (livePreview) {
+        // Apply immediate visual preview (theme, font, layout) without touching disk
+        store.set({ config: JSON.parse(JSON.stringify(this.draft)) as EddyConfig });
+      }
+    }
+    this.setDirty(true);
+  }
+
+  private syncRawJsonFromScope() {
+    const scopeRaw = this.scope === 'global' ? this.globalRaw : this.workspaceRaw;
+    const text = JSON.stringify(scopeRaw, null, 2);
+    this.rawJsonText = text === '{}' && this.draft ? JSON.stringify(this.draft, null, 2) : text;
   }
 
   private getEffectiveServersList(): Array<LspServerDefinition & { detected: boolean; resolvedPath?: string }> {
@@ -100,183 +251,510 @@ export class SettingsModal {
     });
   }
 
+  private renderSwitchRow(
+    id: string,
+    label: string,
+    desc: string,
+    checked: boolean,
+    opts?: { disabled?: boolean; badge?: string },
+  ): string {
+    const isDisabled = Boolean(opts?.disabled);
+    const badgeHtml = opts?.badge
+      ? ` <span class="pill-tag" style="margin-left:6px;font-size:10.5px;opacity:0.9">${escapeHtml(opts.badge)}</span>`
+      : '';
+    return `
+      <div class="stv-row" style="${isDisabled ? 'opacity:0.62' : ''}">
+        <div class="stv-row-info">
+          <label class="stv-row-label" for="${id}">${label}${badgeHtml}</label>
+          <div class="stv-row-desc">${desc}</div>
+        </div>
+        <div class="stv-row-control">
+          <label class="stv-switch" style="${isDisabled ? 'cursor:not-allowed' : ''}">
+            <input type="checkbox" id="${id}" ${checked && !isDisabled ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} />
+            <span class="stv-switch-track"></span>
+          </label>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderNav(): string {
+    if (!this.draft) return '';
+    const d = this.draft;
+    const detectedLsp = this.lspServers.filter((s) => s.detected).length;
+
+    const navItem = (
+      tab: SettingsTab,
+      icon: IconName,
+      label: string,
+      extra = '',
+    ) => `
+      <button type="button" class="stv-nav-item ${!this.searchQuery && this.activeTab === tab ? 'active' : ''}" data-tab="${tab}">
+        <span class="stv-nav-icon">${iconSvg(icon, 14)}</span>
+        <span>${label}</span>
+        ${extra}
+      </button>
+    `;
+
+    return `
+      <div class="stv-nav-group">
+        <div class="stv-nav-group-title">Appearance &amp; App</div>
+        ${navItem('editor', 'code', 'Editor & Reading')}
+        ${navItem('terminal', 'terminal', 'Terminal')}
+        ${navItem('browser', 'externalLink', 'Browser (eddy .)')}
+      </div>
+
+      <div class="stv-nav-group">
+        <div class="stv-nav-group-title">Code &amp; Languages</div>
+        ${navItem('autocomplete', 'sparkles', 'Autocomplete')}
+        ${navItem('lsp', 'fileCog', 'LSP Servers', `<span class="stv-nav-badge">${detectedLsp}/${this.lspServers.length}</span>`)}
+      </div>
+
+      <div class="stv-nav-group">
+        <div class="stv-nav-group-title">Tools &amp; Workflows</div>
+        ${this.hooks.renderDebugTab ? navItem('debug', 'bug', 'Run & Debug', `<span class="stv-nav-dot ${d.debug.enabled ? '' : 'off'}" title="${d.debug.enabled ? 'Enabled' : 'Disabled'}"></span>`) : ''}
+        ${this.hooks.renderAiTab ? navItem('ai', 'sparkles', 'AI Chat & Agent', `<span class="stv-nav-dot ${d.ai.enabled ? '' : 'off'}" title="${d.ai.enabled ? 'Enabled' : 'Disabled'}"></span>`) : ''}
+        ${this.hooks.renderPluginsTab ? navItem('plugins', 'puzzle', 'Plugins') : ''}
+      </div>
+
+      ${(() => {
+        const dynSections = this.hooks.getPluginSettingsSections?.() || [];
+        if (dynSections.length === 0) return '';
+        return `
+          <div class="stv-nav-group">
+            <div class="stv-nav-group-title">Installed Plugins</div>
+            ${dynSections
+              .map(
+                (sec) => `
+                  <button type="button" class="stv-nav-item ${!this.searchQuery && this.activeTab === sec.fullTabId ? 'active' : ''}" data-tab="${escapeAttr(sec.fullTabId)}">
+                    <span class="stv-nav-icon">${renderIconOrGlyph(sec.icon, 14)}</span>
+                    <span>${escapeHtml(sec.title)}</span>
+                  </button>
+                `,
+              )
+              .join('')}
+          </div>
+        `;
+      })()}
+
+      <div class="stv-nav-group">
+        <div class="stv-nav-group-title">Advanced</div>
+        ${navItem('json', 'fileJson', 'Raw JSON')}
+      </div>
+    `;
+  }
+
+  private renderSearchResults(query: string): string {
+    const q = query.trim().toLowerCase();
+    const dynIndex: SearchIndexEntry[] = (this.hooks.getPluginSettingsSections?.() || []).map((sec) => ({
+      tab: sec.fullTabId,
+      category: `Plugin: ${sec.title}`,
+      title: sec.title,
+      description: sec.description || `Settings for installed plugin "${sec.pluginId}".`,
+      keywords: `${sec.pluginId} ${sec.title} ${sec.keywords || ''}`,
+    }));
+    const hits = [...SEARCH_INDEX, ...dynIndex].filter((item) => {
+      const hay = `${item.title} ${item.description} ${item.category} ${item.keywords}`.toLowerCase();
+      return q.split(/\s+/).every((tok) => hay.includes(tok));
+    });
+
+    if (hits.length === 0) {
+      return `
+        <div class="stv-section-head">
+          <div>
+            <h2>Search Results</h2>
+            <p>No settings matched <code>${escapeHtml(query)}</code>. Try searching for <code>theme</code>, <code>font</code>, <code>lsp</code>, <code>jira</code>, <code>plugin</code>, <code>iis</code>, or <code>terminal</code>.</p>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stv-section-head">
+        <div>
+          <h2>Search Results (${hits.length})</h2>
+          <p>Click any result to jump directly to that section.</p>
+        </div>
+      </div>
+      <div class="stv-search-results">
+        ${hits
+          .map(
+            (h) => `
+              <button type="button" class="stv-search-hit" data-jump-tab="${h.tab}">
+                <div class="stv-row-info">
+                  <div class="stv-row-label">${escapeHtml(h.title)}</div>
+                  <div class="stv-row-desc">${escapeHtml(h.description)}</div>
+                </div>
+                <span class="stv-hit-cat">${escapeHtml(h.category)} &rarr;</span>
+              </button>
+            `,
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
   private render() {
-    if (!this.draft) return;
+    if (!this.draft || !this.loaded) return;
     const d = this.draft;
     const shells = store.get().shells;
+    const activePathLabel = this.scope === 'global' ? this.configPaths.global : this.configPaths.workspace;
 
-    this.backdrop.innerHTML = `
-      <div class="modal-card" id="settings-card" style="width:min(880px, 94vw)">
-        <div class="modal-header">
-          <span>Eddy Settings</span>
-          <div style="display:flex;align-items:center;gap:8px">
-            <select id="settings-scope" style="height:26px;font-size:12px;padding:0 6px">
-              <option value="global" ${this.scope === 'global' ? 'selected' : ''}>Global (~/.eddy/config.json)</option>
-              <option value="workspace" ${this.scope === 'workspace' ? 'selected' : ''}>Workspace (.eddy/config.json)</option>
-            </select>
-            <button class="icon-btn" id="btn-close-settings">✕</button>
+    this.host.innerHTML = `
+      <header class="stv-header">
+        <div class="stv-header-left">
+          <div class="stv-title-icon">${iconSvg('settings', 16)}</div>
+          <div class="stv-title-block">
+            <span class="stv-title">Eddy Settings</span>
+            <span class="stv-path-sub" title="${escapeAttr(activePathLabel)}">${escapeHtml(activePathLabel)}</span>
           </div>
         </div>
 
-        <div class="settings-tabs">
-          <button class="settings-tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Editor & Reading</button>
-          <button class="settings-tab-btn ${this.activeTab === 'autocomplete' ? 'active' : ''}" data-tab="autocomplete">Autocomplete</button>
-          <button class="settings-tab-btn ${this.activeTab === 'lsp' ? 'active' : ''}" data-tab="lsp">LSP Servers</button>
-          ${this.hooks.renderDebugTab ? `<button class="settings-tab-btn ${this.activeTab === 'debug' ? 'active' : ''}" data-tab="debug">Debug</button>` : ''}
-          ${this.hooks.renderAiTab ? `<button class="settings-tab-btn ${this.activeTab === 'ai' ? 'active' : ''}" data-tab="ai">AI Chat</button>` : ''}
-          ${this.hooks.renderJiraTab ? `<button class="settings-tab-btn ${this.activeTab === 'jira' ? 'active' : ''}" data-tab="jira">Jira</button>` : ''}
-          <button class="settings-tab-btn ${this.activeTab === 'browser' ? 'active' : ''}" data-tab="browser">Browser (eddy .)</button>
-          <button class="settings-tab-btn ${this.activeTab === 'terminal' ? 'active' : ''}" data-tab="terminal">Terminal</button>
-          <button class="settings-tab-btn ${this.activeTab === 'json' ? 'active' : ''}" data-tab="json">Raw JSON</button>
+        <div class="stv-search-wrap">
+          <span class="stv-search-icon">${iconSvg('search', 14)}</span>
+          <input
+            type="text"
+            class="stv-search-input"
+            id="stv-search-input"
+            value="${escapeAttr(this.searchQuery)}"
+            placeholder="Search settings (e.g. theme, font, lsp, iis, jira, plugin)..."
+          />
+          ${
+            this.searchQuery
+              ? `<button type="button" class="stv-search-clear" id="stv-search-clear" title="Clear search">${iconSvg('close', 12)}</button>`
+              : ''
+          }
         </div>
 
-        <div class="modal-body" id="settings-body"></div>
+        <div class="stv-header-right">
+          <div class="stv-scope-seg" role="group" aria-label="Configuration Scope">
+            <button type="button" class="stv-scope-btn ${this.scope === 'global' ? 'active' : ''}" data-scope="global" title="Global (~/.eddy/config.json)">Global</button>
+            <button type="button" class="stv-scope-btn ${this.scope === 'workspace' ? 'active' : ''}" data-scope="workspace" title="Workspace (.eddy/config.json)">Workspace</button>
+          </div>
+          <button type="button" class="stv-json-btn ${this.activeTab === 'json' ? 'active' : ''}" id="stv-btn-toggle-json" title="Toggle Raw config.json Editor">
+            ${iconSvg('fileJson', 14)}<span>JSON</span>
+          </button>
+        </div>
+      </header>
 
-        <div class="modal-footer">
-          <span style="font-size:11px;color:var(--fg-muted);font-family:var(--font-mono)">
-            ${this.scope === 'global' ? this.configPaths.global : this.configPaths.workspace}
-          </span>
-          <div style="display:flex;gap:8px">
-            <button class="btn" id="btn-cancel-settings">Cancel</button>
-            <button class="btn btn-primary" id="btn-save-settings">Save & Apply</button>
+      <div class="stv-body">
+        <nav class="stv-nav" aria-label="Settings Categories">
+          ${this.renderNav()}
+        </nav>
+
+        <div class="stv-main">
+          <div class="stv-scroll" id="stv-scroll">
+            <div class="stv-content" id="settings-body"></div>
+          </div>
+
+          <div class="stv-save-bar ${this.dirty ? '' : 'hidden'}" id="stv-save-bar">
+            <div class="stv-save-bar-info">
+              <span class="stv-dirty-dot"></span>
+              <span>Unsaved changes in <strong>${this.scope === 'global' ? 'Global' : 'Workspace'}</strong> settings</span>
+            </div>
+            <div class="stv-save-bar-actions">
+              <button type="button" class="btn" id="btn-discard-settings">Discard</button>
+              <button type="button" class="btn btn-primary" id="btn-save-settings">Save &amp; Apply</button>
+            </div>
           </div>
         </div>
       </div>
     `;
 
-    const body = this.backdrop.querySelector('#settings-body') as HTMLElement;
+    const body = this.host.querySelector('#settings-body') as HTMLElement;
 
-    if (this.activeTab === 'editor') {
+    if (this.searchQuery.trim()) {
+      body.innerHTML = this.renderSearchResults(this.searchQuery);
+      body.querySelectorAll<HTMLButtonElement>('[data-jump-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.activeTab = btn.dataset.jumpTab as SettingsTab;
+          if (this.activeTab !== 'json') this.lastNonJsonTab = this.activeTab;
+          this.searchQuery = '';
+          this.render();
+        });
+      });
+    } else if (this.activeTab === 'editor') {
+      const themeCardsHtml = THEME_CARDS.map(
+        (t) => `
+          <button type="button" class="stv-theme-card ${d.editor.theme === t.id ? 'active' : ''}" data-theme-pick="${t.id}">
+            <div class="stv-theme-preview" style="background:${t.bg}">
+              <div class="stv-theme-line" style="width:72%;background:${t.l1}"></div>
+              <div class="stv-theme-line" style="width:52%;background:${t.l2}"></div>
+              <div class="stv-theme-line" style="width:84%;background:${t.l3}"></div>
+            </div>
+            <div class="stv-theme-meta">
+              <span class="stv-theme-name">${t.name}</span>
+              <span class="stv-theme-tag">${t.tag}</span>
+            </div>
+          </button>
+        `,
+      ).join('');
+
       body.innerHTML = `
-        <div class="form-grid">
-          <div class="form-field">
-            <label>Theme</label>
-            <select id="cfg-theme">
-              <option value="eddy-dark" ${d.editor.theme === 'eddy-dark' ? 'selected' : ''}>Eddy Dark (Zed-inspired)</option>
-              <option value="monokai" ${d.editor.theme === 'monokai' ? 'selected' : ''}>Monokai (Sublime)</option>
-              <option value="vscode-dark" ${d.editor.theme === 'vscode-dark' ? 'selected' : ''}>VS Dark+</option>
-              <option value="eddy-light" ${d.editor.theme === 'eddy-light' ? 'selected' : ''}>Eddy Light</option>
-            </select>
+        <div class="stv-section-head">
+          <div>
+            <h2>Editor &amp; Reading</h2>
+            <p>Visual changes preview live immediately. Save when you are happy with the result.</p>
           </div>
-          <div class="form-field">
-            <label>Font Size (px)</label>
-            <input type="number" id="cfg-fontsize" min="10" max="28" value="${d.editor.fontSize}" />
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Color Theme</div>
+          <div class="stv-card-body padded">
+            <div class="stv-theme-grid">${themeCardsHtml}</div>
+            <input type="hidden" id="cfg-theme" value="${escapeAttr(d.editor.theme)}" />
           </div>
-          <div class="form-field full">
-            <label>Editor Font Family</label>
-            <input type="text" id="cfg-fontfamily" value="${escapeAttr(d.editor.fontFamily)}" />
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Typography &amp; Indentation</div>
+          <div class="stv-card-body">
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="cfg-fontfamily">Editor Font Family</label>
+                <div class="stv-row-desc">Monospace font stack used in code panes.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="text" id="cfg-fontfamily" value="${escapeAttr(d.editor.fontFamily)}" style="min-width:290px" />
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="cfg-fontsize">Font Size (px)</label>
+                <div class="stv-row-desc">Editor code font size between 10px and 28px.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="cfg-fontsize" min="10" max="28" value="${d.editor.fontSize}" />
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="cfg-lineheight">Line Height</label>
+                <div class="stv-row-desc">Vertical breathing room between lines for comfortable reading.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="cfg-lineheight" min="1.1" max="2.4" step="0.05" value="${d.editor.lineHeight}" />
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="cfg-tabsize">Tab Size</label>
+                <div class="stv-row-desc">Number of spaces rendered per indentation level.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="cfg-tabsize" min="2" max="8" value="${d.editor.tabSize}" />
+              </div>
+            </div>
           </div>
-          <div class="form-field">
-            <label>Line Height</label>
-            <input type="number" id="cfg-lineheight" min="1.1" max="2.4" step="0.05" value="${d.editor.lineHeight}" />
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Reading &amp; Editor Behavior</div>
+          <div class="stv-card-body">
+            ${this.renderSwitchRow('cfg-stickyscroll', 'Sticky Scroll', 'Pin the enclosing class, function, or heading at the top while scrolling.', d.editor.stickyScroll)}
+            ${this.renderSwitchRow('cfg-wordwrap', 'Word Wrap', 'Wrap long lines to fit inside the viewport without horizontal scrolling.', d.editor.wordWrap)}
+            ${this.renderSwitchRow('cfg-linenumbers', 'Show Line Numbers', 'Display line numbers in the left gutter.', d.editor.lineNumbers)}
+            ${this.renderSwitchRow('cfg-folding', 'Code Folding', 'Show fold arrows to collapse classes, blocks, and functions.', d.editor.codeFolding)}
+            ${this.renderSwitchRow('cfg-activeline', 'Highlight Active Line', 'Subtly highlight the line containing the cursor.', d.editor.highlightActiveLine)}
+            ${this.renderSwitchRow('cfg-brackets', 'Bracket Matching', 'Highlight matching parentheses, brackets, and braces.', d.editor.bracketMatching)}
+            ${this.renderSwitchRow('cfg-previewtabs', 'Preview Tabs on Single Click', 'Single-clicking in Explorer reuses an italic preview tab; double-click pins it.', d.editor.previewTabs)}
+            ${this.renderSwitchRow('cfg-readonly', 'Open Files Read-Only by Default', 'Prevent accidental edits when inspecting codebases.', d.editor.readOnlyByDefault)}
           </div>
-          <div class="form-field">
-            <label>Tab Size</label>
-            <input type="number" id="cfg-tabsize" min="2" max="8" value="${d.editor.tabSize}" />
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Explorer &amp; Window Lifecycle</div>
+          <div class="stv-card-body">
+            ${this.renderSwitchRow('cfg-showhidden', 'Show Hidden Files', 'Include dotfiles and dotfolders in the Explorer tree.', d.explorer.showHidden)}
+            ${this.renderSwitchRow('cfg-gitignore', 'Respect .gitignore', 'Hide files ignored by local and parent .gitignore rules.', d.explorer.respectGitignore)}
+            ${this.renderSwitchRow('cfg-shutdown-close', 'Auto-Shutdown Server on Window Close', 'Cleanly stop the local Eddy server, tray icon, LSPs, and terminals when closing the last window.', d.server.shutdownOnClose !== false)}
           </div>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-wordwrap" ${d.editor.wordWrap ? 'checked' : ''} /> Word Wrap</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-linenumbers" ${d.editor.lineNumbers ? 'checked' : ''} /> Show Line Numbers</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-folding" ${d.editor.codeFolding ? 'checked' : ''} /> Code Folding</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-activeline" ${d.editor.highlightActiveLine ? 'checked' : ''} /> Highlight Active Line</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-brackets" ${d.editor.bracketMatching ? 'checked' : ''} /> Bracket Matching</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-previewtabs" ${d.editor.previewTabs ? 'checked' : ''} /> Preview Tabs on Single Click</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-stickyscroll" ${d.editor.stickyScroll ? 'checked' : ''} /> Sticky Scroll (Pin Enclosing Class/Function)</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-readonly" ${d.editor.readOnlyByDefault ? 'checked' : ''} /> Open Files Read-Only by Default</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-showhidden" ${d.explorer.showHidden ? 'checked' : ''} /> Explorer: Show Hidden Files</label>
-          <label class="checkbox-row"><input type="checkbox" id="cfg-gitignore" ${d.explorer.respectGitignore ? 'checked' : ''} /> Explorer: Respect .gitignore</label>
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Privacy &amp; Third-Party Telemetry Opt-Out</div>
+          <div class="stv-card-body">
+            ${(() => {
+              const detectedTools = this.capabilities?.telemetryToolsDetected || [];
+              const hasThirdPartyTools = detectedTools.length > 0;
+              const hasClaudeCli = Boolean(this.capabilities?.aiClis?.some((c) => c.id === 'claude' && c.available));
+              return `
+                ${this.renderSwitchRow(
+                  'cfg-privacy-thirdparty',
+                  'Disable Third-Party Tool Telemetry (Scoped)',
+                  hasThirdPartyTools
+                    ? `Eddy itself collects zero data. Active for detected optional tools: ${escapeHtml(detectedTools.join(', '))}.`
+                    : 'Eddy itself collects zero data. Inactive because no optional third-party tools with telemetry (.NET SDK, PowerShell 7, gh CLI, Gemini CLI) are installed on this machine.',
+                  d.privacy?.disableThirdPartyTelemetry !== false,
+                  hasThirdPartyTools
+                    ? { badge: `${detectedTools.length} detected` }
+                    : { disabled: true, badge: 'Inactive — no optional tools detected' },
+                )}
+                ${this.renderSwitchRow(
+                  'cfg-privacy-aicli',
+                  'Disable Telemetry in External AI CLIs (Opt-In)',
+                  hasClaudeCli
+                    ? 'Sets DISABLE_TELEMETRY=1, DISABLE_ERROR_REPORTING=1, and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 when spawning Claude Code CLI (may disable remote feature flags).'
+                    : 'Inactive — requires Claude Code CLI installed on your computer. Remains disabled until the dependency is present.',
+                  d.privacy?.disableAiCliTelemetry === true,
+                  hasClaudeCli
+                    ? { badge: 'Claude CLI detected' }
+                    : { disabled: true, badge: 'Inactive — requires Claude CLI' },
+                )}
+              `;
+            })()}
+          </div>
         </div>
       `;
+
+      body.querySelectorAll<HTMLButtonElement>('[data-theme-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = btn.dataset.themePick as ThemeId;
+          d.editor.theme = picked;
+          const hidden = body.querySelector('#cfg-theme') as HTMLInputElement | null;
+          if (hidden) hidden.value = picked;
+          body.querySelectorAll('.stv-theme-card').forEach((c) => {
+            c.classList.toggle('active', (c as HTMLElement).dataset.themePick === picked);
+          });
+          this.markDirty(true);
+        });
+      });
+
+      body.querySelectorAll('input, select').forEach((el) => {
+        el.addEventListener('change', () => {
+          this.collectCurrentTabIntoDraft();
+          this.markDirty(true);
+        });
+      });
     } else if (this.activeTab === 'autocomplete') {
       const effectiveServers = this.getEffectiveServersList();
+      const serversByLang = new Map<string, typeof effectiveServers>();
+      for (const s of effectiveServers) {
+        const list = serversByLang.get(s.languageId) || [];
+        list.push(s);
+        serversByLang.set(s.languageId, list);
+      }
 
-      // Include any custom language IDs added by the user in LSP Servers tab
-      const allLangIds = Array.from(
-        new Set([...CONFIGURABLE_LANGUAGES, ...effectiveServers.map((s) => s.languageId)]),
-      );
-
-      const perLangRows = allLangIds
-        .map((lang) => {
-          const langCfg = d.autocomplete.languages?.[lang];
-          const acEnabled = langCfg?.enabled ?? true;
-          const lspMode: LspActivationMode =
-            langCfg?.lsp?.mode ??
-            (typeof langCfg?.lsp?.enabled === 'boolean'
-              ? langCfg.lsp.enabled
-                ? 'on'
-                : 'off'
+      const perLangRows = CONFIGURABLE_LANGUAGES.map((lang) => {
+        const langCfg = d.autocomplete.languages[lang];
+        const enabled = langCfg?.enabled !== false;
+        const lspMode: LspActivationMode =
+          langCfg?.lsp?.mode ||
+          (langCfg?.lsp?.enabled === true
+            ? 'on'
+            : langCfg?.lsp?.enabled === false
+              ? 'off'
               : d.autocomplete.defaultLspMode || 'auto');
+        const langServers = serversByLang.get(lang) || [];
+        const selectedServerId = langCfg?.lsp?.serverId || langServers[0]?.id || '';
+        const detectedCount = langServers.filter((s) => s.detected).length;
 
-          const serversForLang = effectiveServers.filter((s) => s.languageId === lang);
-          const installedServers = serversForLang.filter((s) => s.detected);
-          const selectedId = langCfg?.lsp?.serverId || '';
+        const serverSelectHtml =
+          langServers.length > 0
+            ? `<select class="ac-lsp-server" data-lang="${lang}" style="height:26px;font-size:11.5px;min-width:190px;max-width:230px">
+                ${langServers
+                  .map(
+                    (s) =>
+                      `<option value="${escapeAttr(s.id)}" ${s.id === selectedServerId ? 'selected' : ''}>${escapeHtml(s.name)} ${s.detected ? '(Installed)' : '(Not found)'}</option>`,
+                  )
+                  .join('')}
+              </select>`
+            : `<span style="font-size:11px;color:var(--fg-dim)">No LSP configured</span>`;
 
-          let serverSelectHtml: string;
-          if (installedServers.length > 0) {
-            const opts = [
-              `<option value="" ${!selectedId ? 'selected' : ''}>Auto (${escapeHtml(installedServers[0].name)})</option>`,
-              ...installedServers.map(
-                (s) =>
-                  `<option value="${escapeAttr(s.id)}" ${selectedId === s.id ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.command)})</option>`,
-              ),
-            ].join('');
-            serverSelectHtml = `<select class="ac-lsp-server" data-lang="${escapeAttr(lang)}" style="height:26px;font-size:12px;width:100%">${opts}</select>`;
-          } else if (serversForLang.length > 0) {
-            serverSelectHtml = `<span style="font-size:11.5px;color:var(--fg-dim)">No installed server found (configure in LSP Servers tab)</span>`;
-          } else {
-            serverSelectHtml = `<span style="font-size:11.5px;color:var(--fg-dim)">Built-in keywords & snippets</span>`;
-          }
-
-          return `
-            <div style="display:grid;grid-template-columns:115px 90px 1fr;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
-              <label class="checkbox-row" style="font-family:var(--font-mono);font-size:12px">
-                <input type="checkbox" class="ac-lang-toggle" data-lang="${escapeAttr(lang)}" ${acEnabled ? 'checked' : ''} />
-                ${escapeHtml(lang)}
-              </label>
-              <select class="ac-lsp-mode" data-lang="${escapeAttr(lang)}" style="height:26px;font-size:11.5px">
+        return `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.05);flex-wrap:wrap">
+            <label class="checkbox-row" style="min-width:140px;font-weight:500">
+              <input type="checkbox" class="ac-lang-toggle" data-lang="${lang}" ${enabled ? 'checked' : ''} />
+              <span>${escapeHtml(lang)}</span>
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <select class="ac-lsp-mode" data-lang="${lang}" style="height:26px;font-size:11.5px;width:96px">
                 <option value="auto" ${lspMode === 'auto' ? 'selected' : ''}>LSP: Auto</option>
                 <option value="on" ${lspMode === 'on' ? 'selected' : ''}>LSP: On</option>
                 <option value="off" ${lspMode === 'off' ? 'selected' : ''}>LSP: Off</option>
               </select>
-              <div>${serverSelectHtml}</div>
+              ${serverSelectHtml}
+              ${
+                detectedCount > 0
+                  ? `<span class="pill-tag" style="color:var(--success);border-color:rgba(152,195,121,0.35)">${detectedCount} ready</span>`
+                  : ''
+              }
             </div>
-          `;
-        })
-        .join('');
+          </div>
+        `;
+      }).join('');
 
       body.innerHTML = `
-        <div class="form-grid">
-          <label class="checkbox-row"><input type="checkbox" id="ac-enabled" ${d.autocomplete.enabled ? 'checked' : ''} /> Enable Autocomplete (Keywords, Snippets & LSP)</label>
-          <label class="checkbox-row"><input type="checkbox" id="ac-typing" ${d.autocomplete.activateOnTyping ? 'checked' : ''} /> Trigger Automatically While Typing (smart anti-noise filter)</label>
-          <label class="checkbox-row full">
-            <input type="checkbox" id="ac-autoimport" ${d.autocomplete.autoImportOnAccept ? 'checked' : ''} />
-            Auto-Import automatically when accepting LSP completion (when unchecked, use <code>Ctrl+.</code> to choose imports interactively)
-          </label>
-          <div class="form-field">
-            <label>Default LSP Activation Mode</label>
-            <select id="ac-default-lsp-mode">
-              <option value="auto" ${(d.autocomplete.defaultLspMode || 'auto') === 'auto' ? 'selected' : ''}>Auto (activate installed LSPs with zero config)</option>
-              <option value="off" ${d.autocomplete.defaultLspMode === 'off' ? 'selected' : ''}>Off (enable manually per language)</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label>Min Word Length / Max Suggestions</label>
-            <div style="display:flex;gap:8px">
-              <input type="number" id="ac-minlen" min="1" max="6" value="${d.autocomplete.minWordLength}" style="width:90px" title="Min word length" />
-              <input type="number" id="ac-maxres" min="5" max="100" value="${d.autocomplete.maxResults}" style="width:110px" title="Max suggestions" />
-            </div>
-          </div>
-          <div class="form-field full">
-            <label>Language IntelliSense & Active LSP Server Selector (manage installed paths in the <strong>LSP Servers</strong> tab)</label>
-            <div style="padding:8px 10px;background:var(--bg-editor);border:1px solid var(--border);border-radius:6px;max-height:290px;overflow-y:auto">
-              ${perLangRows}
-            </div>
-          </div>
-          <div class="form-field full">
-            <label>Custom Snippets JSON (by language id, e.g. "kivy", "csharp", "python", "powershell", or "*")</label>
-            <textarea id="ac-snippets" style="min-height:110px">${escapeHtml(JSON.stringify(d.autocomplete.customSnippets || {}, null, 2))}</textarea>
+        <div class="stv-section-head">
+          <div>
+            <h2>Autocomplete &amp; IntelliSense</h2>
+            <p>Configure completion triggers, quick imports, per-language LSP activation, and custom snippets.</p>
           </div>
         </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">General Completion</div>
+          <div class="stv-card-body">
+            ${this.renderSwitchRow('ac-enabled', 'Enable Autocomplete', 'Show contextual IntelliSense suggestions from LSP and snippets.', d.autocomplete.enabled)}
+            ${this.renderSwitchRow('ac-typing', 'Activate While Typing', 'Automatically open completion popup as you type (or trigger manually with Ctrl+Space).', d.autocomplete.activateOnTyping)}
+            ${this.renderSwitchRow('ac-autoimport', 'Auto-Import on Completion Accept', 'Apply additionalTextEdits automatically; when off, press Ctrl+. for interactive Quick Import.', d.autocomplete.autoImportOnAccept)}
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="ac-default-lsp-mode">Default LSP Activation Mode</label>
+                <div class="stv-row-desc">Behavior for languages without an explicit per-language override.</div>
+              </div>
+              <div class="stv-row-control">
+                <select id="ac-default-lsp-mode">
+                  <option value="auto" ${(d.autocomplete.defaultLspMode || 'auto') === 'auto' ? 'selected' : ''}>Auto (activate detected LSPs)</option>
+                  <option value="off" ${d.autocomplete.defaultLspMode === 'off' ? 'selected' : ''}>Off (enable manually)</option>
+                </select>
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label">Min Word Length / Max Suggestions</label>
+                <div class="stv-row-desc">Minimum characters before matching and maximum popup items.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="ac-minlen" min="1" max="6" value="${d.autocomplete.minWordLength}" title="Min word length" />
+                <input type="number" id="ac-maxres" min="5" max="100" value="${d.autocomplete.maxResults}" title="Max suggestions" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">
+            <span>Per-Language IntelliSense &amp; Active LSP</span>
+            <button type="button" class="btn" id="stv-go-lsp" style="height:24px;font-size:11px;padding:0 8px">Manage LSP Paths &rarr;</button>
+          </div>
+          <div class="stv-card-body padded" style="max-height:360px;overflow-y:auto">
+            ${perLangRows}
+          </div>
+        </div>
+
+        <details class="stv-details">
+          <summary><span>Custom Snippets JSON (Advanced)</span><span style="font-size:11px;color:var(--fg-dim)">Click to expand</span></summary>
+          <div class="stv-details-body">
+            <div class="form-field full">
+              <label>Snippets by language ID (e.g. "kivy", "csharp", "python", "powershell", or "*")</label>
+              <textarea id="ac-snippets" style="min-height:140px;font-family:var(--font-mono)">${escapeHtml(JSON.stringify(d.autocomplete.customSnippets || {}, null, 2))}</textarea>
+            </div>
+          </div>
+        </details>
       `;
+
+      body.querySelector('#stv-go-lsp')?.addEventListener('click', () => {
+        this.collectCurrentTabIntoDraft();
+        this.activeTab = 'lsp';
+        this.render();
+      });
+      body.querySelectorAll('input, select, textarea').forEach((el) => {
+        el.addEventListener('change', () => {
+          this.collectCurrentTabIntoDraft();
+          this.markDirty();
+        });
+      });
     } else if (this.activeTab === 'lsp') {
       const detectedById = new Map(this.lspServers.map((s) => [s.id, s]));
       const rowsHtml = this.lspTableRows
@@ -298,7 +776,7 @@ export class SettingsModal {
                 ${
                   row.builtIn
                     ? ''
-                    : `<button class="icon-btn lsp-row-remove" data-idx="${idx}" title="Remove server" style="color:var(--danger)">✕</button>`
+                    : `<button type="button" class="icon-btn lsp-row-remove" data-idx="${idx}" title="Remove server" style="color:var(--danger)">✕</button>`
                 }
               </td>
             </tr>
@@ -306,36 +784,166 @@ export class SettingsModal {
         })
         .join('');
 
+      const guidedPlansHtml = this.lspInstallPlans
+        .map((plan) => {
+          const det = detectedById.get(plan.serverId);
+          const isInstalled = Boolean(det?.detected);
+          const isBusy = this.installingLspId === plan.serverId;
+          const badge = isInstalled
+            ? `<span class="pill-tag" style="color:var(--success);border-color:rgba(152,195,121,0.4)">Installed</span>`
+            : plan.prerequisiteMet
+              ? `<span class="pill-tag">Ready to Install</span>`
+              : `<span class="pill-tag" style="opacity:0.75">Inactive — requires ${escapeHtml(plan.prerequisite)}</span>`;
+
+          const actionBtn = isInstalled
+            ? `<button type="button" class="btn" disabled style="height:26px;font-size:11px;opacity:0.7">Installed</button>`
+            : !plan.prerequisiteMet
+              ? `<button type="button" class="btn" disabled title="${escapeAttr(plan.prerequisiteDetail)}" style="height:26px;font-size:11px;opacity:0.6;cursor:not-allowed">Requires ${escapeHtml(plan.prerequisite)}</button>`
+              : `<button type="button" class="btn btn-primary btn-lsp-guided-install" data-server-id="${escapeAttr(plan.serverId)}" ${this.installingLspId ? 'disabled' : ''} style="height:26px;font-size:11px">${isBusy ? 'Installing...' : 'Install'}</button>`;
+
+          return `
+            <div class="stv-row" style="${!isInstalled && !plan.prerequisiteMet ? 'opacity:0.68' : ''}">
+              <div class="stv-row-info">
+                <div class="stv-row-label">
+                  ${escapeHtml(plan.name)} ${badge}
+                </div>
+                <div class="stv-row-desc">
+                  ${escapeHtml(plan.description)}<br/>
+                  <span style="font-size:11px;color:var(--fg-dim)">
+                    <strong>Packages:</strong> <code>${escapeHtml(plan.packages.join(', '))}</code> &bull;
+                    <strong>Target:</strong> <code>${escapeHtml(plan.installDir)}</code> &bull;
+                    <strong>Prerequisite:</strong> ${escapeHtml(plan.prerequisiteDetail)}
+                  </span>
+                </div>
+              </div>
+              <div class="stv-row-control">${actionBtn}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const failureBannerHtml = this.lastLspFailure
+        ? (() => {
+            const f = this.lastLspFailure;
+            const stepsHtml = f.manualSteps.map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+            const aiBtnHtml = f.canUseAiAssistant
+              ? `<button type="button" class="btn btn-primary" id="btn-lsp-failure-ai" style="height:26px;font-size:11px">Buscar atualização com Agente de IA (${escapeHtml(f.detectedAiClis.map((c) => c.command).join('/'))})</button>`
+              : `<span style="font-size:11px;color:var(--fg-dim)">Busca assistida por IA indisponível (nenhum CLI de agente de IA configurado neste computador).</span>`;
+            return `
+              <div class="stv-card" style="border-color:rgba(248,113,113,0.45);margin-bottom:16px">
+                <div class="stv-card-header" style="color:var(--danger)">
+                  <span>Falha ao instalar ${escapeHtml(f.toolName)} (${escapeHtml(f.errorCode || 'ERROR')})</span>
+                  <button type="button" class="icon-btn" id="btn-lsp-failure-dismiss" title="Dismiss">✕</button>
+                </div>
+                <div class="stv-card-body padded" style="font-size:12px">
+                  <p style="margin:0 0 8px">O download ou pacote pode estar temporariamente indisponível ou com URL/versão atualizada.</p>
+                  <pre style="margin:0 0 10px;padding:8px;border-radius:6px;background:var(--bg-editor);overflow:auto;max-height:110px;font-size:11px">${escapeHtml(f.errorMessage)}</pre>
+                  <div style="margin-bottom:8px"><strong>Como instalar manualmente ou buscar atualização:</strong><ul style="margin:4px 0 0;padding-left:18px">${stepsHtml}</ul></div>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+                    <a class="btn" href="${escapeAttr(f.officialUrl)}" target="_blank" rel="noopener noreferrer" style="height:26px;font-size:11px;text-decoration:none">Abrir Página Oficial / Releases ↗</a>
+                    ${aiBtnHtml}
+                  </div>
+                </div>
+              </div>
+            `;
+          })()
+        : '';
+
       body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:10px">
-          <div style="font-size:12px;color:var(--fg-muted)">
-            Configure installed LSP executables per language. Detected servers automatically appear in the <strong>Autocomplete</strong> combobox.
+        <div class="stv-section-head">
+          <div>
+            <h2>LSP Servers</h2>
+            <p>Install primary Language Servers (Python, C# / .NET, TypeScript / JavaScript) transparently into <code>~/.eddy/tools/lsp/</code> or configure any other LSP manually below.</p>
           </div>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            <button class="btn" id="btn-lsp-add-row">+ Add Row</button>
+          <button type="button" class="btn btn-primary" id="btn-lsp-add-row">${iconSvg('plus', 13)} Add Server</button>
+        </div>
+
+        ${failureBannerHtml}
+
+        ${
+          this.lspInstallPlans.length > 0
+            ? `
+              <div class="stv-card" style="margin-bottom:16px">
+                <div class="stv-card-header">Guided Install — Primary Language Servers (Python, C#, TypeScript/JS)</div>
+                <div class="stv-card-body">${guidedPlansHtml}</div>
+              </div>
+            `
+            : ''
+        }
+
+        <div class="stv-card">
+          <div class="stv-card-header">All Language Servers (Other Languages — Manual Configuration)</div>
+          <div class="stv-card-body padded" style="overflow-x:auto">
+            <table class="lsp-table">
+              <thead>
+                <tr>
+                  <th>Language</th>
+                  <th>Server Name</th>
+                  <th>Executable / Path</th>
+                  <th>Args</th>
+                  <th style="text-align:center">Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="lsp-table-body">${rowsHtml}</tbody>
+            </table>
           </div>
-        </div>
-        <div style="background:var(--bg-editor);border:1px solid var(--border);border-radius:6px;padding:6px;overflow-x:auto">
-          <table class="lsp-table">
-            <thead>
-              <tr>
-                <th>Language</th>
-                <th>Server Name</th>
-                <th>Executable / Path</th>
-                <th>Args</th>
-                <th style="text-align:center">Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="lsp-table-body">
-              ${rowsHtml}
-            </tbody>
-          </table>
-        </div>
-        <div style="margin-top:8px;font-size:11.5px;color:var(--fg-muted)">
-          Tip: You can add multiple servers for the same language (e.g. <code>csharp</code> with <code>roslyn-language-server</code> and <code>csharp-ls</code>, or <code>python</code> with <code>pyright-langserver</code> and <code>pylsp</code>) and switch between them in <strong>Autocomplete</strong>.
         </div>
       `;
+
+      body.querySelectorAll<HTMLButtonElement>('.btn-lsp-guided-install').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const serverId = btn.dataset.serverId as InstallableLspId | undefined;
+          if (!serverId) return;
+          const plan = this.lspInstallPlans.find((p) => p.serverId === serverId);
+          if (!plan) return;
+          const confirmed = window.confirm(
+            `Install ${plan.name}?\n\n` +
+              `Packages: ${plan.packages.join(', ')}\n` +
+              `Destination: ${plan.installDir}\n` +
+              `Command: ${plan.commandPreview}\n\n` +
+              `No files outside Eddy's tools folder will be modified.`,
+          );
+          if (!confirmed) return;
+
+          this.installingLspId = serverId;
+          this.lastLspFailure = null;
+          this.render();
+          try {
+            const res = await api.installLsp(serverId);
+            if (Array.isArray(res.servers)) this.lspServers = res.servers;
+            if (Array.isArray(res.plans)) this.lspInstallPlans = res.plans;
+            if (res.ok) {
+              this.onNotify(`Installed ${plan.name} successfully.`);
+            } else {
+              this.lastLspFailure = res.failure || null;
+              this.onNotify(`Failed to install ${plan.name}. See recovery options in Settings.`);
+            }
+          } catch (err) {
+            this.onNotify(`LSP install error: ${(err as Error).message}`);
+          } finally {
+            this.installingLspId = null;
+            this.render();
+          }
+        });
+      });
+
+      body.querySelector('#btn-lsp-failure-dismiss')?.addEventListener('click', () => {
+        this.lastLspFailure = null;
+        this.render();
+      });
+
+      body.querySelector('#btn-lsp-failure-ai')?.addEventListener('click', async () => {
+        if (!this.lastLspFailure) return;
+        const prompt = this.lastLspFailure.aiAssistantPrompt;
+        try {
+          await navigator.clipboard.writeText(prompt);
+          this.onNotify('Prompt de busca copiado! Abrindo AI Chat (Ctrl+L) — cole para pesquisar com seu agente.');
+        } catch {
+          window.prompt('Copy this prompt into your configured AI Agent CLI:', prompt);
+        }
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }));
+      });
 
       body.querySelector('#btn-lsp-add-row')!.addEventListener('click', () => {
         this.collectCurrentTabIntoDraft();
@@ -347,6 +955,7 @@ export class SettingsModal {
           args: ['--stdio'],
           builtIn: false,
         });
+        this.markDirty();
         this.render();
       });
 
@@ -356,22 +965,77 @@ export class SettingsModal {
           const idx = Number(btn.dataset.idx);
           if (!Number.isNaN(idx)) {
             this.lspTableRows.splice(idx, 1);
+            this.markDirty();
             this.render();
           }
         });
       });
+
+      body.querySelectorAll('input').forEach((el) => {
+        el.addEventListener('change', () => {
+          this.collectCurrentTabIntoDraft();
+          this.markDirty();
+        });
+      });
     } else if (this.activeTab === 'debug' && this.hooks.renderDebugTab) {
-      this.hooks.renderDebugTab(body, d, () => {
-        this.rawJsonText = JSON.stringify(d, null, 2);
+      body.innerHTML = `
+        <div class="stv-section-head">
+          <div>
+            <h2>Run &amp; Debug (DAP &amp; IIS)</h2>
+            <p>Configure debug adapters, netcoredbg installation, IIS Express / Local IIS support, and exception handling.</p>
+          </div>
+        </div>
+        <div id="stv-plugin-slot"></div>
+      `;
+      this.hooks.renderDebugTab(body.querySelector('#stv-plugin-slot') as HTMLElement, d, () => {
+        this.markDirty();
       });
     } else if (this.activeTab === 'ai' && this.hooks.renderAiTab) {
-      this.hooks.renderAiTab(body, d, () => {
-        this.rawJsonText = JSON.stringify(d, null, 2);
+      body.innerHTML = `
+        <div class="stv-section-head">
+          <div>
+            <h2>AI Chat, Agent &amp; MCP</h2>
+            <p>Manage AI providers, CLI agents (Antigravity ACP, Claude Code, Gemini, Codex), encrypted keys, rules, and MCP servers.</p>
+          </div>
+        </div>
+        <div id="stv-plugin-slot"></div>
+      `;
+      this.hooks.renderAiTab(body.querySelector('#stv-plugin-slot') as HTMLElement, d, () => {
+        this.markDirty();
       });
-    } else if (this.activeTab === 'jira' && this.hooks.renderJiraTab) {
-      this.hooks.renderJiraTab(body, d, () => {
-        this.rawJsonText = JSON.stringify(d, null, 2);
+    } else if (this.activeTab === 'plugins' && this.hooks.renderPluginsTab) {
+      body.innerHTML = `
+        <div class="stv-section-head">
+          <div>
+            <h2>Plugins &amp; Extensions</h2>
+            <p>Create, install (folder, .zip, Git URL), configure, and remove full-stack plugins across Global and Workspace scopes.</p>
+          </div>
+        </div>
+        <div id="stv-plugin-slot"></div>
+      `;
+      this.hooks.renderPluginsTab(body.querySelector('#stv-plugin-slot') as HTMLElement, d, () => {
+        this.markDirty();
       });
+    } else if (this.activeTab.startsWith('plugin:')) {
+      const sec = (this.hooks.getPluginSettingsSections?.() || []).find((s) => s.fullTabId === this.activeTab);
+      if (sec) {
+        body.innerHTML = `
+          <div class="stv-section-head">
+            <div>
+              <h2>${escapeHtml(sec.title)}</h2>
+              <p>${escapeHtml(sec.description || `Settings provided by plugin "${sec.pluginId}".`)}</p>
+            </div>
+          </div>
+          <div id="stv-plugin-slot"></div>
+        `;
+        sec.render(body.querySelector('#stv-plugin-slot') as HTMLElement, d, () => {
+          this.markDirty();
+        });
+      } else {
+        this.activeTab = 'plugins';
+        this.render();
+        return;
+      }
     } else if (this.activeTab === 'browser') {
       const browserOptions = this.browsers
         .map(
@@ -381,39 +1045,69 @@ export class SettingsModal {
         .join('');
 
       body.innerHTML = `
-        <div class="form-grid">
-          <div class="form-field full">
-            <label>Launch Mode when running <code>eddy .</code></label>
-            <select id="br-mode">
-              <option value="default" ${d.browser.mode === 'default' ? 'selected' : ''}>Use OS Current / Default Browser</option>
-              <option value="custom" ${d.browser.mode === 'custom' ? 'selected' : ''}>Ignore Current Browser — Launch Custom Executable</option>
-              <option value="none" ${d.browser.mode === 'none' ? 'selected' : ''}>Do Not Open Browser (Print URL Only)</option>
-            </select>
-          </div>
-          <div class="form-field full">
-            <label>Detected Installed Browsers (quick fill)</label>
-            <select id="br-detected">
-              <option value="">-- Select detected browser to fill path --</option>
-              ${browserOptions}
-            </select>
-          </div>
-          <div class="form-field full">
-            <label>Custom Browser Executable Path or Alias (chrome, edge, brave, firefox)</label>
-            <input type="text" id="br-exe" value="${escapeAttr(d.browser.customExecutable)}" placeholder="e.g. chrome or C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" />
-          </div>
-          <label class="checkbox-row full">
-            <input type="checkbox" id="br-appmode" ${d.browser.appMode ? 'checked' : ''} />
-            Open as Dedicated App Window (--app=URL on Chromium browsers — avoids Ctrl+W/Ctrl+P clashes)
-          </label>
-          <div class="form-field full">
-            <label>Isolated User Data Dir (optional — ignores current browser profile/session)</label>
-            <input type="text" id="br-datadir" value="${escapeAttr(d.browser.userDataDir)}" placeholder="e.g. C:\\Users\\...\\.eddy\\browser-profile" />
-          </div>
-          <div class="form-field full">
-            <label>Extra Browser CLI Flags (space-separated)</label>
-            <input type="text" id="br-args" value="${escapeAttr((d.browser.extraArgs || []).join(' '))}" placeholder="e.g. --new-window" />
+        <div class="stv-section-head">
+          <div>
+            <h2>Browser Launch (<code>eddy .</code>)</h2>
+            <p>Control how Eddy opens when launched from the command line.</p>
           </div>
         </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Launch Behavior</div>
+          <div class="stv-card-body">
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="br-mode">Launch Mode</label>
+                <div class="stv-row-desc">Use OS default browser, launch a specific executable, or print URL only.</div>
+              </div>
+              <div class="stv-row-control">
+                <select id="br-mode">
+                  <option value="default" ${d.browser.mode === 'default' ? 'selected' : ''}>OS Default Browser</option>
+                  <option value="custom" ${d.browser.mode === 'custom' ? 'selected' : ''}>Custom Executable</option>
+                  <option value="none" ${d.browser.mode === 'none' ? 'selected' : ''}>Do Not Open (URL Only)</option>
+                </select>
+              </div>
+            </div>
+            ${this.renderSwitchRow('br-appmode', 'Dedicated App Window (--app)', 'Open Chromium browsers in frameless app mode to avoid browser shortcut clashes.', d.browser.appMode)}
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="br-detected">Detected Installed Browsers</label>
+                <div class="stv-row-desc">Quickly fill the custom browser executable path.</div>
+              </div>
+              <div class="stv-row-control">
+                <select id="br-detected">
+                  <option value="">-- Pick detected browser --</option>
+                  ${browserOptions}
+                </select>
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="br-exe">Custom Executable Path / Alias</label>
+                <div class="stv-row-desc">Alias (chrome, edge, brave, firefox) or full executable path.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="text" id="br-exe" value="${escapeAttr(d.browser.customExecutable)}" placeholder="chrome or C:\\...\\chrome.exe" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="stv-details">
+          <summary><span>Profile &amp; Extra CLI Flags (Advanced)</span><span style="font-size:11px;color:var(--fg-dim)">Click to expand</span></summary>
+          <div class="stv-details-body">
+            <div class="form-grid">
+              <div class="form-field full">
+                <label>Isolated User Data Dir (optional)</label>
+                <input type="text" id="br-datadir" value="${escapeAttr(d.browser.userDataDir)}" placeholder="e.g. C:\\Users\\...\\.eddy\\browser-profile" />
+              </div>
+              <div class="form-field full">
+                <label>Extra Browser CLI Flags (space-separated)</label>
+                <input type="text" id="br-args" value="${escapeAttr((d.browser.extraArgs || []).join(' '))}" placeholder="e.g. --new-window" />
+              </div>
+            </div>
+          </div>
+        </details>
       `;
 
       const detectedSelect = body.querySelector('#br-detected') as HTMLSelectElement;
@@ -423,7 +1117,15 @@ export class SettingsModal {
         if (detectedSelect.value) {
           exeInput.value = detectedSelect.value;
           modeSelect.value = 'custom';
+          this.collectCurrentTabIntoDraft();
+          this.markDirty();
         }
+      });
+      body.querySelectorAll('input, select').forEach((el) => {
+        el.addEventListener('change', () => {
+          this.collectCurrentTabIntoDraft();
+          this.markDirty();
+        });
       });
     } else if (this.activeTab === 'terminal') {
       const shellOptions = [
@@ -435,77 +1137,170 @@ export class SettingsModal {
       ].join('');
 
       body.innerHTML = `
-        <div class="form-grid">
-          <div class="form-field full">
-            <label>Default Terminal Shell</label>
-            <select id="term-shell">${shellOptions}</select>
-          </div>
-          <div class="form-field">
-            <label>Terminal Font Size (px)</label>
-            <input type="number" id="term-fontsize" min="10" max="24" value="${d.terminal.fontSize}" />
-          </div>
-          <div class="form-field">
-            <label>Scrollback Lines</label>
-            <input type="number" id="term-scrollback" min="500" max="50000" value="${d.terminal.scrollback}" />
-          </div>
-          <div class="form-field full">
-            <label>Terminal Font Family</label>
-            <input type="text" id="term-fontfamily" value="${escapeAttr(d.terminal.fontFamily)}" />
-          </div>
-          <label class="checkbox-row full">
-            <input type="checkbox" id="term-blink" ${d.terminal.cursorBlink ? 'checked' : ''} />
-            Cursor Blink
-          </label>
-          <div class="form-field full">
-            <label>Custom Shell Profiles JSON (array of { id, name, path, args })</label>
-            <textarea id="term-custom">${escapeHtml(JSON.stringify(d.terminal.customProfiles || [], null, 2))}</textarea>
+        <div class="stv-section-head">
+          <div>
+            <h2>Integrated Terminal</h2>
+            <p>Configure default shell, PTY typography, scrollback buffer, and custom shell profiles.</p>
           </div>
         </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">Shell &amp; Appearance</div>
+          <div class="stv-card-body">
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="term-shell">Default Shell</label>
+                <div class="stv-row-desc">Shell launched when opening a new terminal tab (Ctrl+').</div>
+              </div>
+              <div class="stv-row-control">
+                <select id="term-shell">${shellOptions}</select>
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="term-fontfamily">Terminal Font Family</label>
+                <div class="stv-row-desc">Monospace font used in xterm.js sessions.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="text" id="term-fontfamily" value="${escapeAttr(d.terminal.fontFamily)}" style="min-width:280px" />
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="term-fontsize">Font Size (px)</label>
+                <div class="stv-row-desc">Terminal character size (10–24px).</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="term-fontsize" min="10" max="24" value="${d.terminal.fontSize}" />
+              </div>
+            </div>
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="term-scrollback">Scrollback Lines</label>
+                <div class="stv-row-desc">Number of historical output lines retained in buffer.</div>
+              </div>
+              <div class="stv-row-control">
+                <input type="number" id="term-scrollback" min="500" max="50000" value="${d.terminal.scrollback}" />
+              </div>
+            </div>
+            ${this.renderSwitchRow('term-blink', 'Cursor Blink', 'Enable blinking terminal cursor.', d.terminal.cursorBlink)}
+          </div>
+        </div>
+
+        <details class="stv-details">
+          <summary><span>Custom Shell Profiles JSON (Advanced)</span><span style="font-size:11px;color:var(--fg-dim)">Click to expand</span></summary>
+          <div class="stv-details-body">
+            <div class="form-field full">
+              <label>Array of <code>{ id, name, path, args }</code></label>
+              <textarea id="term-custom" style="min-height:130px;font-family:var(--font-mono)">${escapeHtml(JSON.stringify(d.terminal.customProfiles || [], null, 2))}</textarea>
+            </div>
+          </div>
+        </details>
       `;
+
+      body.querySelectorAll('input, select, textarea').forEach((el) => {
+        el.addEventListener('change', () => {
+          this.collectCurrentTabIntoDraft();
+          this.markDirty();
+        });
+      });
     } else if (this.activeTab === 'json') {
       body.innerHTML = `
-        <div class="form-field full">
-          <label>Raw JSON (${this.scope} config)</label>
-          <textarea id="cfg-raw-json" style="min-height:340px">${escapeHtml(this.rawJsonText)}</textarea>
+        <div class="stv-section-head">
+          <div>
+            <h2>Raw JSON (<code>${this.scope}</code>)</h2>
+            <p>Direct view of <code>${escapeHtml(activePathLabel)}</code>. Secrets are automatically stripped and stored encrypted in <code>~/.eddy/secrets.json</code>.</p>
+          </div>
+        </div>
+        <div class="stv-card">
+          <div class="stv-card-body padded">
+            <textarea id="cfg-raw-json" style="min-height:460px;font-family:var(--font-mono);font-size:12.5px;line-height:1.55">${escapeHtml(this.rawJsonText)}</textarea>
+          </div>
         </div>
       `;
+      body.querySelector('#cfg-raw-json')?.addEventListener('input', () => {
+        this.rawJsonText = (body.querySelector('#cfg-raw-json') as HTMLTextAreaElement).value;
+        this.setDirty(true);
+      });
     }
 
-    // Bind chrome events
-    this.backdrop.querySelector('#btn-close-settings')!.addEventListener('click', () => this.close());
-    this.backdrop.querySelector('#btn-cancel-settings')!.addEventListener('click', () => this.close());
-    this.backdrop.addEventListener('click', (e) => {
-      if (e.target === this.backdrop) this.close();
+    // Bind Header & Navigation events
+    const searchInput = this.host.querySelector('#stv-search-input') as HTMLInputElement;
+    searchInput.addEventListener('input', () => {
+      const caret = searchInput.selectionStart ?? searchInput.value.length;
+      if (!this.searchQuery) this.collectCurrentTabIntoDraft();
+      this.searchQuery = searchInput.value;
+      this.render();
+      const refreshed = this.host.querySelector('#stv-search-input') as HTMLInputElement | null;
+      if (refreshed) {
+        refreshed.focus();
+        refreshed.setSelectionRange(caret, caret);
+      }
     });
 
-    (this.backdrop.querySelector('#settings-scope') as HTMLSelectElement).addEventListener('change', (e) => {
-      this.collectCurrentTabIntoDraft();
-      this.scope = (e.target as HTMLSelectElement).value as 'global' | 'workspace';
-      this.rawJsonText = JSON.stringify(this.draft, null, 2);
+    this.host.querySelector('#stv-search-clear')?.addEventListener('click', () => {
+      this.searchQuery = '';
       this.render();
     });
 
-    this.backdrop.querySelectorAll('.settings-tab-btn').forEach((btn) => {
+    this.host.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (!this.collectCurrentTabIntoDraft()) return;
-        this.activeTab = (btn as HTMLElement).dataset.tab as SettingsTab;
-        if (this.activeTab === 'json') {
-          this.rawJsonText = JSON.stringify(this.draft, null, 2);
+        const nextScope = btn.dataset.scope as 'global' | 'workspace';
+        if (nextScope === this.scope) return;
+        this.collectCurrentTabIntoDraft();
+        this.scope = nextScope;
+        if (!this.dirty) {
+          this.syncRawJsonFromScope();
         }
         this.render();
       });
     });
 
-    this.backdrop.querySelector('#btn-save-settings')!.addEventListener('click', () => void this.save());
+    this.host.querySelector('#stv-btn-toggle-json')?.addEventListener('click', () => {
+      if (!this.collectCurrentTabIntoDraft()) return;
+      this.searchQuery = '';
+      if (this.activeTab === 'json') {
+        this.activeTab = this.lastNonJsonTab;
+      } else {
+        this.lastNonJsonTab = this.activeTab;
+        this.rawJsonText = JSON.stringify(this.draft, null, 2);
+        this.activeTab = 'json';
+      }
+      this.render();
+    });
+
+    this.host.querySelectorAll<HTMLButtonElement>('.stv-nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!this.searchQuery && !this.collectCurrentTabIntoDraft()) return;
+        this.searchQuery = '';
+        this.activeTab = btn.dataset.tab as SettingsTab;
+        if (this.activeTab !== 'json') this.lastNonJsonTab = this.activeTab;
+        else this.rawJsonText = JSON.stringify(this.draft, null, 2);
+        this.render();
+      });
+    });
+
+    this.host.querySelector('#btn-save-settings')?.addEventListener('click', () => void this.save());
+    this.host.querySelector('#btn-discard-settings')?.addEventListener('click', () => this.discard());
+  }
+
+  public discard() {
+    if (!this.baselineConfig) return;
+    this.draft = JSON.parse(JSON.stringify(this.baselineConfig)) as EddyConfig;
+    store.set({ config: JSON.parse(JSON.stringify(this.baselineConfig)) as EddyConfig });
+    this.syncRawJsonFromScope();
+    this.setDirty(false);
+    this.render();
+    this.onNotify('Discarded unsaved settings changes.');
   }
 
   private collectCurrentTabIntoDraft(): boolean {
-    if (!this.draft) return true;
+    if (!this.draft || this.searchQuery.trim()) return true;
     const d = this.draft;
-    const q = <T extends HTMLElement>(sel: string) => this.backdrop.querySelector(sel) as T | null;
+    const q = <T extends HTMLElement>(sel: string) => this.host.querySelector(sel) as T | null;
 
     if (this.activeTab === 'editor') {
-      d.editor.theme = (q<HTMLSelectElement>('#cfg-theme')?.value || d.editor.theme) as ThemeId;
+      d.editor.theme = (q<HTMLInputElement>('#cfg-theme')?.value || d.editor.theme) as ThemeId;
       d.editor.fontSize = Number(q<HTMLInputElement>('#cfg-fontsize')?.value) || d.editor.fontSize;
       d.editor.fontFamily = q<HTMLInputElement>('#cfg-fontfamily')?.value || d.editor.fontFamily;
       d.editor.lineHeight = Number(q<HTMLInputElement>('#cfg-lineheight')?.value) || d.editor.lineHeight;
@@ -520,6 +1315,19 @@ export class SettingsModal {
       d.editor.readOnlyByDefault = Boolean(q<HTMLInputElement>('#cfg-readonly')?.checked);
       d.explorer.showHidden = Boolean(q<HTMLInputElement>('#cfg-showhidden')?.checked);
       d.explorer.respectGitignore = Boolean(q<HTMLInputElement>('#cfg-gitignore')?.checked);
+      d.server.shutdownOnClose = Boolean(q<HTMLInputElement>('#cfg-shutdown-close')?.checked);
+      const thirdPartyEl = q<HTMLInputElement>('#cfg-privacy-thirdparty');
+      const aiCliEl = q<HTMLInputElement>('#cfg-privacy-aicli');
+      d.privacy = {
+        disableThirdPartyTelemetry:
+          thirdPartyEl && !thirdPartyEl.disabled
+            ? Boolean(thirdPartyEl.checked)
+            : d.privacy?.disableThirdPartyTelemetry !== false,
+        disableAiCliTelemetry:
+          aiCliEl && !aiCliEl.disabled
+            ? Boolean(aiCliEl.checked)
+            : d.privacy?.disableAiCliTelemetry === true,
+      };
     } else if (this.activeTab === 'autocomplete') {
       d.autocomplete.enabled = Boolean(q<HTMLInputElement>('#ac-enabled')?.checked);
       d.autocomplete.activateOnTyping = Boolean(q<HTMLInputElement>('#ac-typing')?.checked);
@@ -528,10 +1336,10 @@ export class SettingsModal {
       d.autocomplete.minWordLength = Number(q<HTMLInputElement>('#ac-minlen')?.value) || 2;
       d.autocomplete.maxResults = Number(q<HTMLInputElement>('#ac-maxres')?.value) || 40;
 
-      this.backdrop.querySelectorAll<HTMLInputElement>('.ac-lang-toggle').forEach((cb) => {
+      this.host.querySelectorAll<HTMLInputElement>('.ac-lang-toggle').forEach((cb) => {
         const lang = cb.dataset.lang!;
-        const modeSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-mode[data-lang="${CSS.escape(lang)}"]`);
-        const serverSel = this.backdrop.querySelector<HTMLSelectElement>(`.ac-lsp-server[data-lang="${CSS.escape(lang)}"]`);
+        const modeSel = this.host.querySelector<HTMLSelectElement>(`.ac-lsp-mode[data-lang="${CSS.escape(lang)}"]`);
+        const serverSel = this.host.querySelector<HTMLSelectElement>(`.ac-lsp-server[data-lang="${CSS.escape(lang)}"]`);
         const prevLang = d.autocomplete.languages[lang] || {};
         const prevLsp = { ...(prevLang.lsp || {}) };
         delete prevLsp.enabled;
@@ -546,15 +1354,17 @@ export class SettingsModal {
         };
       });
 
-      const rawSnip = q<HTMLTextAreaElement>('#ac-snippets')?.value.trim() || '{}';
-      try {
-        d.autocomplete.customSnippets = JSON.parse(rawSnip);
-      } catch (err) {
-        this.onNotify(`Invalid custom snippets JSON: ${(err as Error).message}`);
-        return false;
+      const rawSnip = q<HTMLTextAreaElement>('#ac-snippets')?.value.trim();
+      if (rawSnip !== undefined && rawSnip !== '') {
+        try {
+          d.autocomplete.customSnippets = JSON.parse(rawSnip);
+        } catch (err) {
+          this.onNotify(`Invalid custom snippets JSON: ${(err as Error).message}`);
+          return false;
+        }
       }
     } else if (this.activeTab === 'lsp') {
-      const rows = this.backdrop.querySelectorAll<HTMLTableRowElement>('#lsp-table-body tr');
+      const rows = this.host.querySelectorAll<HTMLTableRowElement>('#lsp-table-body tr');
       const nextRows: LspServerDefinition[] = [];
       rows.forEach((tr) => {
         const idx = Number(tr.dataset.rowIdx);
@@ -593,12 +1403,14 @@ export class SettingsModal {
       d.terminal.scrollback = Number(q<HTMLInputElement>('#term-scrollback')?.value) || 5000;
       d.terminal.fontFamily = q<HTMLInputElement>('#term-fontfamily')?.value || d.terminal.fontFamily;
       d.terminal.cursorBlink = Boolean(q<HTMLInputElement>('#term-blink')?.checked);
-      const rawProfiles = q<HTMLTextAreaElement>('#term-custom')?.value.trim() || '[]';
-      try {
-        d.terminal.customProfiles = JSON.parse(rawProfiles);
-      } catch (err) {
-        this.onNotify(`Invalid custom shell profiles JSON: ${(err as Error).message}`);
-        return false;
+      const rawProfiles = q<HTMLTextAreaElement>('#term-custom')?.value.trim();
+      if (rawProfiles !== undefined && rawProfiles !== '') {
+        try {
+          d.terminal.customProfiles = JSON.parse(rawProfiles);
+        } catch (err) {
+          this.onNotify(`Invalid custom shell profiles JSON: ${(err as Error).message}`);
+          return false;
+        }
       }
     } else if (this.activeTab === 'json') {
       const raw = q<HTMLTextAreaElement>('#cfg-raw-json')?.value || '{}';
@@ -614,28 +1426,38 @@ export class SettingsModal {
     return true;
   }
 
-  private async save() {
-    if (!this.collectCurrentTabIntoDraft() || !this.draft) return;
+  public async save(): Promise<boolean> {
+    if (!this.collectCurrentTabIntoDraft() || !this.draft) return false;
     try {
       const resp = await api.saveConfig(this.scope, this.draft as unknown as Record<string, unknown>);
+      this.baselineConfig = JSON.parse(JSON.stringify(resp.config)) as EddyConfig;
+      this.draft = JSON.parse(JSON.stringify(resp.config)) as EddyConfig;
+      this.lspServers = resp.lspServers;
       store.set({
         config: resp.config,
         shells: resp.shells,
         lspServers: resp.lspServers,
       });
+      this.setDirty(false);
       this.onNotify(`Saved ${this.scope} settings`);
       this.hooks.onConfigSaved?.(resp.config, resp.debugAdapters, resp.aiProfiles);
-      this.close();
+      this.render();
+      return true;
     } catch (err) {
       this.onNotify(`Failed to save settings: ${(err as Error).message}`);
+      return false;
     }
   }
 }
 
 function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function escapeAttr(s: string): string {
-  return escapeHtml(s).replace(/"/g, '&quot;');
+  return escapeHtml(s).replace(/'/g, '&#39;');
 }

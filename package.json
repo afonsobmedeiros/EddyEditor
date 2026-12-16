@@ -11,11 +11,15 @@
     "dev:client": "vite",
     "build:client": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
-    "build": "npm run build:client && npm run build:server",
+    "build:plugins": "node scripts/build-plugins.mjs",
+    "build": "npm run build:client && npm run build:server && npm run build:plugins",
     "generate:icons": "node scripts/generate-icons.mjs",
     "build:installer": "node scripts/build-installer.mjs",
     "build:portable": "node scripts/build-installer.mjs --portable",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "check:security": "node scripts/check-sensitive-data.mjs --all",
+    "check:staged": "node scripts/check-sensitive-data.mjs --staged",
+    "hooks:install": "git config core.hooksPath .githooks",
     "start": "node dist/server/cli.js ."
   },
   "dependencies": {

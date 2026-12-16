@@ -1,0 +1,298 @@
+import type { JiraCreateIssueInput, JiraUpdateIssueInput } from './jiraTypes.js';
+import {
+  getDefaultWorkflowTemplates,
+  getInsightsState,
+  prepareJiraWorkflow,
+  setInsightsApproval,
+} from './server/jiraInsights.js';
+import {
+  clearJiraTokenSecret,
+  JiraApiError,
+  JiraService,
+  normalizeBaseUrl,
+  setJiraTokenSecret,
+  type JiraConnectionOverride,
+} from './server/jiraService.js';
+import {
+  getVaultInfo,
+  openInBrowser,
+  setServerBridgeContext,
+  type ServerBridgeContext,
+} from './server/runtimeBridge.js';
+
+interface PluginServerCtx extends ServerBridgeContext {
+  pluginId: string;
+  provideService: (api: unknown) => void;
+  registerRoute: (
+    method: string,
+    subPath: string,
+    handler: (req: {
+      method: string;
+      path: string;
+      params: Record<string, string>;
+      query: Record<string, string>;
+      body: Record<string, unknown>;
+      res: { writeHead: (s: number, h: Record<string, string>) => void; end: (b: string) => void };
+    }) => Promise<unknown> | unknown,
+  ) => void;
+  log: (...args: unknown[]) => void;
+}
+
+function sendStatus(res: { writeHead: (s: number, h: Record<string, string>) => void; end: (b: string) => void }, status: number, data: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+function wrap(
+  fn: (req: {
+    params: Record<string, string>;
+    query: Record<string, string>;
+    body: Record<string, unknown>;
+    res: { writeHead: (s: number, h: Record<string, string>) => void; end: (b: string) => void };
+  }) => Promise<unknown> | unknown,
+) {
+  return async (req: {
+    params: Record<string, string>;
+    query: Record<string, string>;
+    body: Record<string, unknown>;
+    res: { writeHead: (s: number, h: Record<string, string>) => void; end: (b: string) => void };
+  }) => {
+    try {
+      return await fn(req);
+    } catch (err) {
+      if (err instanceof JiraApiError) {
+        sendStatus(req.res, err.statusCode, { ok: false, code: err.code, error: err.message });
+        return;
+      }
+      sendStatus(req.res, 400, { ok: false, error: (err as Error).message });
+    }
+  };
+}
+
+export async function activate(ctx: PluginServerCtx) {
+  setServerBridgeContext(ctx);
+  const getJira = () => new JiraService(ctx.workspaceRoot, ctx.host.getEddyConfig(), ctx.host.git);
+
+  // Provide clean inter-plugin service API for dependent plugins (like jira-github-bridge!)
+  ctx.provideService({
+    getConfig: () => getJira().getConfig(),
+    getStatus: (verify = false) => getJira().getStatusSnapshot(verify),
+    getIssue: (key: string) => getJira().getIssue(key),
+    searchIssues: (jql?: string, maxResults?: number) => getJira().searchIssues({ jql, maxResults }),
+    getSubtasks: async (key: string) => {
+      const detail = await getJira().getIssue(key);
+      return detail.subtasks || [];
+    },
+    getIssueUrl: (key: string) => {
+      const base = normalizeBaseUrl(getJira().getConfig().baseUrl);
+      return base ? `${base}/browse/${encodeURIComponent(key)}` : '';
+    },
+  });
+
+  ctx.registerRoute('GET', '/status', wrap(({ query }) => {
+    const verify = query.verify === '1' || query.verify === 'true';
+    return getJira().getStatusSnapshot(verify);
+  }));
+
+  ctx.registerRoute('PUT', '/secret', wrap(({ body }) => {
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    if (!token) clearJiraTokenSecret();
+    else setJiraTokenSecret(token);
+    const vault = getVaultInfo();
+    return {
+      ok: true,
+      hasToken: Boolean(token),
+      vault: {
+        encrypted: vault.encrypted,
+        algorithm: vault.algorithm,
+        keyProtection: vault.keyProtection,
+        path: vault.path,
+      },
+    };
+  }));
+
+  ctx.registerRoute('POST', '/test', wrap(({ body }) => {
+    const override: JiraConnectionOverride = {
+      baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+      instanceType:
+        body.instanceType === 'server' || body.instanceType === 'cloud' || body.instanceType === 'auto'
+          ? body.instanceType
+          : undefined,
+      authType: body.authType === 'pat' || body.authType === 'basic' ? body.authType : undefined,
+      email: typeof body.email === 'string' ? body.email : undefined,
+      token: typeof body.token === 'string' && body.token.trim() ? body.token.trim() : undefined,
+    };
+    return getJira().getStatusSnapshot(true, override);
+  }));
+
+  ctx.registerRoute('GET', '/issues', wrap(({ query }) => {
+    return getJira().searchIssues({
+      jql: query.jql || undefined,
+      query: query.q || undefined,
+      assignedToMe: query.mine === '1' || query.mine === 'true',
+      openOnly: query.open === '1' || query.open === 'true',
+      activeSprint: query.sprint === '1' || query.sprint === 'true',
+      projectKey: query.project || undefined,
+      maxResults: query.maxResults ? Number(query.maxResults) : undefined,
+    });
+  }));
+
+  ctx.registerRoute('GET', '/inbox', wrap(() => getJira().getMyInbox()));
+
+  ctx.registerRoute('GET', '/projects', wrap(async () => {
+    const projects = await getJira().listProjects();
+    return { projects };
+  }));
+
+  ctx.registerRoute('GET', '/priorities', wrap(async () => {
+    const priorities = await getJira().getPriorities();
+    return { priorities };
+  }));
+
+  ctx.registerRoute('GET', '/users', wrap(async ({ query }) => {
+    const users = await getJira().searchUsers(query.q || '', query.projectKey || query.project || undefined);
+    return { users };
+  }));
+
+  ctx.registerRoute('GET', '/meta', wrap(({ query }) => {
+    const projectKey = query.projectKey || query.project || '';
+    if (!projectKey) throw new Error('projectKey is required');
+    return getJira().getProjectMeta(projectKey);
+  }));
+
+  ctx.registerRoute('GET', '/workflow/templates', wrap(() => getDefaultWorkflowTemplates()));
+
+  ctx.registerRoute('POST', '/issue', wrap(async ({ body, res }) => {
+    const input: JiraCreateIssueInput = {
+      projectKey: String(body.projectKey || ''),
+      issueType: String(body.issueType || 'Task'),
+      summary: String(body.summary || ''),
+      description: typeof body.description === 'string' ? body.description : undefined,
+      priority: typeof body.priority === 'string' ? body.priority : undefined,
+      assignee: typeof body.assignee === 'string' ? body.assignee : undefined,
+      labels: Array.isArray(body.labels) ? body.labels.map(String) : undefined,
+      components: Array.isArray(body.components) ? body.components.map(String) : undefined,
+      fixVersions: Array.isArray(body.fixVersions) ? body.fixVersions.map(String) : undefined,
+      storyPoints: typeof body.storyPoints === 'number' ? body.storyPoints : undefined,
+      originalEstimate: typeof body.originalEstimate === 'string' ? body.originalEstimate : undefined,
+    };
+    const created = await getJira().createIssue(input);
+    sendStatus(res, 201, { ok: true, ...created });
+  }));
+
+  ctx.registerRoute('GET', '/issue/:key', wrap(({ params }) => {
+    return getJira().getIssue(params.key);
+  }));
+
+  ctx.registerRoute('PUT', '/issue/:key', wrap(async ({ params, body }) => {
+    const patch: JiraUpdateIssueInput = {
+      summary: typeof body.summary === 'string' ? body.summary : undefined,
+      description: typeof body.description === 'string' ? body.description : undefined,
+      priority: typeof body.priority === 'string' ? body.priority : undefined,
+      assignee: body.assignee === undefined ? undefined : body.assignee === null ? null : String(body.assignee),
+      storyPoints: body.storyPoints === undefined ? undefined : body.storyPoints === null ? null : Number(body.storyPoints),
+      originalEstimate: typeof body.originalEstimate === 'string' ? body.originalEstimate : undefined,
+      remainingEstimate: typeof body.remainingEstimate === 'string' ? body.remainingEstimate : undefined,
+      labels: Array.isArray(body.labels) ? body.labels.map(String) : undefined,
+      components: Array.isArray(body.components) ? body.components.map(String) : undefined,
+      fixVersions: Array.isArray(body.fixVersions) ? body.fixVersions.map(String) : undefined,
+      sprintId: body.sprintId === undefined ? undefined : body.sprintId === null ? null : Number(body.sprintId),
+      transitionId: typeof body.transitionId === 'string' ? body.transitionId : undefined,
+    };
+    const updated = await getJira().updateIssue(params.key, patch);
+    return { ok: true, issue: updated };
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/transition', wrap(async ({ params, body }) => {
+    const target = String(body.transitionId || body.status || body.transition || '');
+    const matched = await getJira().transitionIssue(params.key, target);
+    return { ok: true, transition: matched };
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/comment', wrap(async ({ params, body, res }) => {
+    const text = String(body.body || body.text || '');
+    const comment = await getJira().addComment(params.key, text);
+    sendStatus(res, 201, { ok: true, comment });
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/worklog', wrap(async ({ params, body, res }) => {
+    const worklog = await getJira().addWorklog(params.key, {
+      timeSpent: String(body.timeSpent || ''),
+      comment: typeof body.comment === 'string' ? body.comment : undefined,
+      started: typeof body.started === 'string' ? body.started : undefined,
+      adjustEstimate:
+        body.adjustEstimate === 'auto' || body.adjustEstimate === 'leave' || body.adjustEstimate === 'new'
+          ? body.adjustEstimate
+          : undefined,
+      newEstimate: typeof body.newEstimate === 'string' ? body.newEstimate : undefined,
+    });
+    sendStatus(res, 201, { ok: true, worklog });
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/assign', wrap(async ({ params, body }) => {
+    const assignee = body.assignee === null ? null : String(body.assignee ?? '');
+    await getJira().assignIssue(params.key, assignee);
+    return { ok: true };
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/link-branch', wrap(async ({ params, body, res }) => {
+    const result = await getJira().linkBranch(params.key, {
+      branchName: typeof body.branchName === 'string' ? body.branchName : undefined,
+      createNew: typeof body.createNew === 'boolean' ? body.createNew : undefined,
+      startPoint: typeof body.startPoint === 'string' ? body.startPoint : undefined,
+    });
+    sendStatus(res, result.ok ? 200 : 400, result);
+  }));
+
+  ctx.registerRoute('GET', '/issue/:key/insights', wrap(({ params }) => {
+    return getInsightsState(ctx.workspaceRoot, params.key);
+  }));
+
+  ctx.registerRoute('PUT', '/issue/:key/insights/approval', wrap(({ params, body }) => {
+    const state = setInsightsApproval(ctx.workspaceRoot, params.key, body.approved === true);
+    return { ok: true, ...state };
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/prepare-insights', wrap(async ({ params }) => {
+    const jira = getJira();
+    const detail = await jira.getIssue(params.key);
+    return prepareJiraWorkflow(ctx.workspaceRoot, jira.getConfig(), detail, 'insights');
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/prepare-develop', wrap(async ({ params }) => {
+    const jira = getJira();
+    const detail = await jira.getIssue(params.key);
+    return prepareJiraWorkflow(ctx.workspaceRoot, jira.getConfig(), detail, 'develop');
+  }));
+
+  ctx.registerRoute('POST', '/open-browser', wrap(({ body }) => {
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    const issueKey = typeof body.issueKey === 'string' ? body.issueKey.trim() : '';
+    let targetUrl = '';
+    if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+      targetUrl = rawUrl;
+    } else if (issueKey) {
+      const base = normalizeBaseUrl(getJira().getConfig().baseUrl);
+      if (!base) throw new Error('Jira Base URL is not configured.');
+      targetUrl = `${base}/browse/${encodeURIComponent(issueKey)}`;
+    } else {
+      throw new Error('Either url or issueKey is required.');
+    }
+    openInBrowser(targetUrl);
+    return { ok: true, url: targetUrl };
+  }));
+
+  ctx.registerRoute('POST', '/issue/:key/open-browser', wrap(({ params }) => {
+    const base = normalizeBaseUrl(getJira().getConfig().baseUrl);
+    if (!base) throw new Error('Jira Base URL is not configured.');
+    const targetUrl = `${base}/browse/${encodeURIComponent(params.key)}`;
+    openInBrowser(targetUrl);
+    return { ok: true, url: targetUrl };
+  }));
+
+  ctx.log('Jira Integration backend activated');
+}
+
+export function deactivate() {
+  // clean teardown
+}

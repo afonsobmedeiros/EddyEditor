@@ -3,6 +3,17 @@ dist/
 build-stage/
 release/
 .eddy/
+.insights/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+.vault.key
+secrets.json
+*.secrets.json
 *.log
 .DS_Store
 Thumbs.db

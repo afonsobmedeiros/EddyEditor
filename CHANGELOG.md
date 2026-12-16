@@ -4,6 +4,50 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [Unreleased]
+
+### Novidades (Added)
+- **Sistema Full-Stack de Plugins Externos (`eddy plugin` + Settings → Plugins):**
+  - Arquitetura extensível (`src/shared/pluginTypes.ts`, `src/server/plugins/`, `src/client/plugins/`) com escopos **Global** (`~/.eddy/plugins/<id>`) e **Workspace** (`<projeto>/.eddy/plugins/<id>`), manifesto `eddy-plugin.json` e entrypoints ESM (`server.mjs`, `client.js`, `styles.css`, `cli.mjs`).
+  - Suporte a dependências inter-plugin (`dependencies`, ordenação topológica, detecção de `Missing: <id>`), serviços compartilhados (`provideService` / `getPluginService`), **Extension Slots** de UI (`renderSlot` / `contributeToSlot`), cleanup automático de configurações/segredos na desinstalação e hot reload.
+  - Instalação via pasta local, arquivo `.zip`/`.eddy-plugin`, URL Git ou geração via template (`full` | `ui` | `cli`) tanto pela aba **Settings → Plugins** quanto pela CLI `eddy plugin <list|info|create|install|remove|enable|disable|secret>`.
+- **Plugin Oficial `eddy-plugin-jira-github` (`jira-github-bridge` + `eddy jira-gh`):**
+  - Plugin dependente de `jira` (`plugins/eddy-plugin-jira-github/`) que injeta o card **Git & GitHub Intelligence** nas tasks do Jira via Extension Slot `jira:issue-detail`: branches da task (com checkout 1-clique), mapeamento individual de **Sub-Jiras**, contagem exata de merges via Git, lista de PRs pendentes, **PR Viewer inline em aba do editor** (descrição Markdown, reviews, arquivos alterados e diff colorido), criação de PRs pré-preenchidos e CLI `eddy jira-gh <KEY> [--json]`.
+- **Welcome Screen, Gerenciador Multi-Workspace & Atalho na Área de Trabalho (`eddy` / `eddy shortcut`):**
+  - Executar `eddy` sem argumentos (ou `eddy --welcome` / `--home`) abre a nova **Welcome Screen** com lista de workspaces recentes (fixar/remover/abrir pasta), **Open Local Folder**, modal **Clone Git Repository** (HTTPS/SSH, branch, `--depth 1`) e criação de atalho na Área de Trabalho (`eddy shortcut`, `bin/eddy-welcome.vbs` e tarefa opcional no instalador Inno Setup).
+  - Troca dinâmica de workspace em runtime sem reiniciar o servidor via menu na pílula do projeto na Topbar.
+- **Monorepo Project / Solution Switcher & `.NET Solution View`:**
+  - Descoberta automática de soluções e projetos no repositório Git ancestral (`.sln`/`.slnx`, `.csproj`, Node, Python, Go, Rust, Java, PHP, Ruby, C++), fixação de favoritos e abertura direta de `.sln`/`.slnx` escopando o Explorer aos projetos da solução.
+- **Activity Bar Vertical & Settings em Aba Completa (`settings://eddy`):**
+  - Nova **Activity Bar vertical** estilo VS Code na lateral esquerda com abas dinâmicas de plugins e atalhos rápidos para **Plugins** e **Settings**.
+  - Configurações migradas de modal para **aba completa no editor** com busca instantânea, cards visuais de temas, seções dinâmicas de plugins e salvamento via `Ctrl+S`.
+- **Git Diff Tab Split/Unified (`src/client/git/GitDiffView.ts`):**
+  - Diff agora abre como aba dedicada no editor com alternância **Split (lado a lado) | Unified**, diff intra-linha, navegação por hunks, toggle Wrap, Stage/Unstage direto e suporte a arquivos untracked UTF-16LE/BE.
+- **Filtros Inteligentes no Debug Console:**
+  - Categorias (`All | Errors | App | Console`) e toggles persistidos para ocultar ruído **SQL/EF** e logs verbosos de **HTTP/IIS**.
+- **GitHub Pages Multi-Página, Seletor Interativo dos 6 Temas & Screenshots Limpos (`docs/`):**
+  - Landing page dividida em **8 páginas dedicadas por seção** (`index.html`, `screenshots.html`, `instalacao.html`, `editor.html`, `debug-git.html`, `ia-plugins.html`, `atalhos-config.html`, `privacidade-performance.html`) com navegação unificada, 100% auto-hospedada (zero Google Fonts, CDNs ou trackers).
+  - Substituído o botão simples *Tema Claro / Escuro* por um **seletor interativo com todos os 6 temas nativos do Eddy** (`eddy-dark`, `monokai`, `vscode-dark`, `gloom`, `magic-python`, `eddy-light`), sincronizado via `localStorage` e acompanhado de galeria de screenshots reais de cada tema.
+  - Todos os **16 screenshots** em `docs/assets/screenshots/` foram regerados do zero em um workspace sintético isolado (`eddy-demo`, sem caminhos de usuário, segredos ou dados proprietários), exibindo a Activity Bar vertical, Settings em aba, Git Diff Tab Split, plugin Jira, Debug .NET IIS Express e os 6 temas nativos.
+- **Privacidade, Capacidades Condicionais, Instalação Guiada de LSPs & Governança de Segurança:**
+  - Novo detector local de capacidades (`src/server/environmentCapabilities.ts`, `GET /api/capabilities`): configurações e flags anti-telemetria dependentes de ferramentas opcionais (`.NET SDK`, `PowerShell 7`, `gh` CLI, CLIs de IA) permanecem **inativas** na UI e não são injetadas em subprocessos não relacionados enquanto a dependência não existir no computador (e nunca poluem o processo da aplicação depurada no Debug).
+  - **Instalação guiada e transparente dos LSPs principais (`Settings → LSP Servers`, `GET /api/lsp/install-plans`, `POST /api/lsp/install`):** oferece instalação isolada em `~/.eddy/tools/lsp/` (exibindo pacotes, pré-requisitos, destino e comando exato antes de confirmar) para **Python** (**Pyright** [motor do VS Code/Pylance] e **`pylsp`**), **C# / .NET** (**Microsoft Roslyn LSP** [motor do Visual Studio 2026] e **`csharp-ls`**) e **TypeScript/JavaScript** (`typescript-language-server` + `typescript`); demais linguagens permanecem configuráveis manualmente.
+  - **Recuperação resiliente em falhas de download (`src/server/toolInstallFailure.ts`):** quando qualquer download de dependência (LSPs ou `netcoredbg`) falhar ou ficar indisponível, exibe erro estruturado, passos manuais, link oficial e — **somente se houver um CLI de agente de IA configurado no computador** — botão de busca assistida por IA (sem executar nada sem aprovação).
+  - Corrigida inicialização em **Welcome Mode** para expor `plugins` globais, `shells`, `lspServers`, `debugAdapters` e `capabilities` sem erros `404`, e corrigida sanitização de aspas em argumentos de caminho no CLI Windows (`eddy plugin install "<path>"`).
+  - Guia completo de dependências por funcionalidade ([docs/DEPENDENCIES.md](./docs/DEPENDENCIES.md)), estudo estatístico de desempenho e limites para **Windows 10 + 8 GB RAM + Intel Core i7 6ª geração** ([docs/PERFORMANCE.md](./docs/PERFORMANCE.md)) e seção formal de **Privacidade e Uso de Dados**.
+  - Regras formais de segurança/privacidade ([AGENTS.md](./AGENTS.md) e `.agents/rules/security-and-privacy.md`), scanner automatizado (`npm run check:security` / `npm run check:staged`) e hook Git pré-commit versionado (`.githooks/pre-commit`, ativável via `npm run hooks:install`).
+
+### Alterações & Melhorias (Changed & Fixed)
+- **Extração do Jira para Plugin Oficial (`plugins/eddy-plugin-jira`):** a integração Jira foi removida do núcleo (`src/server/jira/`, `src/client/jira/`) e convertida no plugin instalável oficial `jira`, agora incluindo **Inbox Badge na Activity Bar** com polling periódico configurável (`badgeStatuses`, `pollEnabled`, `pollIntervalMinutes`, `notifyNewTasks`), serviço inter-plugin e slot `jira:issue-detail`.
+- **Hardening de Segurança:** allowlist de namespaces em `ctx.secrets.*Scoped` para plugins, separador `--` e validação de flags em `git clone` na instalação de plugins, proteção de prefixo com separador de diretório em static serving e descoberta de `.md`, sanitização automática de campos sensíveis em `config.plugins.settings`, e `.gitignore` ampliado (`.env*`, `.insights/`, `*.key`, `*.pem`, `.vault.key`, `secrets.json`).
+- **2 Novos Temas Nativos (`gloom` & `magic-python` — 6 temas sincronizados):**
+  - **`Gloom`** (`gloom`): paleta escura musgo/ardósia com coral (`#ff5d38`), esmeralda (`#26a6a6`) e lima (`#bcd42a`), inspirada no clássico *Gloom* de Dayle Rees / Rainglow (licença MIT).
+  - **`MagicPython`** (`magic-python`): paleta carvão moderna com lavanda (`#c792ea`), azul suave (`#7aa2f7`), menta (`#9ece6a`) e ciano (`#7dcfff`), inspirada no *MagicPython / Chromodynamics* da MagicStack (licença MIT).
+- **Performance & Estabilidade:** listagem assíncrona e watcher nativo `fs.watch({ recursive: true })` com batching em `fsService.ts`, event delegation no `FileTree`, **reconciliação incremental na `TabBar`** (troca com 100–250 abas 2,5× mais rápida), **`extractSymbols` assíncrono com guard > 1,2 MB + cache hit O(1) em `EditorPane`** (100k linhas abrindo em ~80 ms sob Skylake `2,5×`), **`content-visibility: auto` + debounce adaptativo no Markdown Preview** (2,2× mais rápido em `.md` de 2k linhas), suporte a monorepos no Claude Code (`--add-dir`), e proteções contra `EPIPE` em stdin (ACP, MCP, DAP, LSP, CLI Agents).
+- **Atalhos & CLI:** adicionado handler funcional para `F6` (Pause Debug), movido `Ctrl+Shift+E` (Explorer) para `main.ts` (funciona mesmo com `debug.enabled: false`), e atualizada a ajuda de `eddy jira --help` com todas as flags suportadas.
+
+---
+
 ## [v0.3.0-beta.1] — 2026-12-09
 
 > **Full Changelog / Diff:** [`v0.2.0-beta.1...v0.3.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.2.0-beta.1...v0.3.0-beta.1)

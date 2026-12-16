@@ -131,10 +131,11 @@ export class MarkdownPreview {
     if (immediate || fileChanged) {
       void execute();
     } else {
+      const debounceMs = this.currentContent.length > 60_000 ? 450 : 120;
       this.renderTimer = window.setTimeout(() => {
         this.renderTimer = null;
         void execute();
-      }, 120);
+      }, debounceMs);
     }
   }
 

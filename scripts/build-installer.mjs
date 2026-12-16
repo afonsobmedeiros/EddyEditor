@@ -146,6 +146,23 @@ function main() {
     'utf8',
   );
 
+  // Silent Windows GUI launcher for Desktop / Start Menu shortcuts (opens Welcome Screen with no console window)
+  fs.writeFileSync(
+    path.join(binDir, 'eddy-welcome.vbs'),
+    [
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      'Set WshShell = CreateObject("WScript.Shell")',
+      'binDir = fso.GetParentFolderName(WScript.ScriptFullName)',
+      'appDir = fso.GetParentFolderName(binDir)',
+      'nodeExe = appDir & "\\runtime\\node.exe"',
+      'cliJs = appDir & "\\dist\\server\\cli.js"',
+      'cmd = """" & nodeExe & """ """ & cliJs & """ --welcome"',
+      'WshShell.Run cmd, 0, False',
+      '',
+    ].join('\r\n'),
+    'utf8',
+  );
+
   if (portableOnly) {
     const outZip = path.join(RELEASE_DIR, `Eddy-${VERSION}-Windows-x64-Portable.zip`);
     fs.rmSync(outZip, { force: true });

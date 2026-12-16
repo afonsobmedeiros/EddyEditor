@@ -72,9 +72,13 @@ export function createGitGutterExtension(filePath: string): Extension {
       constructor(view: EditorView) {
         this.view = view;
         this.unsub = gitClient.onStatusChanged(() => {
-          void this.refresh();
+          queueMicrotask(() => {
+          if (!this.destroyed) void this.refresh();
         });
-        void this.refresh();
+        });
+        queueMicrotask(() => {
+          if (!this.destroyed) void this.refresh();
+        });
       }
 
       update(_update: ViewUpdate) {

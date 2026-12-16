@@ -9,6 +9,7 @@ import type {
   AiToolKind,
 } from '../../../shared/types.js';
 import type { ProviderStreamRequest, ProviderStreamResult } from './types.js';
+import { getPrivacyTelemetryEnv } from '../../privacyEnv.js';
 
 function killProcessTree(child: ChildProcessWithoutNullStreams) {
   const pid = child.pid;
@@ -180,6 +181,40 @@ function summarizeToolResultContent(content: unknown): string {
   return '';
 }
 
+/**
+ * Finds the enclosing Git repository root when Eddy is opened in a monorepo subfolder
+ * (e.g. `acme-monorepo/services/OrderService` -> `acme-monorepo`),
+ * so Claude Code can be given `--add-dir <repoRoot>` for sibling projects in the same repo.
+ */
+function findEnclosingGitRoot(workspaceRoot?: string): string | null {
+  if (!workspaceRoot) return null;
+  try {
+    const resolvedWs = path.resolve(workspaceRoot);
+    let cur = resolvedWs;
+    for (let depth = 0; depth < 16; depth++) {
+      if (fs.existsSync(path.join(cur, '.git'))) {
+        return cur.toLowerCase() !== resolvedWs.toLowerCase() ? cur : null;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+    // ignore fs errors
+  }
+  return null;
+}
+
+function isPathInsideDir(parentDir: string | null | undefined, targetPath: string | undefined): boolean {
+  if (!parentDir || !targetPath) return false;
+  try {
+    const rel = path.relative(path.resolve(parentDir), path.resolve(targetPath));
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
 export async function streamCliAgent(
   req: ProviderStreamRequest,
 ): Promise<ProviderStreamResult> {
@@ -198,6 +233,11 @@ export async function streamCliAgent(
   const prompt = buildEffectivePrompt(req, canResume);
   const extraArgs = req.profile.cliArgs || [];
   const useInteractiveClaudeControl = preset === 'claude' && Boolean(req.requestApproval);
+  const enclosingGitRoot = preset === 'claude' ? findEnclosingGitRoot(req.workspaceRoot) : null;
+  const monorepoAddDirArgs =
+    enclosingGitRoot && !extraArgs.some((a) => a.toLowerCase() === enclosingGitRoot.toLowerCase())
+      ? ['--add-dir', enclosingGitRoot]
+      : [];
 
   let args: string[];
   if (preset === 'antigravity') {
@@ -224,6 +264,7 @@ export async function streamCliAgent(
         'stdio',
         '--permission-prompts',
         'host',
+        ...monorepoAddDirArgs,
         ...(req.profile.model ? ['--model', req.profile.model] : []),
         ...(canResume && req.cliSessionId ? ['--resume', req.cliSessionId] : []),
         ...extraArgs,
@@ -233,6 +274,7 @@ export async function streamCliAgent(
         '--output-format',
         'stream-json',
         '--verbose',
+        ...monorepoAddDirArgs,
         ...(req.profile.model ? ['--model', req.profile.model] : []),
         ...(canResume && req.cliSessionId ? ['--resume', req.cliSessionId] : []),
         ...extraArgs,
@@ -280,7 +322,19 @@ export async function streamCliAgent(
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: isBatchScript,
       windowsHide: true,
-      env: { ...process.env },
+      env: {
+        ...process.env,
+        ...(preset === 'gemini-cli'
+          ? getPrivacyTelemetryEnv(req.privacy, { scope: 'gemini-cli' })
+          : preset === 'claude'
+            ? getPrivacyTelemetryEnv(req.privacy, { scope: 'claude-cli' })
+            : {}),
+      },
+    });
+
+    // Prevent unhandled async EPIPE errors when the CLI closes stdin before a control_response is written
+    child.stdin.on('error', () => {
+      // ignore EPIPE / closed pipe
     });
 
     if (useInteractiveClaudeControl) {
@@ -291,6 +345,9 @@ export async function streamCliAgent(
             type: 'user',
             message: { role: 'user', content: prompt },
           }) + '\n',
+          () => {
+            // ignore async EPIPE on write callback
+          },
         );
       } catch {
         // ignore write failure; child.on('close') will surface error
@@ -349,7 +406,7 @@ export async function streamCliAgent(
     };
 
     const sendClaudeControlResponse = (requestId: string, body: Record<string, unknown>) => {
-      if (!child.stdin.writable) return;
+      if (child.killed || child.exitCode !== null || child.stdin.destroyed || !child.stdin.writable) return;
       try {
         child.stdin.write(
           JSON.stringify({
@@ -360,6 +417,9 @@ export async function streamCliAgent(
               response: body,
             },
           }) + '\n',
+          () => {
+            // ignore async EPIPE if Claude Code exited before receiving the response
+          },
         );
       } catch {
         // ignore closed stdin
@@ -378,35 +438,64 @@ export async function streamCliAgent(
       const toolKind = classifyClaudeToolKind(toolName);
       const filePath = extractFilePathFromInput(input, req.workspaceRoot);
       const title = buildToolTitle(toolName, input, description, req.workspaceRoot);
+      const permissionSuggestions = Array.isArray(cr.permission_suggestions)
+        ? (cr.permission_suggestions.filter((s) => s && typeof s === 'object') as Array<Record<string, unknown>>)
+        : [];
+      const addDirSuggestions = permissionSuggestions.filter((s) => s.type === 'addDirectories');
+      const rawInputPath =
+        typeof input.file_path === 'string'
+          ? input.file_path
+          : typeof input.path === 'string'
+            ? input.path
+            : undefined;
+      const isOutsideAllowedRoots = Boolean(
+        rawInputPath &&
+          path.isAbsolute(rawInputPath) &&
+          !isPathInsideDir(req.workspaceRoot, rawInputPath) &&
+          !isPathInsideDir(enclosingGitRoot, rawInputPath),
+      );
 
-      // Ask mode: allow read-only tools automatically, reject writes/commands
+      const allowWithOptionalDirs = (includeAllSuggestions: boolean) => {
+        const updatedPermissions = includeAllSuggestions
+          ? permissionSuggestions
+          : addDirSuggestions;
+        sendClaudeControlResponse(requestId, {
+          behavior: 'allow',
+          updatedInput: input,
+          ...(updatedPermissions.length > 0 ? { updatedPermissions } : {}),
+        });
+      };
+
+      // Ask mode: allow in-repo read-only tools automatically, prompt for external dirs, reject writes/commands
       if (req.mode === 'ask') {
-        if (toolKind === 'read') {
-          sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
-        } else {
+        if (toolKind === 'read' && !isOutsideAllowedRoots && addDirSuggestions.length === 0) {
+          allowWithOptionalDirs(false);
+          return;
+        }
+        if (toolKind !== 'read') {
           sendClaudeControlResponse(requestId, {
             behavior: 'deny',
             message: 'Ask mode is read-only. Switch to Agent mode to allow file writes or commands.',
           });
+          return;
         }
-        return;
       }
 
-      // Agent mode: auto-allow reads and user-configured/session-approved kinds
-      if (toolKind === 'read') {
-        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+      // Agent mode: auto-allow in-repo reads and user-configured/session-approved kinds
+      if (toolKind === 'read' && !isOutsideAllowedRoots && addDirSuggestions.length === 0) {
+        allowWithOptionalDirs(false);
         return;
       }
-      if (toolKind === 'edit' && (req.autoApproveEdits || sessionAllowedKinds.has('edit'))) {
-        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+      if (toolKind === 'edit' && (req.autoApproveEdits || sessionAllowedKinds.has('edit')) && !isOutsideAllowedRoots) {
+        allowWithOptionalDirs(false);
         return;
       }
       if (toolKind === 'execute' && (req.autoApproveCommands || sessionAllowedKinds.has('execute'))) {
-        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+        allowWithOptionalDirs(false);
         return;
       }
-      if (sessionAllowedKinds.has(toolKind)) {
-        sendClaudeControlResponse(requestId, { behavior: 'allow', updatedInput: input });
+      if (sessionAllowedKinds.has(toolKind) && !isOutsideAllowedRoots && addDirSuggestions.length === 0) {
+        allowWithOptionalDirs(false);
         return;
       }
 
@@ -459,10 +548,8 @@ export async function streamCliAgent(
           }
           record.status = 'running';
           req.onToolUpdate?.({ ...record });
-          sendClaudeControlResponse(requestId, {
-            behavior: 'allow',
-            updatedInput: input,
-          });
+          // Forward addDirectories (or all suggestions on Approve Always) so Claude Code actually grants directory access!
+          allowWithOptionalDirs(decision.decision === 'allow_always');
         }
       } catch {
         record.approvalId = undefined;

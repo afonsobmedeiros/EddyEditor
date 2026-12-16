@@ -97,7 +97,7 @@ export interface JiraConfig {
   email: string;
   /** Optional environment variable name to resolve token from (e.g. JIRA_TOKEN) */
   tokenEnv: string;
-  /** Default project key (e.g. PIR, BRAZ) */
+  /** Default project key (e.g. PROJ, APP) */
   defaultProject: string;
   /** Default JQL query for the sidebar */
   defaultJql: string;
@@ -107,6 +107,14 @@ export interface JiraConfig {
   branchPrefix: string;
   /** Safety toggle: when false, blocks all write actions (create/edit/transition/comment/assign) */
   allowWriteActions: boolean;
+  /** Status names counted in the Activity Bar badge & monitored for new-task notifications (default: ["Backlog", "To Do"]) */
+  badgeStatuses?: string[];
+  /** Enable periodic background polling for newly assigned tasks in badgeStatuses (default: true) */
+  pollEnabled?: boolean;
+  /** Background polling interval in minutes (default: 5, range 1–60) */
+  pollIntervalMinutes?: number;
+  /** Show a toast notification whenever a new task assigned to me arrives in badgeStatuses (default: true) */
+  notifyNewTasks?: boolean;
   /** AI Insights & Autonomous Development workflow settings */
   workflow?: JiraWorkflowConfig;
 }

@@ -1,0 +1,14 @@
+#!/bin/sh
+# EddyEditor pre-commit security gate
+# Blocks commits containing secrets, tokens, forbidden files, corporate emails, or proprietary references.
+
+echo "[pre-commit] Running EddyEditor security & sensitive data check..."
+node scripts/check-sensitive-data.mjs --staged
+status=$?
+
+if [ $status -ne 0 ]; then
+  echo "[pre-commit] Commit blocked by security gate. See AGENTS.md for guidelines."
+  exit $status
+fi
+
+exit 0

@@ -1,92 +1,9 @@
 /* ==========================================================================
-   Unified Sidebar Tabs (Explorer | Debug | Git) & Isolated Git Plugin Styles
+   Isolated Git Plugin Styles (Activity Bar tabs live in styles.css)
    ========================================================================== */
 
-.sidebar-tabs {
-  container-type: inline-size;
-  display: flex;
-  align-items: stretch;
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-app);
-  padding: 0 3px;
-  gap: 2px;
-}
-
-@container (max-width: 215px) {
-  .sidebar-tab-btn .eddy-icon {
-    display: none;
-  }
-}
-
-.sidebar-tab-btn {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 6px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--fg-muted);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.sidebar-tab-btn.hidden {
-  display: none;
-}
-
-.sidebar-tab-btn .eddy-icon {
-  flex-shrink: 0;
-  opacity: 0.8;
-}
-
-.sidebar-tab-btn:hover {
-  background: var(--bg-hover);
-  color: var(--fg);
-}
-
-.sidebar-tab-btn.active {
-  background: var(--bg-panel);
-  border-bottom-color: var(--accent);
-  color: var(--fg);
-}
-
-.sidebar-tab-btn.active .eddy-icon {
-  color: var(--accent);
-  opacity: 1;
-}
-
-.git-tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: rgba(88, 166, 255, 0.22);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
 .git-tab-badge.hidden {
-  display: none;
+  display: none !important;
 }
 
 /* Git Sidebar Root */
@@ -534,6 +451,32 @@
 .git-op-btn.danger:hover {
   border-color: rgba(248, 81, 73, 0.65);
   color: #f85149;
+}
+
+.git-op-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--fg-dim);
+}
+
+.git-op-count.up.has-count {
+  background: rgba(63, 185, 80, 0.22);
+  color: #4ade80;
+}
+
+.git-op-count.down.has-count {
+  background: rgba(88, 166, 255, 0.24);
+  color: #60a5fa;
 }
 
 /* Filter Bar inside Changes */
@@ -1307,6 +1250,106 @@
   color: var(--accent);
 }
 
+/* Full Editor-Area Git Diff Tab View */
+.git-diff-view-host {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  color: var(--fg);
+  z-index: 6;
+  overflow: hidden;
+}
+
+.git-diff-view-host.hidden {
+  display: none !important;
+}
+
+.git-diff-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.gh-diff-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.gh-diff-dirname {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-diff-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-editor);
+}
+
+.git-diff-view .btn-secondary {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.git-diff-view .btn-secondary:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.gh-hunk-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.gh-hunk-nav.hidden {
+  display: none !important;
+}
+
+.gh-hunk-btn {
+  width: 24px;
+  padding: 0 !important;
+  justify-content: center;
+}
+
+.gh-hunk-counter {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+  min-width: 32px;
+  text-align: center;
+}
+
+.gh-hunk-row.active-hunk td {
+  background: rgba(88, 166, 255, 0.2) !important;
+}
+
 /* GitHub-Style Diff Viewer Modal (Split & Unified) */
 .gh-diff-modal-header {
   flex-wrap: wrap;
@@ -1611,19 +1654,21 @@
   );
 }
 
-/* GitHub Intra-line word/char emphasis */
+/* GitHub/VS Code Intra-line word/token emphasis (crisp high-contrast highlights) */
 .gh-inline-add {
-  background: rgba(46, 160, 67, 0.44);
-  color: inherit;
-  border-radius: 2px;
-  padding: 0 1px;
+  background: rgba(46, 160, 67, 0.56);
+  box-shadow: inset 0 0 0 1px rgba(63, 185, 80, 0.55);
+  color: #e6ffec;
+  border-radius: 3px;
+  padding: 0 1.5px;
 }
 
 .gh-inline-del {
-  background: rgba(248, 81, 73, 0.44);
-  color: inherit;
-  border-radius: 2px;
-  padding: 0 1px;
+  background: rgba(248, 81, 73, 0.56);
+  box-shadow: inset 0 0 0 1px rgba(248, 81, 73, 0.6);
+  color: #ffebe9;
+  border-radius: 3px;
+  padding: 0 1.5px;
 }
 
 /* GitHub Light Theme Palette */
@@ -1680,11 +1725,15 @@
 }
 
 [data-theme='eddy-light'] .gh-inline-add {
-  background: #abf2bc;
+  background: #8ee5a4;
+  box-shadow: inset 0 0 0 1px rgba(26, 127, 55, 0.35);
+  color: #111827;
 }
 
 [data-theme='eddy-light'] .gh-inline-del {
-  background: #ff818266;
+  background: #ff9e9d;
+  box-shadow: inset 0 0 0 1px rgba(207, 34, 46, 0.35);
+  color: #111827;
 }
 
 [data-theme='eddy-light'] .gh-ln.empty,

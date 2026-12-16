@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Screenshots &amp; Temas — Eddy Editor</title>
+    <meta
+      name="description"
+      content="Galeria de screenshots reais do Eddy Editor (Activity Bar, AI Chat, Ctrl+K, Markdown GFM, Git Diff Tab, Debug .NET IIS, Jira Plugin) e os 6 temas nativos sincronizados."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.3.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="./index.html">Início</a>
+          <a href="./screenshots.html" class="active">Screenshots &amp; Temas</a>
+          <a href="./instalacao.html">Instalação &amp; CLI</a>
+          <a href="./editor.html">Editor &amp; LSP</a>
+          <a href="./debug-git.html">Debug &amp; Git</a>
+          <a href="./ia-plugins.html">IA &amp; Plugins</a>
+          <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+          <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-label="Abrir menu">
+            Menu
+          </button>
+          <div class="theme-picker" id="theme-picker"></div>
+          <a class="icon-btn" href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-hero">
+        <div class="breadcrumb"><a href="./index.html">Início</a> <span>/</span> <span>Screenshots &amp; Temas</span></div>
+        <h1>Screenshots &amp; Galeria dos 6 Temas</h1>
+        <p>
+          Capturas reais geradas em um workspace de demonstração 100% isolado e sem dados sensíveis. Clique em qualquer imagem
+          para ampliar em alta resolução ou aplique qualquer um dos 6 temas nativos diretamente nesta página.
+        </p>
+      </section>
+
+      <section class="showcase" id="funcionalidades" aria-label="Screenshots das principais funcionalidades">
+        <div class="section-heading">
+          <h2>Principais Funcionalidades em Ação</h2>
+          <p>Activity Bar vertical, Settings em aba, Git Diff Split, Jira Plugin, Debug .NET IIS Express e AI Chat/Ctrl+K.</p>
+        </div>
+
+        <div class="showcase-grid">
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/01-editor-ai-chat.png"
+              data-lightbox-caption="Editor + AI Chat & Agent (Ctrl+L): Activity Bar vertical, cards colapsáveis de Thinking, regras de projeto e inserção rápida de código."
+            >
+              <img src="./assets/screenshots/01-editor-ai-chat.png" alt="Editor CodeMirror 6 e painel AI Chat com Thinking" loading="eager" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>AI Chat &amp; Agent Mode</h3>
+                <span class="badge">Ctrl+L</span>
+              </div>
+              <p>
+                Painel acoplável com streaming, cards de raciocínio (<em>Thinking</em>), contexto automático do arquivo ativo,
+                regras (<code>.eddy/rules.md</code>) e inserção de código com 1 clique.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/02-ctrl-k-inline-edit.png"
+              data-lightbox-caption="Ctrl+K AI Inline Edit: descreva a alteração, revise o unified diff colorido diretamente sobre o código e aceite com Ctrl+Enter preservando o Ctrl+Z nativo."
+            >
+              <img src="./assets/screenshots/02-ctrl-k-inline-edit.png" alt="Overlay Ctrl+K de edição inline com diff colorido" loading="eager" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Edição Inline com IA &amp; Diff</h3>
+                <span class="badge">Ctrl+K</span>
+              </div>
+              <p>
+                Overlay flutuante sobre o CodeMirror 6 com unified diff colorido e aplicação segura mantendo o
+                <code>Ctrl+Z</code> nativo do editor.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/07-git-source-control.png"
+              data-lightbox-caption="Git Source Control (Ctrl+Shift+G) + Git Diff Tab (Split): comparação lado a lado com destaque intra-linha, Stage/Unstage direto e 10 operações Git agrupadas."
+            >
+              <img src="./assets/screenshots/07-git-source-control.png" alt="Aba Git Source Control do Eddy com Git Diff Tab Split" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Git Source Control &amp; Diff Tab</h3>
+                <span class="badge">Ctrl+Shift+G</span>
+              </div>
+              <p>
+                Visualizador de diff em aba dedicada (<strong>Split | Unified</strong>), destaque intra-linha, suporte a
+                monorepos (<code>Repo | Folder</code>) e 10 operações Git agrupadas.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/08-jira-integration.png"
+              data-lightbox-caption="Plugin Oficial eddy-plugin-jira (Ctrl+Shift+J): Activity Bar com Inbox Badge, Original Estimate, Log Work, pasta .insights/<KEY>/ e aprovação humana para Desenvolver Task."
+            >
+              <img src="./assets/screenshots/08-jira-integration.png" alt="Plugin oficial Jira no Eddy com Insights aprovados e Log Work" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Plugin Jira, Insights &amp; Log Work</h3>
+                <span class="badge">Ctrl+Shift+J</span>
+              </div>
+              <p>
+                Gerencie tasks, acompanhe o Inbox Badge, registre horas (<strong>Log Work</strong>) e revise os arquivos em
+                <code>.insights/&lt;KEY&gt;/</code> antes de liberar <strong>Desenvolver Task</strong>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/09-dotnet-iis-debug.png"
+              data-lightbox-caption="Depuração .NET Web com IIS Express & Local IIS (w3wp.exe): detecção automática de IIS Express + AspNetCoreModuleV2, applicationhost.config temporário e templates 1-clique."
+            >
+              <img src="./assets/screenshots/09-dotnet-iis-debug.png" alt="Modal de Launch Profiles do Eddy configurado para .NET IIS Express" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Debug .NET: IIS Express &amp; w3wp</h3>
+                <span class="badge">F5 / IIS</span>
+              </div>
+              <p>
+                Detecta <strong>IIS Express</strong> e <code>AspNetCoreModuleV2</code> automaticamente, gera
+                <code>applicationhost.config</code> temporário e faz attach em <code>w3wp.exe</code>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/03-markdown-split-preview.png"
+              data-lightbox-caption="GitHub Flavored Markdown Split Preview (Ctrl+Shift+M): GitHub Alerts [!TIP], checklists, tabelas, highlight.js, KaTeX e Mermaid lado a lado."
+            >
+              <img src="./assets/screenshots/03-markdown-split-preview.png" alt="Preview lado a lado de Markdown estilo GitHub" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Markdown Preview (GFM)</h3>
+                <span class="badge">Ctrl+Shift+M</span>
+              </div>
+              <p>
+                Modos <code>Code | Split | Preview</code> com GitHub Alerts, tabelas, checklists, blocos de código,
+                KaTeX e diagramas Mermaid sob demanda.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/04-debug-tab-breakpoints.png"
+              data-lightbox-caption="Aba Run & Debug (Ctrl+Shift+D): perfis Plug & Play para Python, Node/TS, C# e Ruby com Variables, Watch, Call Stack e Breakpoints."
+            >
+              <img src="./assets/screenshots/04-debug-tab-breakpoints.png" alt="Aba Run & Debug na sidebar do Eddy" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Run &amp; Debug (DAP)</h3>
+                <span class="badge">F5 / Ctrl+Shift+D</span>
+              </div>
+              <p>
+                Painel dedicado na Activity Bar com perfis Plug &amp; Play, seletor de ambiente Python na barra de status e
+                filtros inteligentes no Debug Console.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/05-split-terminal.png"
+              data-lightbox-caption="Split Editor Side-by-Side (Ctrl+\) combinado com Terminal Integrado PTY multi-instância (Ctrl+')."
+            >
+              <img src="./assets/screenshots/05-split-terminal.png" alt="Split View com terminal integrado PTY" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Split View &amp; Terminal Integrado</h3>
+                <span class="badge">Ctrl+\ &bull; Ctrl+'</span>
+              </div>
+              <p>
+                Compare dois arquivos lado a lado enquanto executa builds e testes no terminal PTY multi-aba com PowerShell,
+                CMD, Git Bash ou WSL.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/10-settings-themes.png"
+              data-lightbox-caption="Settings em Aba Completa (Ctrl+,): busca instantânea, escopo Global/Workspace, visualização JSON e cartões visuais dos 6 temas nativos."
+            >
+              <img src="./assets/screenshots/10-settings-themes.png" alt="Settings em aba completa com cartões dos 6 temas do Eddy" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>Settings em Aba &amp; Seletor de Temas</h3>
+                <span class="badge">Ctrl+,</span>
+              </div>
+              <p>
+                Aba <code>settings://eddy</code> com busca em tempo real, alternador Global/Workspace/JSON e preview visual dos
+                <strong>6 temas sincronizados</strong>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <button
+              type="button"
+              class="shot-thumb"
+              data-lightbox-src="./assets/screenshots/06-ai-settings-autoimport.png"
+              data-lightbox-caption="Configurações de IA, Regras e Cofre Seguro: escopo de histórico (Project/Editor), regras .eddy/rules.md, MCP e segredos criptografados em ~/.eddy/secrets.json."
+            >
+              <img src="./assets/screenshots/06-ai-settings-autoimport.png" alt="Configurações de AI Chat, Regras e Cofre Seguro no Eddy" loading="lazy" />
+            </button>
+            <figcaption class="shot-caption">
+              <div class="shot-meta">
+                <h3>AI Settings, Regras &amp; Cofre Seguro</h3>
+                <span class="badge">AES-256-GCM</span>
+              </div>
+              <p>
+                Configure provedores HTTP/CLI, políticas de aprovação, regras de projeto e servidores MCP com chaves isoladas em
+                <code>~/.eddy/secrets.json</code>.
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="themes-strip" id="temas" aria-label="Galeria completa dos 6 temas do Eddy">
+        <div class="section-heading">
+          <h2>Galeria Completa dos 6 Temas do Eddy</h2>
+          <p>
+            Todos os temas sincronizam o editor CodeMirror 6, a interface completa, o terminal integrado (<code>xterm.js</code>)
+            e os cartões de Configurações. Clique em <strong>Aplicar no site</strong> para experimentar cada paleta aqui mesmo.
+          </p>
+        </div>
+
+        <div class="themes-grid">
+          <article class="theme-showcase-card" data-theme-card="eddy-dark">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-eddy-dark.png" data-lightbox-caption="Eddy Dark (eddy-dark) — Tema padrão inspirado no Zed.">
+              <img src="./assets/screenshots/theme-eddy-dark.png" alt="Eddy Dark em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>Eddy Dark</h3>
+                <span class="badge">eddy-dark</span>
+              </div>
+              <p class="theme-card-desc">Fundo ardósia profundo (<code>#14171d</code>), azul suave (<code>#61afef</code>) e verde menta.</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#14171d"></span><span style="background:#61afef"></span><span style="background:#98c379"></span><span style="background:#c678dd"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="eddy-dark">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="theme-showcase-card" data-theme-card="monokai">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-monokai.png" data-lightbox-caption="Monokai (monokai) — Clássico inspirado no Sublime Text.">
+              <img src="./assets/screenshots/theme-monokai.png" alt="Monokai em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>Monokai</h3>
+                <span class="badge">monokai</span>
+              </div>
+              <p class="theme-card-desc">Fundo oliva escuro (<code>#23241f</code>), verde lima (<code>#a6e22e</code>) e magenta vivo.</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#23241f"></span><span style="background:#a6e22e"></span><span style="background:#f92672"></span><span style="background:#66d9ef"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="monokai">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="theme-showcase-card" data-theme-card="vscode-dark">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-vscode-dark.png" data-lightbox-caption="VS Code Dark+ (vscode-dark) — Visual familiar Dark+.">
+              <img src="./assets/screenshots/theme-vscode-dark.png" alt="VS Code Dark+ em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>VS Code Dark+</h3>
+                <span class="badge">vscode-dark</span>
+              </div>
+              <p class="theme-card-desc">Fundo neutro (<code>#1e1e1e</code>) com azul clássico (<code>#007acc</code>) e strings terracota.</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#1e1e1e"></span><span style="background:#569cd6"></span><span style="background:#ce9178"></span><span style="background:#4ec9b0"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="vscode-dark">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="theme-showcase-card" data-theme-card="gloom">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-gloom.png" data-lightbox-caption="Gloom (gloom) — Inspirado no Gloom de Dayle Rees / Rainglow (licença MIT).">
+              <img src="./assets/screenshots/theme-gloom.png" alt="Gloom em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>Gloom</h3>
+                <span class="badge">gloom &bull; MIT</span>
+              </div>
+              <p class="theme-card-desc">Fundo musgo escuro (<code>#232a24</code>), coral (<code>#ff5d38</code>), lima (<code>#bcd42a</code>) e esmeralda.</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#232a24"></span><span style="background:#26a6a6"></span><span style="background:#ff5d38"></span><span style="background:#bcd42a"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="gloom">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="theme-showcase-card" data-theme-card="magic-python">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-magic-python.png" data-lightbox-caption="MagicPython (magic-python) — Inspirado no MagicPython / Chromodynamics da MagicStack (licença MIT).">
+              <img src="./assets/screenshots/theme-magic-python.png" alt="MagicPython em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>MagicPython</h3>
+                <span class="badge">magic-python &bull; MIT</span>
+              </div>
+              <p class="theme-card-desc">Fundo carvão (<code>#1e1f26</code>), lavanda (<code>#c792ea</code>), menta (<code>#9ece6a</code>) e azul suave.</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#1e1f26"></span><span style="background:#c792ea"></span><span style="background:#9ece6a"></span><span style="background:#7aa2f7"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="magic-python">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="theme-showcase-card" data-theme-card="eddy-light">
+            <button type="button" class="shot-thumb" data-lightbox-src="./assets/screenshots/theme-eddy-light.png" data-lightbox-caption="Eddy Light (eddy-light) — Tema claro para leitura diurna.">
+              <img src="./assets/screenshots/theme-eddy-light.png" alt="Eddy Light em código Python" loading="lazy" />
+            </button>
+            <div class="theme-card-body">
+              <div class="theme-card-head">
+                <h3>Eddy Light</h3>
+                <span class="badge">eddy-light</span>
+              </div>
+              <p class="theme-card-desc">Superfície clara (<code>#fafbfc</code>) com contraste suave e azul GitHub (<code>#0969da</code>).</p>
+              <div class="theme-card-footer">
+                <div class="theme-palette-dots"><span style="background:#fafbfc"></span><span style="background:#0969da"></span><span style="background:#1a7f37"></span><span style="background:#8250df"></span></div>
+                <button type="button" class="btn btn-secondary btn-sm" data-apply-theme="eddy-light">Aplicar no site</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <nav class="page-pager" aria-label="Paginação">
+        <a class="pager-link prev" href="./index.html">
+          <span class="pager-label">&larr; Anterior</span>
+          <span class="pager-title">Início</span>
+        </a>
+        <a class="pager-link next" href="./instalacao.html">
+          <span class="pager-label">Próxima &rarr;</span>
+          <span class="pager-title">Instalação, CLI &amp; Welcome</span>
+        </a>
+      </nav>
+    </main>
+
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Visualização ampliada do screenshot">
+      <button type="button" class="lightbox-close" id="lightbox-close">Fechar (Esc)</button>
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </div>
+
+    <footer class="footer">
+      <div class="footer-nav">
+        <a href="./index.html">Início</a>
+        <a href="./screenshots.html">Screenshots</a>
+        <a href="./instalacao.html">Instalação</a>
+        <a href="./editor.html">Editor &amp; LSP</a>
+        <a href="./debug-git.html">Debug &amp; Git</a>
+        <a href="./ia-plugins.html">IA &amp; Plugins</a>
+        <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+        <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+      </div>
+      <p>
+        Eddy v0.3.0-beta.1 &bull;
+        <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">Repositório GitHub</a>
+        &bull;
+        <a href="https://github.com/afonsobmedeiros/EddyEditor/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      </p>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

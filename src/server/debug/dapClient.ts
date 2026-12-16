@@ -117,6 +117,9 @@ export class DapClient extends EventEmitter {
       });
     }
 
+    this.proc.stdin.on('error', () => {
+      // ignore EPIPE on closed DAP stdin
+    });
     this.proc.stdout.on('data', (chunk: Buffer) => this.handleChunk(chunk));
     this.proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
@@ -177,9 +180,13 @@ export class DapClient extends EventEmitter {
     const frame = Buffer.concat([header, body]);
 
     if (this.socket && !this.socket.destroyed) {
-      this.socket.write(frame);
-    } else if (this.proc && !this.proc.killed && this.proc.stdin.writable) {
-      this.proc.stdin.write(frame);
+      this.socket.write(frame, () => {
+        // ignore async write error
+      });
+    } else if (this.proc && !this.proc.killed && this.proc.exitCode === null && !this.proc.stdin.destroyed && this.proc.stdin.writable) {
+      this.proc.stdin.write(frame, () => {
+        // ignore async EPIPE
+      });
     }
   }
 

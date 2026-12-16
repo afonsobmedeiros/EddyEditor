@@ -74,43 +74,62 @@
 ## 2. Repository Map
 
 ```text
-C:\Projetos\WebCodeEditor
+EddyEditor/
+├── AGENTS.md                       # Formal security, privacy & pre-commit rules
+├── .agents/rules/                  # Always-on agent security & privacy rules
+├── .githooks/pre-commit            # Pre-commit sensitive data validator hook
 ├── README.md                       # GitHub-ready project overview & usage guide
+├── CHANGELOG.md                    # Release notes & unreleased changes
 ├── context.md                      # AI-friendly living architecture & API reference (this file)
 ├── package.json                    # Scripts, deps, bin: { "eddy": "./dist/server/cli.js" }
 ├── tsconfig.json                   # Client + shared TS check
 ├── tsconfig.server.json            # Server + shared TS compilation -> dist/
 ├── vite.config.ts                  # Client build -> dist/public/
 ├── index.html                      # SPA entry HTML
+├── docs/                           # GitHub Pages site (index.html, style.css, DEPENDENCIES.md, screenshots)
+├── installer/eddy.iss              # Inno Setup 6 Windows standalone installer
+├── scripts/
+│   ├── build-installer.mjs         # Windows installer & --portable ZIP builder
+│   ├── build-plugins.mjs           # esbuild bundler for official TypeScript plugins
+│   ├── check-sensitive-data.mjs    # Security scanner (--staged / --all) for secrets & proprietary leaks
+│   └── generate-icons.mjs          # Headless Chromium SVG -> ICO/PNG generator
+├── plugins/
+│   ├── eddy-plugin-jira/           # Official installable Jira + AI Insights + Inbox/Polling plugin (`jira`)
+│   └── eddy-plugin-jira-github/    # Official dependent Jira × Git & GitHub Intelligence plugin (`jira-github-bridge`)
 └── src/
     ├── shared/
-    │   ├── types.ts                # Shared config, FS, shell, terminal, LSP & WS protocol contracts
+    │   ├── types.ts                # Shared config (incl. privacy), FS, shell, terminal, LSP & WS protocol contracts
     │   ├── debugTypes.ts           # Isolated Debug, IIS Express/Local IIS & DAP protocol contracts
     │   ├── aiTypes.ts              # Isolated AI Chat, multi-provider & WS protocol contracts
     │   ├── gitTypes.ts             # Isolated Git Source Control contracts
-    │   └── jiraTypes.ts            # Isolated Jira Integration, Worklog & AI Insights workflow contracts
+    │   ├── jiraTypes.ts            # Shared Jira Integration, Worklog & AI Insights workflow contracts
+    │   └── pluginTypes.ts          # Full-stack Plugin manifest, runtime, slot & settings contracts
     ├── server/
-    │   ├── cli.ts                  # `eddy` CLI argument parser, `eddy jira` dispatch, server boot, auto-shutdown, browser launch
-    │   ├── config.ts               # Deep-merge global (~/.eddy/config.json) + workspace (.eddy/config.json) + secret sanitization
+    │   ├── cli.ts                  # `eddy` CLI parser, Welcome/Solution launch, `eddy plugin`, `eddy shortcut`, plugin CLI dispatch
+    │   ├── config.ts               # Deep-merge global + workspace config, privacy defaults & secret sanitization
+    │   ├── privacyEnv.ts           # Third-party telemetry opt-out env helper (DO_NOT_TRACK, DOTNET, PowerShell, gh, AI CLIs)
     │   ├── secretsVault.ts         # Unified AES-256-GCM + Windows DPAPI/PBKDF2 encrypted vault (~/.eddy/secrets.json v2)
+    │   ├── workspaceRegistry.ts    # Recent workspaces, native OS folder browse, Git clone & Desktop shortcut creator
+    │   ├── projectDiscovery.ts     # Monorepo solution/project scanner (.sln/.slnx, Node, Python, Go, Rust, Java, etc.)
     │   ├── browser.ts              # Installed browser detector & default/custom/--app launcher
-    │   ├── server.ts               # Localhost-only (127.0.0.1) HTTP + authenticated WS server + idle auto-shutdown
-    │   ├── fsService.ts            # Path-safe FS CRUD, lazy tree, search, .gitignore (+ parent inheritance), chokidar watcher
+    │   ├── server.ts               # Localhost-only (127.0.0.1) HTTP + authenticated WS server + dynamic workspace switching
+    │   ├── fsService.ts            # Path-safe FS CRUD, async lazy tree, .gitignore inheritance, native fs.watch/chokidar
     │   ├── shells.ts               # Cross-platform installed shell auto-detection + custom profiles
-    │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay ring buffer + Python venv injection
+    │   ├── terminalManager.ts      # Multi-instance node-pty session manager + 150KB replay buffer + venv & privacy env injection
     │   ├── pythonEnv.ts            # Python virtualenv detector (workspace, Poetry, Conda, Pipenv, Pyenv, System) + OS browse dialog
     │   ├── lspManager.ts           # Lazy JSON-RPC 2.0 LSP bridge (incl. Roslyn Pull Diagnostics) & installed server auto-detector
     │   ├── debug/                  # Isolated backend Debug plugin (index, adapters, dapClient, nodeDapBridge, launchProfiles, iisSupport, netcoredbgInstaller, debugManager)
-    │   ├── ai/                     # Isolated backend AI plugin (index, aiManager, agentRunner, acpClient, toolRegistry, mcpClient, rulesLoader, chatStore, secrets, discovery, providers/{openaiCompat,anthropic,gemini,cliAgent})
-    │   ├── git/                    # Isolated backend Git plugin (index, gitService)
-    │   └── jira/                   # Isolated backend Jira plugin (index, jiraService, jiraInsights, jiraCli)
+    │   ├── ai/                     # Isolated backend AI plugin (index, aiManager, agentRunner, acpClient, toolRegistry, mcpClient, rulesLoader, chatStore, secrets, discovery, providers/*)
+    │   ├── git/                    # Native backend Git Source Control (index, gitService)
+    │   └── plugins/                # Full-stack Plugin Manager (index, pluginManager, pluginCli, pluginScaffold)
     └── client/
-        ├── main.ts                 # SPA bootstrap, split layout, shortcuts, component, Git, Jira & LSP wiring
+        ├── main.ts                 # SPA bootstrap, Vertical Activity Bar, split layout, shortcuts, Welcome & Plugin wiring
         ├── api.ts                  # Authenticated fetch wrapper + auto-reconnecting WS client + closing beacon
-        ├── state.ts                # Reactive application state store (tabs, split panes, config)
-        ├── icons.ts                # Crisp zero-dependency Lucide-style SVG icons for menus, explorer, tabs, Git, Jira & AI panel
+        ├── state.ts                # Reactive application state store (tabs, split panes, config, workspaces)
+        ├── icons.ts                # Crisp zero-dependency Lucide-style SVG icons
         ├── session.ts              # Per-workspace localStorage session persistence
         ├── styles.css              # Theme variables & layout/split/sticky/LSP styling
+        ├── welcome.css             # Welcome Screen styling
         ├── editor/
         │   ├── themes.ts           # 4 CodeMirror 6 + xterm.js synchronized themes
         │   ├── languages.ts        # 12+ language descriptors including custom Kivy (.kv) mode
@@ -119,18 +138,21 @@ C:\Projetos\WebCodeEditor
         │   ├── autocomplete.ts     # Layered Layer 1 + Layer 2 (LSP) completion & snippet engine
         │   └── lspClient.ts        # CodeMirror 6 LSP client (hover, F12/Ctrl+Click def, diagnostics)
         ├── components/
-        │   ├── FileTree.ts         # Lazy explorer with filter, Git badges & CRUD context menu
-        │   ├── TabBar.ts           # Internal tabs (preview, dirty dot, Git/Jira tabs, drag-reorder, Open to Side)
+        │   ├── WelcomeView.ts      # Welcome Screen (recent workspaces, Open Folder, Clone Git Repo, Desktop Shortcut)
+        │   ├── ProjectSwitcherPanel.ts # Monorepo solution/project switcher & .NET Solution View picker
+        │   ├── FileTree.ts         # Lazy explorer with event delegation, filter, Git badges & CRUD context menu
+        │   ├── TabBar.ts           # Internal tabs (preview, dirty dot, Settings, Git Diff, Plugin tabs, drag-reorder)
         │   ├── EditorPane.ts       # CodeMirror 6 host with Sticky Scroll & live Compartments
         │   ├── MarkdownPreview.ts  # GitHub Markdown Preview pane (Code/Split/Preview, scroll sync, copy, link nav)
         │   ├── TerminalPanel.ts    # Resizable multi-instance xterm.js panel + shell picker
-        │   ├── SettingsModal.ts    # 9-tab Settings UI (Editor, Autocomplete, LSP Servers, Debug, AI Chat, Jira, Browser, Terminal, JSON)
+        │   ├── SettingsModal.ts    # Full-tab Settings view (settings://eddy) with instant search, theme cards & plugin sections
+        │   ├── settings.css        # Full-tab Settings styling
         │   ├── PythonEnvModal.ts   # Status bar Python virtualenv/interpreter picker (auto-scan, manual path, OS browse)
         │   └── QuickOpenModal.ts   # Multi-mode palette (Files, Search, Outline, Commands, Go to Line)
-        ├── debug/                  # Isolated frontend Debug plugin (index, debugStore, debugClient, debugExtension, Sidebar, Toolbar, Console, LaunchProfileModal, NetcoredbgPrompt, DebugSettingsTab, debug.css)
-        ├── ai/                     # Isolated frontend AI Chat & Agent plugin (index, aiStore, aiClient, modelGroups, AiPanel, InlineEditWidget, AiSettingsTab, ai.css)
-        ├── git/                    # Isolated frontend Git plugin (index, gitStore, gitClient, GitSidebar, GitOperationModal, gitDiffRenderer, gitGutterExtension, git.css)
-        └── jira/                   # Isolated frontend Jira plugin (index, jiraClient, JiraSidebar, JiraIssueView, JiraCreateModal, JiraSettingsTab, jira.css)
+        ├── debug/                  # Isolated frontend Debug plugin (incl. SQL/HTTP Debug Console filters)
+        ├── ai/                     # Isolated frontend AI Chat, Agent & Ctrl+K Inline Edit plugin
+        ├── git/                    # Native frontend Git plugin (GitSidebar, GitDiffView Split/Unified, GitOperationModal, gitDiffRenderer, gitGutterExtension)
+        └── plugins/                # Frontend Plugin Host & UI (index, pluginClient, pluginHost, PluginsSettingsTab, plugins.css)
 ```
 
 ---
@@ -157,11 +179,11 @@ C:\Projetos\WebCodeEditor
 | `GET /api/debug/state` | Returns current active debug session snapshot |
 | `GET /api/debug/iis-info` | Detects IIS Express, AspNetCoreModuleV2, Local IIS, and active `w3wp.exe` worker processes |
 | `POST /api/debug/install-netcoredbg` | Downloads & installs MIT-licensed Samsung `netcoredbg` into `~/.eddy/tools/netcoredbg/` |
-| `GET /api/jira/status` / `PUT /api/jira/secret` / `POST /api/jira/test` | Jira connection status, encrypted PAT/API token storage, and live connection test |
-| `GET /api/jira/issues` / `GET /api/jira/issue/:key` / `POST /api/jira/issue` / `PUT /api/jira/issue/:key` | JQL issue search, detailed issue fetch (with Original Estimate, worklogs & `/mypermissions`), create & update |
-| `POST /api/jira/issue/:key/transition` / `comment` / `assign` / `worklog` / `link-branch` | Permission-verified Jira write actions (transition, comment, assign, Log Work, Git branch linking) |
-| `GET /api/jira/issue/:key/insights` / `PUT .../insights/approval` / `POST .../prepare-insights` / `POST .../prepare-develop` | Lists `.insights/<KEY>/` state, toggles persisted approval flag (`.meta.json`), and builds custom/default AI prompts |
-| `GET /api/jira/workflow/templates` | Returns default Insights & Develop prompt templates plus supported `{{...}}` template variables |
+| `GET /api/plugins` / `POST /api/plugins/{reload,browse,install,create}` | Lists installed plugins, hot-reloads plugins, browses local folder/zip, installs from folder/zip/Git URL, or scaffolds a new plugin |
+| `DELETE /api/plugins/:id` / `POST /api/plugins/:id/{toggle,settings,secret,reveal}` | Uninstalls (with config/secret cleanup), toggles enabled state, saves plugin settings/encrypted secrets, or reveals plugin folder |
+| `GET /api/plugins/assets/:id/*` & `* /api/plugins/run/:id/*` | Serves plugin frontend assets (`client.js`, `styles.css`) and dispatches plugin backend REST routes (e.g. `/api/plugins/run/jira/*`, `/api/plugins/run/jira-github-bridge/*`) |
+| `GET /api/workspaces/{recent,projects}` / `POST /api/workspaces/{open,close,clone,browse,reveal,recent/pin,recent/remove,projects/pin}` | Welcome Screen workspace manager, dynamic workspace switching, Git clone, and Monorepo Solution/Project Switcher |
+| `POST /api/system/desktop-shortcut` & `POST /api/config/reload` | Creates OS Desktop Shortcut launching Welcome Screen; reloads config from disk |
 | `POST /api/client/closing` | Beacon fired on browser/app window close to schedule graceful auto-shutdown |
 | `GET /api/ai/profiles` | Returns configured AI model profiles (key status only, never plaintext) & chat storage paths |
 | `PUT /api/ai/secret` | Saves or clears a profile's API key exclusively in `~/.eddy/secrets.json` |
@@ -205,6 +227,7 @@ C:\Projetos\WebCodeEditor
 - **AI Chat (Client → Server):** `ai:send`, `ai:abort`, `ai:approveTool`
 - **AI Chat (Server → Client):** `ai:streamStart`, `ai:streamDelta`, `ai:thoughtDelta`, `ai:toolUpdate`, `ai:usage`, `ai:commands`, `ai:streamEnd`, `ai:error`, `ai:chatUpdated`
 - **Filesystem (Server → Client):** `fs:change`
+- **Plugins (Server → Client):** `plugin:event`, `plugin:changed`
 
 ---
 
@@ -224,7 +247,7 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+.` | Quick Fix / Interactive Auto-Import tooltip (LSP) |
 | `Ctrl+Shift+Space` | Signature Help (parameter hints) |
 | `Ctrl+Space` | Trigger autocomplete manually |
-| `Ctrl+S` | Save current file |
+| `Ctrl+S` | Save current file (or save Settings when Settings tab is active) |
 | `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+B` | Toggle Explorer sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
@@ -233,14 +256,14 @@ C:\Projetos\WebCodeEditor
 | `Ctrl+Shift+E` | Switch sidebar to Explorer tab |
 | `Ctrl+Shift+D` | Toggle Run & Debug sidebar tab |
 | `Ctrl+Shift+G` | Toggle Git Source Control sidebar tab |
-| `Ctrl+Shift+J` | Toggle Jira sidebar tab |
-| `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
+| `Ctrl+Shift+J` | Toggle Jira sidebar tab *(requires `eddy-plugin-jira` plugin)* |
+| `F5` / `F6` / `Shift+F5` | Start or Continue Debug · Pause Debug · Stop Debug |
 | `Ctrl+Shift+F5` | Restart Debug session |
 | `F9` | Toggle Breakpoint on current line (right-click gutter for condition) |
 | `F10` / `F11` / `Shift+F11` | Step Over · Step Into · Step Out |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active editor tab |
-| `Ctrl+,` | Open Settings modal |
+| `Ctrl+,` | Open Full-Tab Settings (`settings://eddy`) |
 
 ---
 
@@ -268,13 +291,13 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-18`** (`perf(lsp): manual Ctrl+Space on-demand LSP, fixed body tooltips, $/cancelRequest, prefix filtering & client cache`) — Switched autocomplete to manual `Ctrl+Space` by default (`activateOnTyping: false`) with zero idle LSP traffic until triggered, fixed `Ctrl+Space` capture (`e.code === 'Space'` + `Prec.highest`), mounted tooltips on `document.body` (`tooltips({ position: 'fixed', parent: document.body })`) to prevent `overflow: hidden` clipping, added `$/cancelRequest` stale-request cancellation, backend prefix filtering/ranking, client completion cache, and live cursor loading spinner (`⏳`).
 - [x] **`snapshot-19`** (`perf(lsp): direct Node.js Pyright unwrap, background pre-warm, and smart project-load indexing gate`) — Unwrapped `pip`'s `pyright-langserver.exe` directly to `node.exe + langserver.index.js` (~10x faster boot), added silent background pre-warm on file open (keeping `Ctrl+Space` manual with zero typing popups), refined `waitIfIndexing` to gate only on actual solution/project loading (`2.5s` cap), and verified visually in real headless Chrome via CDP (Python `2.8s` cold / `<60ms` warm; C# Roslyn `1.5s`, down from `12.9s`).
 - [x] **`snapshot-20`** (`feat(python): add status bar Python virtualenv indicator, auto-discovery picker modal, OS browse, and LSP/terminal sync`) — Added `src/server/pythonEnv.ts` (scans workspace `.venv`/`venv`/`pyvenv.cfg`, Poetry, Conda, Pipenv, Pyenv, System + native OS folder/file picker), REST routes `/api/python/envs`, `/api/python/select`, `/api/python/browse`, clickable status bar badge, `src/client/components/PythonEnvModal.ts`, and automatic sync into Pyright/`pylsp` + newly created integrated terminals.
-- [x] **`snapshot-21`** (`fix(autocomplete): set csharp-ls default for .NET, warm up Roslyn semantic model, and restore smart anti-noise auto-typing`) — Switched default C# LSP from Roslyn to `csharp-ls` (keeping Roslyn selectable in Settings) after diagnosing Roslyn's empty local-member completion on `.slnx`, added post-load Roslyn semantic/completion warm-up & multi-token `$/progress` tracking, canceled stale in-flight identifier queries on structural triggers (`.`) and `Ctrl+Space` so CodeMirror never swallows member access, re-enabled `activateOnTyping: true` with `syntaxTree` anti-noise guards (comments, strings, numbers, decimal dots, camelCase backend ranking, no keyword dump when LSP is active), and verified live in headless Chrome against `MySocial.slnx`.
+- [x] **`snapshot-21`** (`fix(autocomplete): set csharp-ls default for .NET, warm up Roslyn semantic model, and restore smart anti-noise auto-typing`) — Switched default C# LSP from Roslyn to `csharp-ls` (keeping Roslyn selectable in Settings) after diagnosing Roslyn's empty local-member completion on `.slnx`, added post-load Roslyn semantic/completion warm-up & multi-token `$/progress` tracking, canceled stale in-flight identifier queries on structural triggers (`.`) and `Ctrl+Space` so CodeMirror never swallows member access, re-enabled `activateOnTyping: true` with `syntaxTree` anti-noise guards (comments, strings, numbers, decimal dots, camelCase backend ranking, no keyword dump when LSP is active), and verified live in headless Chrome against a sample `.slnx` project.
 - [x] **`snapshot-22`** (`feat(markdown): add GitHub Flavored Markdown Preview with Alerts, Mermaid, KaTeX, hljs, and Split mode`) — Added lazy-loaded GitHub Markdown Preview (`Code | Split | Preview` segmented toggle, `Ctrl+Shift+V` / `Ctrl+Shift+M`) via `src/client/editor/markdownRenderer.ts` and `src/client/components/MarkdownPreview.ts`, supporting GFM tables/task lists/strikethrough, GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), `highlight.js` syntax highlighting + Copy button, KaTeX math (`$`/`$$`), lazy Mermaid SVG diagrams, footnotes, `<details>`/`<kbd>`, DOMPurify XSS sanitization, safe `/api/fs/raw` local workspace images, relative `.md` link navigation, proportional scroll sync, and GitHub Dark/Light styling; verified end-to-end in headless Chrome.
 - [x] **`snapshot-23`** (`fix(ui): show status bar Python virtual environment indicator only for Python/Kivy files`) — Hid `#status-python` in the status bar unless the active file uses a Python environment (`python` / `kivy`), keeping the Command Palette action available anytime.
 - [x] **`snapshot-24`** (`feat(debug): add isolated plug-and-play DAP Debug plugin for Python, JS/TS, C#, and Ruby with Visual Studio launch profiles`) — Built a 100% isolated, removable Debug plugin (`src/shared/debugTypes.ts`, `src/server/debug/`, `src/client/debug/`) with master `debug.enabled` kill-switch, native DAP client (stdio/TCP), built-in zero-dep Node.js Inspector CDP bridge (JS/TS), zero-config Plug & Play support for Python (`debugpy` + active venv), JavaScript/TypeScript, C# (`netcoredbg` + auto `dotnet build`), and Ruby (`rdbg` + syntax highlighting), Visual Studio-style Launch Profiles modal (`.eddy/launch.json`), editable Debug Adapters table in Settings, clickable breakpoint gutter (`F9`/conditional), paused-line highlight, hover variable evaluation, Run & Debug sidebar (`Variables`/`Watch`/`Call Stack`/`Breakpoints`), floating toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + REPL; verified end-to-end across all 4 languages + headless Chrome UI.
 - [x] **`snapshot-25`** (`fix(debug-ui): opaque Launch Profiles modal background, wildcard tooltips/chips, and Bottle/Web template`) — Fixed transparent background on `LaunchProfileModal` (`modal-card` + opaque `var(--bg-panel)` styling), added field tooltips (`?`) and clickable wildcard reference chips (`${workspaceFolder}`, `${file}`, `${fileDirname}`, `${fileBasename}`, `${fileBasenameNoExtension}`), and added a 1-click `+ Bottle / Web` profile template (`subProcess: true`).
-- [x] **`snapshot-26`** (`fix(debug): direct TCP attach for debugpy, non-destructive detach on attach, and silent bin/obj build locks`) — Fixed Python `attach` (`host`/`port`) to connect directly over TCP to `debugpy --listen` (instead of spawning a second stdio adapter) with automatic `pathMappings`, changed DAP `disconnect` to use `terminateDebuggee: false` for `attach` sessions so detaching keeps external servers alive, suppressed transient Windows `EBUSY` watcher noise on `bin`/`obj` during `dotnet build`, and validated both Launch + Attach end-to-end on real Bottle (`C:\Projetos\Social`) and ASP.NET Core (`MySocial`) projects.
-- [x] **`snapshot-27`** (`feat(debug): handle debugpyAttach subprocesses (Bottle/Flask/Django reloader), filter telemetry noise, and pass -Xfrozen_modules=off`) — Added automatic `debugpyAttach` child-session attachment in `DapBackedSession` (syncing all breakpoints/exceptions to reloader subprocesses and routing step/variables/REPL commands to the active paused process), filtered `telemetry` output (`ptvsddebugpy`), silenced Python 3.11+ `frozen_modules` warnings via `-Xfrozen_modules=off` + `PYDEVD_DISABLE_FILE_VALIDATION=1`, and verified live HTTP breakpoint hit inside `C:\Projetos\Social\main.py` (`reloader=True`).
+- [x] **`snapshot-26`** (`fix(debug): direct TCP attach for debugpy, non-destructive detach on attach, and silent bin/obj build locks`) — Fixed Python `attach` (`host`/`port`) to connect directly over TCP to `debugpy --listen` (instead of spawning a second stdio adapter) with automatic `pathMappings`, changed DAP `disconnect` to use `terminateDebuggee: false` for `attach` sessions so detaching keeps external servers alive, suppressed transient Windows `EBUSY` watcher noise on `bin`/`obj` during `dotnet build`, and validated both Launch + Attach end-to-end on real Bottle and ASP.NET Core sample projects.
+- [x] **`snapshot-27`** (`feat(debug): handle debugpyAttach subprocesses (Bottle/Flask/Django reloader), filter telemetry noise, and pass -Xfrozen_modules=off`) — Added automatic `debugpyAttach` child-session attachment in `DapBackedSession` (syncing all breakpoints/exceptions to reloader subprocesses and routing step/variables/REPL commands to the active paused process), filtered `telemetry` output (`ptvsddebugpy`), silenced Python 3.11+ `frozen_modules` warnings via `-Xfrozen_modules=off` + `PYDEVD_DISABLE_FILE_VALIDATION=1`, and verified live HTTP breakpoint hit inside a sample Bottle `main.py` (`reloader=True`).
 - [x] **`snapshot-28`** (`fix(debug): suppress post-stop shutdown tracebacks in Debug Console`) — Guarded DAP `event:output` and `stderr` handlers with `if (this.terminated) return;` so stopping a debug session while paused at a breakpoint no longer prints `debugpy`'s `KeyboardInterrupt` shutdown traceback into Debug Console; verified full Chrome UI Bottle breakpoint/pause/Continue/Stop flow.
 - [x] **`snapshot-29`** (`fix(debug): await Windows process-tree teardown on stop/restart to prevent netcoredbg PDB locks`) — Added `killProcessTree()` (`taskkill /PID <pid> /T /F` fallback on Windows) and `DapClient.disposeAsync()` awaited during `stop()` / `restart()` across DAP and Node Inspector sessions so `netcoredbg.exe` / `dotnet.exe` always exit and release `.pdb`/`.dll` locks before subsequent `dotnet build` runs.
 - [x] **`snapshot-30`** (`fix(debug): dispose DAP adapter process on program exit/crash to prevent netcoredbg PDB locks`) — Updated `DapBackedSession` `finishTerminated()` to immediately dispose child and parent DAP adapters via `disposeAsync()` whenever the debugged program exits or crashes on its own, preventing `netcoredbg.exe` from remaining alive and locking `.pdb` files.
@@ -286,8 +309,8 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [x] **`snapshot-36`** (`feat(ui,fs): add crisp SVG icons across menus/explorer/tabs/AI and Open Containing Folder`) — Created zero-dependency Lucide-style SVG icon registry (`src/client/icons.ts`) and applied crisp icons across the Topbar (Menu, Workspace folder pill, Quick Open search, Outline, Search, Split, Read-Only, Zen, Terminal, AI sparkles, Settings), Explorer header/filter/tree (chevrons, open/closed folders, file-type icons), TabBar, Breadcrumbs, Context Menus, and AI Chat panel (History, New, Settings, Close, Send/Stop), plus added global `.hidden` styling (fixing the exposed `<input type="file">` inside the AI composer) and cross-platform **Open Containing Folder** (`POST /api/fs/reveal`) available in Explorer context menu, Tab context menu, clickable workspace pill, and Command Palette.
 - [x] **`snapshot-37`** (`feat(ui): improve layout responsiveness with adaptive breakpoints, container queries, and overlay drawers`) — Upgraded Eddy's responsiveness across laptop, half-screen, tablet, and narrow viewports: fluid topbar that collapses action labels to icon-only at `<= 1220px` and compacts brand/search progressively down to `<= 600px`; fluid `clamp()` Sidebar and AI Panel with JS `window.resize` clamping; slide-over Sidebar drawer with click-away scrim & auto-close on file open at `<= 860px` and slide-over AI drawer at `<= 720px`; CSS `@container ai-panel` adaptive header/model-bar/composer-footer + horizontally scrollable Markdown tables inside chat; vertical split-view stacking + vertical resizer drag at `<= 760px`; scrollable Settings tabs, 1-column mobile forms, and clean Status Bar truncation.
 - [x] **`snapshot-38`** / **`v0.2.0-beta.1`** (`release: v0.2.0-beta.1 — docs, GitHub Pages feature screenshots, CHANGELOG, portable build & Settings tab fix`) — Bumped version to `0.2.0-beta.1` (`package.json`, `src/server/cli.ts`, `installer/eddy.iss`), added `--portable` standalone Windows x64 ZIP mode to `scripts/build-installer.mjs`, fixed `.settings-tabs { flex-shrink: 0; }` vertical clipping in `src/client/styles.css`, captured 6 live high-resolution screenshots of Eddy's main features into `docs/assets/screenshots/`, added interactive Screenshot Showcase Gallery + Lightbox + AI/`Ctrl+K`/Changelog documentation to GitHub Pages (`docs/index.html`, `docs/style.css`), created `CHANGELOG.md` with categorized patch notes & `v0.1.0-beta.1...v0.2.0-beta.1` diff link, updated `README.md`, and published GitHub Release `v0.2.0-beta.1`.
-- [x] **`snapshot-39`** (`feat(csharp): Visual Studio 2026-parity Roslyn LSP (auto-detect, Pull Diagnostics, dynamic monorepo .sln/.slnx, unimported namespaces, isIncomplete) and C# Debug upgrades`) — Upgraded `src/server/lspManager.ts`, `src/client/editor/autocomplete.ts`, `src/client/editor/lspClient.ts`, `src/server/debug/launchProfiles.ts`, and `src/server/debug/debugManager.ts` after auditing 34+ real .NET projects in `brazil-services` (`.NET 5/6/8/10`, `.slnx`, multi-project `.sln`, and Legacy `.NET Framework 4.x`): auto-detects Microsoft's official `Microsoft.CodeAnalysis.LanguageServer` (including `BuildHost-net472` for Legacy .NET Framework) from VS Code/Cursor/Antigravity C# extensions and promotes it to primary C# LSP; implements LSP 3.17 Pull Diagnostics (`textDocument/diagnostic`) + `workspace/projectInitializationComplete` + post-restore diagnostics refresh; dynamically resolves & switches the owning `.sln`/`.slnx`/`.csproj` per opened file in monorepos; responds to Roslyn `workspace/configuration` with VS 2026 defaults (unimported namespace completions, reference assembly search, open-file analyzers); fixes truncated completion caching (`isIncomplete: true` when backend slices 300+ DbSet members so CodeMirror re-queries on prefix typing); and upgrades C# Debug to detect `Microsoft.NET.Sdk.Worker`, load `Properties/launchSettings.json` (`ASPNETCORE_ENVIRONMENT`, `ASPNETCORE_URLS`, `commandLineArgs`), resolve multi-TFM/RID/x64 `.dll` paths, and clearly report `.NET Framework 4.x` vs `.NET 5+` debug compatibility.
-- [x] **`snapshot-40`** (`feat(debug): add automatic netcoredbg prompt and 1-click installer for .NET projects`) — Added `src/server/debug/netcoredbgInstaller.ts` (`POST /api/debug/install-netcoredbg` + `dotnetProject` detection on `GET /api/debug/adapters`) that downloads and extracts Samsung's official MIT-licensed `netcoredbg` release (with native OS `curl`/PowerShell TLS store fallback for enterprise proxies) directly into `~/.eddy/tools/netcoredbg/`, plus `src/client/debug/NetcoredbgPrompt.ts` (auto-prompts when opening a `.NET` project or `.cs`/`.csproj`/`.sln`/`.slnx` file if `netcoredbg` is missing, with **Install**, **Later**, **Don't ask again**, plus 1-click **Install** button in **Settings → Debug** and Command Palette); verified end-to-end with live `netcoredbg` `3.2.0-1092` installation and real `F5` breakpoints, call stack, local variables, watch expression evaluation, `F10` step-over, and clean `Shift+F5` teardown on `Piranha-BIOS` (`.NET 8` Web SDK + `launchSettings.json`) and `Piranha.Scanner` (`.NET 10` Worker SDK).
+- [x] **`snapshot-39`** (`feat(csharp): Visual Studio 2026-parity Roslyn LSP (auto-detect, Pull Diagnostics, dynamic monorepo .sln/.slnx, unimported namespaces, isIncomplete) and C# Debug upgrades`) — Upgraded `src/server/lspManager.ts`, `src/client/editor/autocomplete.ts`, `src/client/editor/lspClient.ts`, `src/server/debug/launchProfiles.ts`, and `src/server/debug/debugManager.ts` after auditing 34+ real .NET projects in a multi-solution monorepo (`.NET 5/6/8/10`, `.slnx`, multi-project `.sln`, and Legacy `.NET Framework 4.x`): auto-detects Microsoft's official `Microsoft.CodeAnalysis.LanguageServer` (including `BuildHost-net472` for Legacy .NET Framework) from VS Code/Cursor/Antigravity C# extensions and promotes it to primary C# LSP; implements LSP 3.17 Pull Diagnostics (`textDocument/diagnostic`) + `workspace/projectInitializationComplete` + post-restore diagnostics refresh; dynamically resolves & switches the owning `.sln`/`.slnx`/`.csproj` per opened file in monorepos; responds to Roslyn `workspace/configuration` with VS 2026 defaults (unimported namespace completions, reference assembly search, open-file analyzers); fixes truncated completion caching (`isIncomplete: true` when backend slices 300+ DbSet members so CodeMirror re-queries on prefix typing); and upgrades C# Debug to detect `Microsoft.NET.Sdk.Worker`, load `Properties/launchSettings.json` (`ASPNETCORE_ENVIRONMENT`, `ASPNETCORE_URLS`, `commandLineArgs`), resolve multi-TFM/RID/x64 `.dll` paths, and clearly report `.NET Framework 4.x` vs `.NET 5+` debug compatibility.
+- [x] **`snapshot-40`** (`feat(debug): add automatic netcoredbg prompt and 1-click installer for .NET projects`) — Added `src/server/debug/netcoredbgInstaller.ts` (`POST /api/debug/install-netcoredbg` + `dotnetProject` detection on `GET /api/debug/adapters`) that downloads and extracts Samsung's official MIT-licensed `netcoredbg` release (with native OS `curl`/PowerShell TLS store fallback for enterprise proxies) directly into `~/.eddy/tools/netcoredbg/`, plus `src/client/debug/NetcoredbgPrompt.ts` (auto-prompts when opening a `.NET` project or `.cs`/`.csproj`/`.sln`/`.slnx` file if `netcoredbg` is missing, with **Install**, **Later**, **Don't ask again**, plus 1-click **Install** button in **Settings → Debug** and Command Palette); verified end-to-end with live `netcoredbg` `3.2.0-1092` installation and real `F5` breakpoints, call stack, local variables, watch expression evaluation, `F10` step-over, and clean `Shift+F5` teardown on sample `.NET 8` Web SDK and `.NET 10` Worker SDK projects.
 - [x] **`snapshot-41`** (`feat(git): add Git repository management tab, changed file tree, visual indicators, and 10 grouped operations`) — Built an isolated Git Repository Management plugin (`src/shared/gitTypes.ts`, `src/server/git/`, `src/client/git/`) with a unified 3-tab sidebar switcher (**Explorer | Debug | Git**, `Ctrl+Shift+G`), collapsible changed/created file tree (`Tree | List` + `All | Tracked | Created` filters + Staged & Working Tree sections + syntax-colored Diff viewer modal + Branch switcher/creator + Recent Commits history + Conflict Continue/Skip/Abort banner), full visual Git context across Eddy (**Explorer** colored filenames + `M`/`A`/`U`/`D`/`R`/`!` badges + parent folder dots, **Tab Bar** status badges, **Status Bar** clickable branch/ahead/behind/count pill, and **CodeMirror Git Gutter** added/modified/deleted bars), and all **10 standard Git operations grouped by context** (**Stage & Commit:** Add, Commit, Amend; **Remote Sync:** Pull, Push; **Branch & History:** Merge, Rebase, Squash; **Undo & Recovery:** Reset, Revert) each with descriptive tooltips, full flag/option modals, live command preview, and destructive confirmations; verified E2E across all 10 operations against a real bare remote + local repo and visually in headless Edge.
 - [x] **`snapshot-42`** (`fix(git,fs): full monorepo subdirectory tracking, Repo/Folder scope toggle, parent .gitignore inheritance, and branch search`) — Upgraded `GitService`, `FsService`, `GitSidebar`, and `GitOperationModal` so opening any subfolder inside a Git monorepo automatically discovers the parent `.git` repository (`safe.directory` + ancestor fallback), exposes all repository changes with `repoPath` + `workspacePath` + `inWorkspace`, adds a monorepo bar (`Repo (N) | Folder (M)`) with scoped staging (`workspace` vs `repo`) and full diff/stage/unstage/discard support for both subfolder and sibling monorepo files, adds live branch filtering for 1,000+ branch monorepos, and inherits parent `.gitignore` files in `FsService`.
 - [x] **`snapshot-43`** (`feat(jira,security): add isolated Jira integration, encrypted AES-256-GCM+DPAPI vault, eddy jira CLI, AI Insights workflow & auto-shutdown`) — Built a 100% isolated Jira plugin (`src/shared/jiraTypes.ts`, `src/server/jira/`, `src/client/jira/`) with `Explorer | Debug | Git | Jira` sidebar (`Ctrl+Shift+J`), rich issue tabs, live `/mypermissions` verification, `eddy jira` CLI, unified encrypted secrets vault (`src/server/secretsVault.ts`: AES-256-GCM + Windows DPAPI / PBKDF2 with automatic v1→v2 migration and `config.json` sanitization), AI Insights & Development workflow creating untracked `.insights/<JIRA_ID>/` folders (`.git/info/exclude`), and automatic graceful server/tray shutdown when closing the last editor window (`--keep-alive` opt-out).
@@ -296,9 +319,9 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 
 ---
 
-## 6. Ideas for Phase 3 (Future)
+## 6. Ideas for Future Releases
 
-- **Git Gutter & Diff Viewer:** Inline added/modified/deleted line markers in CodeMirror gutter + side-by-side Git diff view.
 - **Minimap (Opt-in):** Lightweight Canvas minimap toggleable in Editor settings.
 - **Keyboard Shortcut Customizer:** Remap shortcuts declaratively via `config.keybindings`.
 - **Multi-Tab Split Groups:** Independent tab bars per split pane.
+- **Markdown External Image Blocker (Opt-in):** Setting to block remote `https://` images inside Markdown Preview for strict air-gapped reading.

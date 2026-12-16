@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Instalação, CLI &amp; Welcome — Eddy Editor</title>
+    <meta
+      name="description"
+      content="Como instalar o Eddy Editor (release standalone Windows x64 ou código-fonte), todas as flags da CLI, Welcome Screen, Multi-Workspace e Bandeja do Sistema."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.3.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="./index.html">Início</a>
+          <a href="./screenshots.html">Screenshots &amp; Temas</a>
+          <a href="./instalacao.html" class="active">Instalação &amp; CLI</a>
+          <a href="./editor.html">Editor &amp; LSP</a>
+          <a href="./debug-git.html">Debug &amp; Git</a>
+          <a href="./ia-plugins.html">IA &amp; Plugins</a>
+          <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+          <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-label="Abrir menu">
+            Menu
+          </button>
+          <div class="theme-picker" id="theme-picker"></div>
+          <a class="icon-btn" href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-hero">
+        <div class="breadcrumb"><a href="./index.html">Início</a> <span>/</span> <span>Instalação &amp; CLI</span></div>
+        <h1>Instalação, CLI &amp; Welcome Screen</h1>
+        <p>
+          Instale o pacote standalone Windows x64 com Node.js embutido ou compile do código-fonte em Windows, Linux ou macOS.
+        </p>
+      </section>
+
+      <div class="docs-shell">
+        <aside class="toc" aria-label="Nesta página">
+          <p class="toc-title">Nesta página</p>
+          <ul>
+            <li><a href="#instalacao">1. Instalação</a></li>
+            <li><a href="#cli">2. Linha de Comando (CLI)</a></li>
+            <li><a href="#welcome">3. Welcome, Workspaces &amp; Bandeja</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <section class="doc-section" id="instalacao">
+            <h2>1. Instalação</h2>
+            <h3>Windows — Release Oficial Standalone (Recomendado)</h3>
+            <ol>
+              <li>
+                Baixe a versão mais recente (<code>v0.3.0-beta.1</code>) na página de
+                <a href="https://github.com/afonsobmedeiros/EddyEditor/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+                (pacote portátil <code>.zip</code> Windows x64 com Node.js embutido ou instalador <code>.exe</code> via Inno Setup).
+              </li>
+              <li>
+                No pacote portátil (<code>.zip</code>), extraia para uma pasta fixa (ex.:
+                <code>%LOCALAPPDATA%\Programs\Eddy</code>) e adicione a subpasta <code>bin\</code> ao
+                <strong>PATH</strong> do usuário; no instalador <code>.exe</code>, o assistente configura o <code>PATH</code>
+                e o atalho opcional na Área de Trabalho sem exigir privilégios de administrador.
+              </li>
+              <li>Abra um novo terminal e valide:</li>
+            </ol>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>PowerShell / CMD / Git Bash</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>eddy --version
+cd C:\seu-projeto
+eddy .</code></pre>
+            </div>
+
+            <div class="callout">
+              <strong>Zero dependências externas para começar:</strong> o pacote Windows já traz o runtime Node.js compatível
+              com o módulo nativo de terminal (<code>@lydell/node-pty</code>). Recursos extras (LSPs, debuggers, Git, CLIs de IA)
+              ficam inativos até existirem na máquina e nunca quebram a instalação crua.
+            </div>
+
+            <h3>Instalação via Código-Fonte (Windows / Linux / macOS)</h3>
+            <p>Requer <strong>Node.js 20+</strong>.</p>
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Shell</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code>git clone https://github.com/afonsobmedeiros/EddyEditor.git
+cd EddyEditor
+npm install
+npm run build
+npm link</code></pre>
+            </div>
+          </section>
+
+          <section class="doc-section" id="cli">
+            <h2>2. Linha de Comando (CLI)</h2>
+            <p>
+              O Eddy nasce diretamente do diretório onde você está trabalhando. Por padrão, abre em <strong>modo App</strong>
+              (<code>mode=app</code>), como uma janela limpa dedicada que encerra o servidor local automaticamente ao fechar.
+            </p>
+
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Exemplos de uso da CLI</span>
+                <button class="copy-btn" type="button">Copiar</button>
+              </div>
+              <pre><code># Abre a Welcome Screen (recentes, Open Folder, Clone Git Repo)
+eddy
+eddy --welcome
+
+# Abre pasta atual, arquivo específico ou solução .NET (.sln/.slnx)
+eddy .
+eddy ./src/index.ts
+eddy ./SampleSolution.slnx
+
+# Alternar entre modo App e aba do navegador
+eddy . mode=app
+eddy . mode=browser
+
+# Forçar navegador específico ou rodar somente o servidor
+eddy . --browser chrome
+eddy . --no-open --port 4170
+
+# Criar atalho na Área de Trabalho e gerenciar plugins
+eddy shortcut
+eddy plugin list
+eddy plugin install ./plugins/eddy-plugin-jira --scope global</code></pre>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Opção / Subcomando</th>
+                    <th>Descrição</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>eddy</code> / <code>--welcome</code> / <code>--home</code></td>
+                    <td>Abre a <strong>Welcome Screen</strong> (workspaces recentes, abrir pasta local, clonar repositório Git e criar atalho).</td>
+                  </tr>
+                  <tr>
+                    <td><code>[pasta|arquivo|.sln]</code></td>
+                    <td>Abre diretamente um diretório, arquivo específico ou solução <code>.NET</code> (<code>.sln</code>/<code>.slnx</code> em Solution View).</td>
+                  </tr>
+                  <tr>
+                    <td><code>mode=app</code> / <code>--mode app</code> / <code>--app</code></td>
+                    <td>Abre o Eddy em janela dedicada via Chromium <code>--app</code> (padrão).</td>
+                  </tr>
+                  <tr>
+                    <td><code>mode=browser</code> / <code>--mode browser</code> / <code>--no-app</code></td>
+                    <td>Abre o Eddy em uma aba normal do navegador.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--port &lt;número&gt;</code></td>
+                    <td>Define a porta TCP local (padrão: porta aleatória disponível em <code>127.0.0.1</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>--browser &lt;valor&gt;</code></td>
+                    <td><code>default</code>, <code>custom</code>, <code>none</code> ou atalhos: <code>chrome</code>, <code>edge</code>, <code>brave</code>, <code>firefox</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--browser-exe &lt;caminho&gt;</code></td>
+                    <td>Caminho completo para o executável de um navegador personalizado.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--user-data-dir &lt;pasta&gt;</code></td>
+                    <td>Usa um diretório de perfil isolado no navegador.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--no-open</code></td>
+                    <td>Inicia o servidor local sem abrir janela (desativa auto-shutdown).</td>
+                  </tr>
+                  <tr>
+                    <td><code>--no-tray</code></td>
+                    <td>Desativa o ícone na bandeja do sistema (Windows).</td>
+                  </tr>
+                  <tr>
+                    <td><code>--keep-alive</code></td>
+                    <td>Mantém o servidor rodando após fechar a última janela do editor.</td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy shortcut</code></td>
+                    <td>Cria atalho na Área de Trabalho abrindo a Welcome Screen.</td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy plugin &lt;ação&gt;</code></td>
+                    <td><code>list</code>, <code>info</code>, <code>create</code> (<code>--template full|ui|cli</code>), <code>install</code> (pasta/zip/Git URL), <code>remove</code>, <code>enable</code>, <code>disable</code>, <code>secret</code> (com <code>--json</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy jira &lt;ação&gt;</code></td>
+                    <td>Ações Jira no terminal (requer plugin <code>jira</code>): <code>list</code>, <code>view</code>, <code>create</code>, <code>edit</code>, <code>transition</code>, <code>comment</code>, <code>worklog</code>, <code>insights</code>, <code>approve-insights</code>, <code>develop</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>eddy jira-gh &lt;KEY&gt; [--json]</code></td>
+                    <td>Branches, Sub-Jiras, PRs e contagem de merges Git/GitHub da task (requer plugin <code>jira-github-bridge</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>-v</code> / <code>--version</code> &bull; <code>-h</code> / <code>--help</code></td>
+                    <td>Exibe versão instalada ou resumo completo de ajuda.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="doc-section" id="welcome">
+            <h2>3. Welcome Screen, Multi-Workspace &amp; Bandeja do Sistema</h2>
+            <p>
+              Ao executar <code>eddy</code> sem argumentos, o editor abre a <strong>Welcome Screen</strong> com workspaces recentes
+              (fixar, remover ou abrir pasta), <strong>Open Local Folder</strong> (seletor nativo do SO) e
+              <strong>Clone Git Repository</strong> (HTTPS/SSH, branch e <code>--depth 1</code>).
+            </p>
+            <p>
+              Em monorepos, o <strong>Project &amp; Solution Switcher</strong> na pílula do topo descobre automaticamente
+              soluções <code>.sln</code>/<code>.slnx</code> e projetos Node, Python, Go, Rust, Java, PHP, Ruby e C++, permitindo
+              alternar de workspace em runtime sem reiniciar o servidor.
+            </p>
+            <h3>Bandeja do Sistema (Windows) &amp; Auto-Encerramento</h3>
+            <ul>
+              <li><strong>Duplo clique / Open Eddy (App):</strong> abre ou reabre a janela dedicada do workspace.</li>
+              <li><strong>Open in Browser:</strong> abre o mesmo workspace em uma aba normal do navegador.</li>
+              <li><strong>Copy Local URL:</strong> copia a URL local autenticada em <code>127.0.0.1</code>.</li>
+              <li><strong>Quit Eddy:</strong> encerra o servidor, terminais PTY, LSPs e depurador imediatamente.</li>
+              <li><strong>Auto-Shutdown:</strong> ao fechar a última janela, o Eddy aguarda uma breve carência (para permitir <code>F5</code>) e encerra o processo automaticamente sem deixar processos órfãos.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <nav class="page-pager" aria-label="Paginação">
+        <a class="pager-link prev" href="./screenshots.html">
+          <span class="pager-label">&larr; Anterior</span>
+          <span class="pager-title">Screenshots &amp; Temas</span>
+        </a>
+        <a class="pager-link next" href="./editor.html">
+          <span class="pager-label">Próxima &rarr;</span>
+          <span class="pager-title">Editor, Temas, Markdown &amp; LSP</span>
+        </a>
+      </nav>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-nav">
+        <a href="./index.html">Início</a>
+        <a href="./screenshots.html">Screenshots</a>
+        <a href="./instalacao.html">Instalação</a>
+        <a href="./editor.html">Editor &amp; LSP</a>
+        <a href="./debug-git.html">Debug &amp; Git</a>
+        <a href="./ia-plugins.html">IA &amp; Plugins</a>
+        <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+        <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+      </div>
+      <p>Eddy v0.3.0-beta.1 &bull; <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">Repositório GitHub</a></p>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

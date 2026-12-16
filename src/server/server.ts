@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type {
+  ActiveSolutionView,
   AiProfileStatus,
   AiStoragePaths,
   AiWsClientMessage,
@@ -22,7 +23,25 @@ import type {
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
 import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import { detectEnvironmentCapabilities } from './environmentCapabilities.js';
+import { getLspInstallPlans, installManagedLsp } from './lspInstaller.js';
+import { detectInstalledShells } from './shells.js';
+import {
+  discoverMonorepoProjects,
+  findEnclosingGitRoot,
+  togglePinnedMonorepoProject,
+} from './projectDiscovery.js';
 import { browseForPythonOnHost, discoverPythonEnvironments, resolvePythonInput } from './pythonEnv.js';
+import {
+  browseForFolderOnHost,
+  cloneGitRepository,
+  createDesktopShortcut,
+  getDefaultCloneDir,
+  listRecentWorkspaces,
+  removeRecentWorkspace,
+  revealAbsolutePathOnHost,
+  togglePinRecentWorkspace,
+} from './workspaceRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -114,28 +133,41 @@ export interface GitHandlerHooks {
   ) => Promise<boolean>;
 }
 
-export interface JiraHandlerHooks {
+export interface PluginsHandlerHooks {
   handleRequest: (
     req: http.IncomingMessage,
     res: http.ServerResponse,
     url: URL,
     readBody: () => Promise<Record<string, unknown>>,
   ) => Promise<boolean>;
+  setBroadcast?: (fn: (msg: WsServerMessage) => void) => void;
   onConfigChanged?: (config: EddyConfig) => void;
+  closeAll: () => Promise<void>;
 }
 
-export interface EddyServerOptions {
+export interface WorkspaceRuntime {
   workspaceRoot: string;
   initialFile?: string;
+  activeSolution?: ActiveSolutionView | null;
   config: EddyConfig;
-  port?: number;
   fsHooks?: FsHandlerHooks;
   terminalHooks?: TerminalHandlerHooks;
   lspHooks?: LspHandlerHooks;
   debugHooks?: DebugHandlerHooks;
   aiHooks?: AiHandlerHooks;
   gitHooks?: GitHandlerHooks;
-  jiraHooks?: JiraHandlerHooks;
+  pluginsHooks?: PluginsHandlerHooks;
+}
+
+export interface WorkspaceSwitchOptions {
+  projectFile?: string | null;
+}
+
+export interface EddyServerOptions extends WorkspaceRuntime {
+  version?: string;
+  port?: number;
+  /** Switch active workspace dynamically (null = close workspace and return to Welcome Screen) */
+  onSwitchWorkspace?: (targetPath: string | null, opts?: WorkspaceSwitchOptions) => Promise<WorkspaceRuntime>;
   /** Called after all connected editor windows have closed and the grace period expires */
   onAllClientsDisconnected?: () => void;
   /** Grace period (ms) before triggering onAllClientsDisconnected to allow F5 page reloads (default: 2500) */
@@ -181,7 +213,20 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 
 export async function startEddyServer(options: EddyServerOptions): Promise<EddyServerInstance> {
   const authToken = crypto.randomBytes(24).toString('hex');
-  let currentConfig = options.config;
+  let runtime: WorkspaceRuntime = {
+    workspaceRoot: options.workspaceRoot,
+    initialFile: options.initialFile,
+    activeSolution: options.activeSolution || null,
+    config: options.config,
+    fsHooks: options.fsHooks,
+    terminalHooks: options.terminalHooks,
+    lspHooks: options.lspHooks,
+    debugHooks: options.debugHooks,
+    aiHooks: options.aiHooks,
+    gitHooks: options.gitHooks,
+    pluginsHooks: options.pluginsHooks,
+  };
+  let switchingWorkspace = false;
   const publicDir = path.resolve(__dirname, '../public');
   const clients = new Set<WebSocket>();
   const disconnectGraceMs = options.disconnectGraceMs ?? 2500;
@@ -196,12 +241,12 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   };
 
   const scheduleIdleShutdown = (delayMs = disconnectGraceMs) => {
-    if (!options.onAllClientsDisconnected || !hasHadClient) return;
+    if (!options.onAllClientsDisconnected || !hasHadClient || switchingWorkspace) return;
     if (clients.size > 0) return;
     cancelIdleShutdown();
     idleShutdownTimer = setTimeout(() => {
       idleShutdownTimer = null;
-      if (clients.size === 0) {
+      if (clients.size === 0 && !switchingWorkspace) {
         options.onAllClientsDisconnected?.();
       }
     }, delayMs);
@@ -223,6 +268,34 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     return headerToken === authToken || queryToken === authToken;
   };
 
+  const performWorkspaceSwitch = async (
+    targetPath: string | null,
+    switchOpts?: WorkspaceSwitchOptions,
+  ): Promise<WorkspaceRuntime> => {
+    if (!options.onSwitchWorkspace) {
+      throw new Error('Workspace switching is not enabled in this server instance.');
+    }
+    switchingWorkspace = true;
+    cancelIdleShutdown();
+    try {
+      // Tear down previous workspace services cleanly
+      runtime.terminalHooks?.closeAll();
+      runtime.lspHooks?.closeAll();
+      runtime.debugHooks?.closeAll();
+      runtime.aiHooks?.closeAll();
+      await runtime.pluginsHooks?.closeAll();
+      await runtime.fsHooks?.close?.();
+
+      runtime = await options.onSwitchWorkspace(targetPath, switchOpts);
+      return runtime;
+    } finally {
+      // Keep grace window open briefly while client reloads the page
+      setTimeout(() => {
+        switchingWorkspace = false;
+      }, 4000).unref?.();
+    }
+  };
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://127.0.0.1`);
@@ -241,35 +314,209 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
           cancelIdleShutdown();
-          const pyDiscovery = discoverPythonEnvironments(
-            options.workspaceRoot,
-            currentConfig.python?.interpreterPath || 'auto',
-          );
+          const hasWorkspace = Boolean(runtime.workspaceRoot);
+          const enclosingRepo = hasWorkspace ? findEnclosingGitRoot(runtime.workspaceRoot) : null;
+          const pyDiscovery = hasWorkspace
+            ? discoverPythonEnvironments(
+                runtime.workspaceRoot,
+                runtime.config.python?.interpreterPath || 'auto',
+              )
+            : { environments: [], active: null };
           const bootstrap: WorkspaceBootstrap = {
-            rootPath: options.workspaceRoot,
-            workspaceName: path.basename(options.workspaceRoot) || options.workspaceRoot,
-            initialFile: options.initialFile,
+            hasWorkspace,
+            version: options.version,
+            rootPath: runtime.workspaceRoot,
+            workspaceName: hasWorkspace
+              ? runtime.activeSolution?.name || path.basename(runtime.workspaceRoot) || runtime.workspaceRoot
+              : 'Welcome',
+            repoRoot: enclosingRepo || undefined,
+            repoName: enclosingRepo ? path.basename(enclosingRepo) || enclosingRepo : undefined,
+            activeSolution: runtime.activeSolution || null,
+            initialFile: runtime.initialFile,
             platform: process.platform,
-            shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
-            terminals: options.terminalHooks ? options.terminalHooks.listSessions() : [],
-            lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
-            debugAdapters: options.debugHooks ? options.debugHooks.getDetectedAdapters() : [],
-            aiProfiles: options.aiHooks ? options.aiHooks.getProfiles() : [],
-            aiStoragePaths: options.aiHooks ? options.aiHooks.getStoragePaths() : undefined,
+            capabilities: detectEnvironmentCapabilities(),
+            recentWorkspaces: listRecentWorkspaces(),
+            defaultCloneDir: getDefaultCloneDir(),
+            shells: runtime.terminalHooks
+              ? runtime.terminalHooks.getShells()
+              : detectInstalledShells(runtime.config.terminal.customProfiles),
+            terminals: runtime.terminalHooks ? runtime.terminalHooks.listSessions() : [],
+            lspServers: runtime.lspHooks ? runtime.lspHooks.getDetectedServers() : [],
+            debugAdapters: runtime.debugHooks ? runtime.debugHooks.getDetectedAdapters() : [],
+            aiProfiles: runtime.aiHooks ? runtime.aiHooks.getProfiles() : [],
+            aiStoragePaths: runtime.aiHooks ? runtime.aiHooks.getStoragePaths() : undefined,
             pythonEnvs: pyDiscovery.environments,
             activePythonEnv: pyDiscovery.active,
-            config: currentConfig,
-            configPaths: getConfigPaths(options.workspaceRoot),
+            config: runtime.config,
+            configPaths: getConfigPaths(runtime.workspaceRoot),
           };
           sendJson(res, 200, bootstrap);
           return;
         }
 
+        if (pathname === '/api/capabilities' && req.method === 'GET') {
+          const refresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+          sendJson(res, 200, { capabilities: detectEnvironmentCapabilities(refresh) });
+          return;
+        }
+
+        // Workspace Launcher / Monorepo Project Switcher endpoints
+        if (pathname === '/api/workspaces/projects' && req.method === 'GET') {
+          if (!runtime.workspaceRoot) {
+            sendJson(res, 200, {
+              isGitRepo: false,
+              repoRoot: '',
+              repoName: '',
+              currentRoot: '',
+              activeSolutionPath: null,
+              projects: [],
+            });
+            return;
+          }
+          const refresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+          const data = await discoverMonorepoProjects(
+            runtime.workspaceRoot,
+            runtime.activeSolution?.slnPath || null,
+            refresh,
+          );
+          sendJson(res, 200, data);
+          return;
+        }
+
+        if (pathname === '/api/workspaces/projects/pin' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const repoRoot = typeof body.repoRoot === 'string' ? body.repoRoot.trim() : '';
+          const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+          if (!repoRoot || !projectId) {
+            sendJson(res, 400, { error: 'repoRoot and projectId are required.' });
+            return;
+          }
+          togglePinnedMonorepoProject(repoRoot, projectId);
+          const data = await discoverMonorepoProjects(
+            runtime.workspaceRoot || repoRoot,
+            runtime.activeSolution?.slnPath || null,
+            false,
+          );
+          sendJson(res, 200, data);
+          return;
+        }
+
+        if (pathname === '/api/workspaces/recent' && req.method === 'GET') {
+          sendJson(res, 200, {
+            recent: listRecentWorkspaces(),
+            defaultCloneDir: getDefaultCloneDir(),
+          });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/browse' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'Select Project Folder';
+          const initialDir = typeof body.initialDir === 'string' ? body.initialDir.trim() : undefined;
+          const selected = await browseForFolderOnHost(title, initialDir);
+          sendJson(res, 200, { path: selected });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/open' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawPath = typeof body.path === 'string' ? body.path.trim() : '';
+          const projectFile = typeof body.projectFile === 'string' && body.projectFile.trim() ? body.projectFile.trim() : null;
+          if (!rawPath && !projectFile) {
+            sendJson(res, 400, { error: 'Folder path is required.' });
+            return;
+          }
+          const resolved = path.resolve(rawPath || path.dirname(projectFile!));
+          if (!fs.existsSync(resolved)) {
+            sendJson(res, 404, { error: `Path does not exist: ${resolved}` });
+            return;
+          }
+          if (projectFile && !fs.existsSync(path.resolve(projectFile))) {
+            sendJson(res, 404, { error: `Project file does not exist: ${projectFile}` });
+            return;
+          }
+          const next = await performWorkspaceSwitch(resolved, { projectFile });
+          sendJson(res, 200, {
+            ok: true,
+            workspaceRoot: next.workspaceRoot,
+            workspaceName: next.activeSolution?.name || path.basename(next.workspaceRoot) || next.workspaceRoot,
+            activeSolution: next.activeSolution || null,
+          });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/close' && req.method === 'POST') {
+          await performWorkspaceSwitch(null);
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/clone' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const cloned = await cloneGitRepository({
+            url: typeof body.url === 'string' ? body.url : '',
+            parentDir: typeof body.parentDir === 'string' ? body.parentDir : getDefaultCloneDir(),
+            folderName: typeof body.folderName === 'string' ? body.folderName : undefined,
+            branch: typeof body.branch === 'string' ? body.branch : undefined,
+            shallow: body.shallow === true,
+          });
+          if (body.openAfter !== false && options.onSwitchWorkspace) {
+            await performWorkspaceSwitch(cloned.path);
+          }
+          sendJson(res, 200, {
+            ok: true,
+            path: cloned.path,
+            folderName: cloned.folderName,
+            output: cloned.output,
+          });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/recent/remove' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawPath = typeof body.path === 'string' ? body.path.trim() : '';
+          if (!rawPath) {
+            sendJson(res, 400, { error: 'Path is required.' });
+            return;
+          }
+          sendJson(res, 200, { recent: removeRecentWorkspace(rawPath) });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/recent/pin' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawPath = typeof body.path === 'string' ? body.path.trim() : '';
+          if (!rawPath) {
+            sendJson(res, 400, { error: 'Path is required.' });
+            return;
+          }
+          sendJson(res, 200, { recent: togglePinRecentWorkspace(rawPath) });
+          return;
+        }
+
+        if (pathname === '/api/workspaces/reveal' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawPath = typeof body.path === 'string' ? body.path.trim() : '';
+          if (!rawPath) {
+            sendJson(res, 400, { error: 'Path is required.' });
+            return;
+          }
+          revealAbsolutePathOnHost(rawPath);
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (pathname === '/api/system/desktop-shortcut' && req.method === 'POST') {
+          const created = await createDesktopShortcut();
+          sendJson(res, 200, { ok: true, ...created });
+          return;
+        }
+
         if (pathname === '/api/client/closing' && req.method === 'POST') {
           // Beacon fired on window/tab close; schedule grace shutdown once sockets drain
-          if (hasHadClient && clients.size <= 1) {
+          if (hasHadClient && clients.size <= 1 && !switchingWorkspace) {
             setTimeout(() => {
-              if (clients.size === 0) {
+              if (clients.size === 0 && !switchingWorkspace) {
                 scheduleIdleShutdown(Math.min(1800, disconnectGraceMs));
               }
             }, 150).unref?.();
@@ -279,13 +526,15 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
         }
 
         if (pathname === '/api/python/envs' && req.method === 'GET') {
-          const pyDiscovery = discoverPythonEnvironments(
-            options.workspaceRoot,
-            currentConfig.python?.interpreterPath || 'auto',
-          );
+          const pyDiscovery = runtime.workspaceRoot
+            ? discoverPythonEnvironments(
+                runtime.workspaceRoot,
+                runtime.config.python?.interpreterPath || 'auto',
+              )
+            : { environments: [], active: null };
           sendJson(res, 200, {
             ...pyDiscovery,
-            configuredPath: currentConfig.python?.interpreterPath || 'auto',
+            configuredPath: runtime.config.python?.interpreterPath || 'auto',
           });
           return;
         }
@@ -293,14 +542,14 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
         if (pathname === '/api/python/browse' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const kind = body.kind === 'folder' ? 'folder' : 'file';
-          const selected = await browseForPythonOnHost(kind, options.workspaceRoot);
+          const selected = await browseForPythonOnHost(kind, runtime.workspaceRoot || getDefaultCloneDir());
           sendJson(res, 200, { path: selected });
           return;
         }
 
         if (pathname === '/api/python/select' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const scope = body.scope === 'global' ? 'global' : 'workspace';
+          const scope = body.scope === 'global' || !runtime.workspaceRoot ? 'global' : 'workspace';
           const rawPath = typeof body.path === 'string' ? body.path.trim() : 'auto';
 
           let finalPath = 'auto';
@@ -313,7 +562,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             finalPath = validated.pythonPath;
           }
 
-          const paths = getConfigPaths(options.workspaceRoot);
+          const paths = getConfigPaths(runtime.workspaceRoot);
           const existingScopeCfg = readJsonFileSafe(scope === 'global' ? paths.global : paths.workspace);
           const nextPythonPatch: Record<string, unknown> = { interpreterPath: finalPath };
           if (typeof body.activateInTerminal === 'boolean') {
@@ -321,17 +570,19 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           }
 
           const updatedScopeCfg = deepMerge(existingScopeCfg, { python: nextPythonPatch });
-          currentConfig = saveConfig(scope, options.workspaceRoot, updatedScopeCfg);
-          options.fsHooks?.onConfigChanged?.(currentConfig);
-          options.terminalHooks?.onConfigChanged?.(currentConfig);
-          options.lspHooks?.onConfigChanged?.(currentConfig);
+          runtime.config = saveConfig(scope, runtime.workspaceRoot, updatedScopeCfg);
+          runtime.fsHooks?.onConfigChanged?.(runtime.config);
+          runtime.terminalHooks?.onConfigChanged?.(runtime.config);
+          runtime.lspHooks?.onConfigChanged?.(runtime.config);
 
-          const pyDiscovery = discoverPythonEnvironments(
-            options.workspaceRoot,
-            currentConfig.python?.interpreterPath || 'auto',
-          );
+          const pyDiscovery = runtime.workspaceRoot
+            ? discoverPythonEnvironments(
+                runtime.workspaceRoot,
+                runtime.config.python?.interpreterPath || 'auto',
+              )
+            : { environments: [], active: null };
           sendJson(res, 200, {
-            config: currentConfig,
+            config: runtime.config,
             ...pyDiscovery,
           });
           return;
@@ -344,17 +595,45 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (pathname === '/api/lsp/servers' && req.method === 'GET') {
           sendJson(res, 200, {
-            servers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
+            servers: runtime.lspHooks ? runtime.lspHooks.getDetectedServers() : [],
+          });
+          return;
+        }
+
+        if (pathname === '/api/lsp/install-plans' && req.method === 'GET') {
+          sendJson(res, 200, {
+            plans: getLspInstallPlans(),
+            capabilities: detectEnvironmentCapabilities(),
+          });
+          return;
+        }
+
+        if (pathname === '/api/lsp/install' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const serverId = typeof body.serverId === 'string' ? body.serverId.trim() : '';
+          const simulateDownloadError = body.simulateFailure === true;
+          const result = await installManagedLsp(
+            serverId as 'pyright' | 'pylsp' | 'roslyn' | 'csharp-ls' | 'ts-ls',
+            runtime.config,
+            { simulateDownloadError },
+          );
+          if (result.ok) {
+            runtime.lspHooks?.onConfigChanged?.(runtime.config);
+          }
+          sendJson(res, result.ok ? 200 : 422, {
+            ...result,
+            servers: runtime.lspHooks ? runtime.lspHooks.getDetectedServers() : [],
+            plans: getLspInstallPlans(),
           });
           return;
         }
 
         if (pathname === '/api/config' && req.method === 'GET') {
-          const paths = getConfigPaths(options.workspaceRoot);
+          const paths = getConfigPaths(runtime.workspaceRoot);
           sendJson(res, 200, {
-            merged: currentConfig,
+            merged: runtime.config,
             global: readJsonFileSafe(paths.global),
-            workspace: readJsonFileSafe(paths.workspace),
+            workspace: paths.workspace ? readJsonFileSafe(paths.workspace) : {},
             paths,
           });
           return;
@@ -362,59 +641,59 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
         if (pathname === '/api/config' && req.method === 'PUT') {
           const body = await readJsonBody(req);
-          const scope = body.scope === 'workspace' ? 'workspace' : 'global';
+          const scope = body.scope === 'workspace' && runtime.workspaceRoot ? 'workspace' : 'global';
           const data = (body.config && typeof body.config === 'object' ? body.config : {}) as Record<string, unknown>;
-          currentConfig = saveConfig(scope, options.workspaceRoot, data);
-          options.fsHooks?.onConfigChanged?.(currentConfig);
-          options.terminalHooks?.onConfigChanged?.(currentConfig);
-          options.lspHooks?.onConfigChanged?.(currentConfig);
-          options.debugHooks?.onConfigChanged?.(currentConfig);
-          options.aiHooks?.onConfigChanged?.(currentConfig);
-          options.jiraHooks?.onConfigChanged?.(currentConfig);
+          runtime.config = saveConfig(scope, runtime.workspaceRoot, data);
+          runtime.fsHooks?.onConfigChanged?.(runtime.config);
+          runtime.terminalHooks?.onConfigChanged?.(runtime.config);
+          runtime.lspHooks?.onConfigChanged?.(runtime.config);
+          runtime.debugHooks?.onConfigChanged?.(runtime.config);
+          runtime.aiHooks?.onConfigChanged?.(runtime.config);
+          runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
           sendJson(res, 200, {
-            config: currentConfig,
-            shells: options.terminalHooks ? options.terminalHooks.getShells() : [],
-            lspServers: options.lspHooks ? options.lspHooks.getDetectedServers() : [],
-            debugAdapters: options.debugHooks ? options.debugHooks.getDetectedAdapters() : [],
-            aiProfiles: options.aiHooks ? options.aiHooks.getProfiles() : [],
+            config: runtime.config,
+            shells: runtime.terminalHooks ? runtime.terminalHooks.getShells() : [],
+            lspServers: runtime.lspHooks ? runtime.lspHooks.getDetectedServers() : [],
+            debugAdapters: runtime.debugHooks ? runtime.debugHooks.getDetectedAdapters() : [],
+            aiProfiles: runtime.aiHooks ? runtime.aiHooks.getProfiles() : [],
           });
           return;
         }
 
         if (pathname === '/api/config/reload' && req.method === 'POST') {
-          currentConfig = loadConfig(options.workspaceRoot);
-          options.fsHooks?.onConfigChanged?.(currentConfig);
-          options.terminalHooks?.onConfigChanged?.(currentConfig);
-          options.lspHooks?.onConfigChanged?.(currentConfig);
-          options.debugHooks?.onConfigChanged?.(currentConfig);
-          options.aiHooks?.onConfigChanged?.(currentConfig);
-          options.jiraHooks?.onConfigChanged?.(currentConfig);
-          sendJson(res, 200, { config: currentConfig });
+          runtime.config = loadConfig(runtime.workspaceRoot);
+          runtime.fsHooks?.onConfigChanged?.(runtime.config);
+          runtime.terminalHooks?.onConfigChanged?.(runtime.config);
+          runtime.lspHooks?.onConfigChanged?.(runtime.config);
+          runtime.debugHooks?.onConfigChanged?.(runtime.config);
+          runtime.aiHooks?.onConfigChanged?.(runtime.config);
+          runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
+          sendJson(res, 200, { config: runtime.config });
           return;
         }
 
-        if (options.debugHooks) {
-          const handled = await options.debugHooks.handleRequest(req, res, url, () => readJsonBody(req));
+        if (runtime.debugHooks) {
+          const handled = await runtime.debugHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
-        if (options.aiHooks) {
-          const handled = await options.aiHooks.handleRequest(req, res, url, () => readJsonBody(req));
+        if (runtime.aiHooks) {
+          const handled = await runtime.aiHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
-        if (options.gitHooks) {
-          const handled = await options.gitHooks.handleRequest(req, res, url, () => readJsonBody(req));
+        if (runtime.gitHooks) {
+          const handled = await runtime.gitHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
-        if (options.jiraHooks) {
-          const handled = await options.jiraHooks.handleRequest(req, res, url, () => readJsonBody(req));
+        if (runtime.pluginsHooks) {
+          const handled = await runtime.pluginsHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
-        if (options.fsHooks) {
-          const handled = await options.fsHooks.handleRequest(req, res, url, () => readJsonBody(req));
+        if (runtime.fsHooks) {
+          const handled = await runtime.fsHooks.handleRequest(req, res, url, () => readJsonBody(req));
           if (handled) return;
         }
 
@@ -424,8 +703,11 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
       // Static SPA serving from dist/public
       const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-      const resolvedFile = path.resolve(publicDir, safeRel);
-      if (!resolvedFile.startsWith(publicDir)) {
+      const resolvedPublicDir = path.resolve(publicDir);
+      const resolvedFile = path.resolve(resolvedPublicDir, safeRel);
+      const pubCmp = process.platform === 'win32' ? resolvedPublicDir.toLowerCase() : resolvedPublicDir;
+      const fileCmp = process.platform === 'win32' ? resolvedFile.toLowerCase() : resolvedFile;
+      if (fileCmp !== pubCmp && !fileCmp.startsWith(pubCmp + path.sep)) {
         res.writeHead(403);
         res.end('Forbidden');
         return;
@@ -491,21 +773,21 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
       }
     };
 
-    if (options.terminalHooks) {
-      send({ type: 'terminal:list', sessions: options.terminalHooks.listSessions() });
+    if (runtime.terminalHooks) {
+      send({ type: 'terminal:list', sessions: runtime.terminalHooks.listSessions() });
     }
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString('utf8')) as WsClientMessage;
         if (msg.type.startsWith('lsp:')) {
-          options.lspHooks?.handleMessage(ws, msg, send);
+          runtime.lspHooks?.handleMessage(ws, msg, send);
         } else if (msg.type.startsWith('debug:')) {
-          options.debugHooks?.handleMessage(ws, msg as DebugWsClientMessage, send as (p: DebugWsServerMessage) => void);
+          runtime.debugHooks?.handleMessage(ws, msg as DebugWsClientMessage, send as (p: DebugWsServerMessage) => void);
         } else if (msg.type.startsWith('ai:')) {
-          options.aiHooks?.handleMessage(ws, msg as AiWsClientMessage, send as (p: AiWsServerMessage) => void);
+          runtime.aiHooks?.handleMessage(ws, msg as AiWsClientMessage, send as (p: AiWsServerMessage) => void);
         } else {
-          options.terminalHooks?.handleMessage(ws, msg, send);
+          runtime.terminalHooks?.handleMessage(ws, msg, send);
         }
       } catch (err) {
         send({ type: 'terminal:error', message: (err as Error).message });
@@ -514,14 +796,14 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
 
     ws.on('close', () => {
       clients.delete(ws);
-      options.terminalHooks?.detachClient(ws);
+      runtime.terminalHooks?.detachClient(ws);
       if (clients.size === 0) {
         scheduleIdleShutdown();
       }
     });
   });
 
-  const requestedPort = options.port ?? currentConfig.server.port ?? 0;
+  const requestedPort = options.port ?? runtime.config.server.port ?? 0;
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -542,11 +824,12 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     broadcast,
     close: async () => {
       cancelIdleShutdown();
-      options.terminalHooks?.closeAll();
-      options.lspHooks?.closeAll();
-      options.debugHooks?.closeAll();
-      options.aiHooks?.closeAll();
-      await options.fsHooks?.close?.();
+      runtime.terminalHooks?.closeAll();
+      runtime.lspHooks?.closeAll();
+      runtime.debugHooks?.closeAll();
+      runtime.aiHooks?.closeAll();
+      await runtime.pluginsHooks?.closeAll();
+      await runtime.fsHooks?.close?.();
       for (const client of clients) {
         try {
           client.terminate();

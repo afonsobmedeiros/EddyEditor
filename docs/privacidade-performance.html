@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacidade, Desempenho &amp; Changelog — Eddy Editor</title>
+    <meta
+      name="description"
+      content="Política formal de zero telemetria do Eddy Editor, benchmark estatístico real em Windows 10 (8 GB RAM, Core i7 6ª gen), comparativo com outros editores e Changelog."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/eddy.svg" />
+    <link rel="icon" href="./assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/eddy.svg" alt="Ícone do Eddy" />
+          <span>Eddy</span>
+          <span class="badge">v0.3.0-beta.1</span>
+        </a>
+
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="./index.html">Início</a>
+          <a href="./screenshots.html">Screenshots &amp; Temas</a>
+          <a href="./instalacao.html">Instalação &amp; CLI</a>
+          <a href="./editor.html">Editor &amp; LSP</a>
+          <a href="./debug-git.html">Debug &amp; Git</a>
+          <a href="./ia-plugins.html">IA &amp; Plugins</a>
+          <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+          <a href="./privacidade-performance.html" class="active">Privacidade &amp; Perf</a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-label="Abrir menu">
+            Menu
+          </button>
+          <div class="theme-picker" id="theme-picker"></div>
+          <a class="icon-btn" href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-hero">
+        <div class="breadcrumb"><a href="./index.html">Início</a> <span>/</span> <span>Privacidade, Desempenho &amp; Changelog</span></div>
+        <h1>Privacidade, Desempenho &amp; Changelog</h1>
+        <p>
+          Transparência total sobre telemetria, métricas reais de desempenho calibradas para Windows 10 (8 GB RAM &bull;
+          Core i7 6ª geração) e histórico de atualizações.
+        </p>
+      </section>
+
+      <div class="docs-shell">
+        <aside class="toc" aria-label="Nesta página">
+          <p class="toc-title">Nesta página</p>
+          <ul>
+            <li><a href="#privacidade">1. Privacidade &amp; Zero Telemetria</a></li>
+            <li><a href="#performance">2. Benchmark &amp; Comparativo</a></li>
+            <li><a href="#changelog">3. Novidades &amp; Changelog</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <section class="doc-section" id="privacidade">
+            <h2>1. Privacidade, Telemetria &amp; Uso de Dados</h2>
+            <div class="callout">
+              <strong>Compromisso de Privacidade:</strong> O <strong>EddyEditor não realiza qualquer coleta de dados para nenhum fim</strong>.
+              Eventual telemetria ou envio externo de dados decorre exclusivamente de <strong>tecnologias terceiras</strong>
+              escolhidas e instaladas pelo próprio usuário.
+            </div>
+            <ul>
+              <li><strong>Zero telemetria própria:</strong> sem analytics, sem crash reporters, sem cookies, sem Google Fonts, sem CDNs externos e sem verificação automática de atualizações em segundo plano (tanto no editor quanto neste site GitHub Pages).</li>
+              <li><strong>100% Local-First:</strong> servidor estritamente em <code>127.0.0.1</code> com token efêmero de sessão; <em>AI Auto-Import</em> e downloads de LSPs/<code>netcoredbg</code> só executam após clique e confirmação explícita.</li>
+              <li><strong>Flags anti-telemetria escopadas por capacidade:</strong> configurações que dependem de ferramentas opcionais (<code>.NET SDK</code>, <code>PowerShell 7</code>, <code>gh</code>, CLIs de IA) permanecem inativas até a ferramenta existir no computador, nunca poluem o processo depurado no Debug, e quando aplicáveis propagam <code>DO_NOT_TRACK=1</code>, <code>DOTNET_CLI_TELEMETRY_OPTOUT=1</code>, <code>POWERSHELL_TELEMETRY_OPTOUT=1</code>, <code>GH_TELEMETRY=false</code>, <code>--telemetryLevel=off</code> (Roslyn) e opt-in para CLIs de IA.</li>
+              <li><strong>Alternativas 100% Open Source &amp; Offline:</strong> use <strong>Ollama / LM Studio</strong> (ou <code>ai.enabled: false</code>), servidores LSP comunitários (<code>csharp-ls</code>, <code>basedpyright</code>, <code>pylsp</code>) e navegador <strong>Ungoogled Chromium</strong> ou <strong>Firefox</strong>.</li>
+            </ul>
+            <p>
+              Consulte a matriz completa de dependências e telemetria de terceiros em
+              <a href="https://github.com/afonsobmedeiros/EddyEditor/blob/main/docs/DEPENDENCIES.md" target="_blank" rel="noopener noreferrer">docs/DEPENDENCIES.md</a>.
+            </p>
+          </section>
+
+          <section class="doc-section" id="performance">
+            <h2>2. Benchmark Real &amp; Comparativo (Win10 &bull; 8 GB RAM &bull; Core i7 6ª gen)</h2>
+            <p>
+              Medições reais executando o servidor do Eddy + Chromium headless com throttling de CPU calibrado para
+              Intel Core i7 Skylake (<code>2.2x</code> i7-6700HQ / <code>2.5x</code> i7-6500U). Após as 3 otimizações de
+              cliente (<code>TabBar</code> incremental, <code>EditorPane</code> <code>extractSymbols</code> assíncrono com
+              guarda &gt; 1,2 MB + cache O(1) e <code>content-visibility: auto</code> no Markdown Preview):
+            </p>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cenário (<code>2.2x</code> Skylake i7-6700HQ)</th>
+                    <th>Antes</th>
+                    <th>Depois</th>
+                    <th>Ganho</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Arquivo grande <strong>100k linhas</strong> (4,17 MB)</td>
+                    <td><code>132,0 ms</code> (<code>161 ms</code> em <code>2.5x</code>)</td>
+                    <td><strong><code>81,8 ms</code></strong> (<code>79,9 ms</code> em <code>2.5x</code>)</td>
+                    <td><strong>1,6x–2,0x mais rápido</strong></td>
+                  </tr>
+                  <tr>
+                    <td>Markdown Preview <strong>2k linhas</strong></td>
+                    <td><code>1083,6 ms</code></td>
+                    <td><strong><code>482,9 ms</code></strong></td>
+                    <td><strong>2,2x mais rápido</strong></td>
+                  </tr>
+                  <tr>
+                    <td>Markdown Preview <strong>5k linhas</strong></td>
+                    <td><code>2389,9 ms</code></td>
+                    <td><strong><code>1439,4 ms</code></strong></td>
+                    <td><strong>-40%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>50 abas</strong> — abertura média (p95)</td>
+                    <td><code>142,5 ms</code> (<code>310,5 ms</code>)</td>
+                    <td><strong><code>80,8 ms</code> (<code>82,9 ms</code>)</strong></td>
+                    <td><strong>p95 -73%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>100 abas</strong> — abertura / troca</td>
+                    <td><code>276,1 ms</code> / <code>274,2 ms</code></td>
+                    <td><strong><code>106,9 ms</code> / <code>120,1 ms</code></strong></td>
+                    <td><strong>~2,5x mais rápido</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>250 abas</strong> — troca média (máx.)</td>
+                    <td><code>244,8 ms</code> (<code>329,5 ms</code>)</td>
+                    <td><strong><code>138,3 ms</code> (<code>158,1 ms</code>)</strong></td>
+                    <td><strong>máx. -52%</strong> (Node RSS <code>59,3 MB</code>)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p>
+              Veja o estudo estatístico completo — incluindo limites práticos de abas, arquivos até 8 MB e comparativo
+              detalhado com <strong>Notepad++</strong>, <strong>Sublime Text 4</strong>, <strong>Zed</strong>,
+              <strong>VS Code</strong>, <strong>Cursor/Windsurf</strong> e <strong>Visual Studio</strong> — em
+              <a href="https://github.com/afonsobmedeiros/EddyEditor/blob/main/docs/PERFORMANCE.md" target="_blank" rel="noopener noreferrer">docs/PERFORMANCE.md</a>.
+            </p>
+          </section>
+
+          <section class="doc-section" id="changelog">
+            <h2>3. Novidades &amp; Changelog</h2>
+            <div class="callout">
+              <strong>Últimas Atualizações (pós-<code>v0.3.0-beta.1</code>):</strong>
+              Sistema Full-Stack de Plugins (<code>eddy plugin</code> + <code>eddy-plugin-jira</code> + <code>eddy-plugin-jira-github</code>),
+              Welcome Screen &amp; Solution Switcher, Activity Bar vertical, Settings em aba completa, Git Diff Tab Split/Unified,
+              <strong>6 temas nativos sincronizados</strong> (com <strong>Gloom</strong> e <strong>MagicPython</strong> sob MIT),
+              instalação guiada de LSPs + recuperação resiliente, otimizações de desempenho (100k linhas em ~80 ms) e
+              documentação multi-página com seletor interativo dos 6 temas.
+              <br />
+              <a href="https://github.com/afonsobmedeiros/EddyEditor/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Ler CHANGELOG.md completo no GitHub &rarr;</a>
+            </div>
+            <ul>
+              <li><strong>v0.3.0-beta.1 &rarr; Unreleased:</strong> Plugins Full-Stack, Welcome Screen, Activity Bar vertical, Settings em aba, Git Diff Tab Split/Unified, filtros no Debug Console, instalação guiada de LSPs (Pyright, pylsp, Roslyn VS 2026, csharp-ls, ts-ls), temas <code>gloom</code> e <code>magic-python</code>, benchmark real Win10/8GB/i7 6ª gen e governança pré-commit de segurança.</li>
+              <li><strong>v0.3.0-beta.1:</strong> Integração Jira + AI Insights + Log Work, Cofre AES-256-GCM + DPAPI, permissões interativas do Claude Code, Git Source Control, Debug .NET IIS Express/w3wp, Roslyn VS 2026 e Auto-Shutdown. (<a href="https://github.com/afonsobmedeiros/EddyEditor/compare/v0.2.0-beta.1...v0.3.0-beta.1" target="_blank" rel="noopener noreferrer">Diff completo</a>)</li>
+              <li><strong>v0.2.0-beta.1:</strong> AI Chat &amp; Agent, edição inline <code>Ctrl+K</code>, ícones SVG zero-dependências, Open Containing Folder e pacote portátil Windows x64.</li>
+            </ul>
+            <p>
+              Encontrou algum problema ou tem uma sugestão? Abra uma issue em
+              <a href="https://github.com/afonsobmedeiros/EddyEditor/issues" target="_blank" rel="noopener noreferrer">github.com/afonsobmedeiros/EddyEditor/issues</a>.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <nav class="page-pager" aria-label="Paginação">
+        <a class="pager-link prev" href="./atalhos-config.html">
+          <span class="pager-label">&larr; Anterior</span>
+          <span class="pager-title">Atalhos, Configuração &amp; Cofre</span>
+        </a>
+        <a class="pager-link next" href="./index.html">
+          <span class="pager-label">Voltar ao início &rarr;</span>
+          <span class="pager-title">Início</span>
+        </a>
+      </nav>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-nav">
+        <a href="./index.html">Início</a>
+        <a href="./screenshots.html">Screenshots</a>
+        <a href="./instalacao.html">Instalação</a>
+        <a href="./editor.html">Editor &amp; LSP</a>
+        <a href="./debug-git.html">Debug &amp; Git</a>
+        <a href="./ia-plugins.html">IA &amp; Plugins</a>
+        <a href="./atalhos-config.html">Atalhos &amp; Config</a>
+        <a href="./privacidade-performance.html">Privacidade &amp; Perf</a>
+      </div>
+      <p>
+        Eddy v0.3.0-beta.1 &bull;
+        <a href="https://github.com/afonsobmedeiros/EddyEditor" target="_blank" rel="noopener noreferrer">Repositório GitHub</a>
+        &bull;
+        <a href="https://github.com/afonsobmedeiros/EddyEditor/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      </p>
+    </footer>
+
+    <script src="./site.js"></script>
+  </body>
+</html>

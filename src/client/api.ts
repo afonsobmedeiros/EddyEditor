@@ -3,10 +3,16 @@ import type {
   DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
+  EnvironmentCapabilities,
   FileEntry,
   FileReadResult,
+  InstallableLspId,
+  LspInstallPlan,
+  MonorepoProjectsResponse,
   PythonEnvironment,
+  RecentWorkspaceEntry,
   ShellProfile,
+  ToolInstallFailure,
   WorkspaceBootstrap,
   WsClientMessage,
   WsServerMessage,
@@ -173,6 +179,34 @@ class EddyApiClient {
     return this.request('/api/lsp/servers');
   }
 
+  public getCapabilities(refresh = false): Promise<{ capabilities: EnvironmentCapabilities }> {
+    return this.request(`/api/capabilities${refresh ? '?refresh=1' : ''}`);
+  }
+
+  public getLspInstallPlans(): Promise<{ plans: LspInstallPlan[]; capabilities: EnvironmentCapabilities }> {
+    return this.request('/api/lsp/install-plans');
+  }
+
+  public async installLsp(serverId: InstallableLspId): Promise<{
+    ok: boolean;
+    serverId: InstallableLspId;
+    installDir?: string;
+    output?: string;
+    failure?: ToolInstallFailure;
+    servers?: DetectedLspServer[];
+    plans?: LspInstallPlan[];
+  }> {
+    const res = await fetch('/api/lsp/install', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Eddy-Token': this.token,
+      },
+      body: JSON.stringify({ serverId }),
+    });
+    return res.json();
+  }
+
   public getPythonEnvs(): Promise<{
     environments: PythonEnvironment[];
     active: PythonEnvironment | null;
@@ -200,6 +234,84 @@ class EddyApiClient {
     return this.request('/api/python/browse', {
       method: 'POST',
       body: JSON.stringify({ kind }),
+    });
+  }
+
+  public getRecentWorkspaces(): Promise<{ recent: RecentWorkspaceEntry[]; defaultCloneDir: string }> {
+    return this.request('/api/workspaces/recent');
+  }
+
+  public browseFolder(title?: string, initialDir?: string): Promise<{ path: string | null }> {
+    return this.request('/api/workspaces/browse', {
+      method: 'POST',
+      body: JSON.stringify({ title, initialDir }),
+    });
+  }
+
+  public getMonorepoProjects(refresh = false): Promise<MonorepoProjectsResponse> {
+    return this.request(`/api/workspaces/projects${refresh ? '?refresh=1' : ''}`);
+  }
+
+  public togglePinMonorepoProject(repoRoot: string, projectId: string): Promise<MonorepoProjectsResponse> {
+    return this.request('/api/workspaces/projects/pin', {
+      method: 'POST',
+      body: JSON.stringify({ repoRoot, projectId }),
+    });
+  }
+
+  public openWorkspace(
+    folderPath: string,
+    projectFile?: string | null,
+  ): Promise<{ ok: boolean; workspaceRoot: string; workspaceName: string }> {
+    return this.request('/api/workspaces/open', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath, ...(projectFile ? { projectFile } : {}) }),
+    });
+  }
+
+  public closeWorkspace(): Promise<{ ok: boolean }> {
+    return this.request('/api/workspaces/close', { method: 'POST', body: '{}' });
+  }
+
+  public cloneRepository(payload: {
+    url: string;
+    parentDir: string;
+    folderName?: string;
+    branch?: string;
+    shallow?: boolean;
+    openAfter?: boolean;
+  }): Promise<{ ok: boolean; path: string; folderName: string; output: string }> {
+    return this.request('/api/workspaces/clone', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public removeRecentWorkspace(folderPath: string): Promise<{ recent: RecentWorkspaceEntry[] }> {
+    return this.request('/api/workspaces/recent/remove', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath }),
+    });
+  }
+
+  public togglePinRecentWorkspace(folderPath: string): Promise<{ recent: RecentWorkspaceEntry[] }> {
+    return this.request('/api/workspaces/recent/pin', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath }),
+    });
+  }
+
+  public revealAbsolutePath(targetPath: string): Promise<{ ok: boolean }> {
+    return this.request('/api/workspaces/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ path: targetPath }),
+    });
+  }
+
+  public createDesktopShortcut(): Promise<{ ok: boolean; shortcutPath: string; launcherPath: string }> {
+    return this.request('/api/system/desktop-shortcut', {
+      method: 'POST',
+      body: '{}',
     });
   }
 
@@ -246,13 +358,24 @@ class EddyApiClient {
     };
   }
 
+  private suppressCloseBeacon = false;
+
+  public prepareForReload() {
+    this.suppressCloseBeacon = true;
+    this.unloading = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
   public disconnectCleanly() {
     this.unloading = true;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.token && typeof navigator.sendBeacon === 'function') {
+    if (!this.suppressCloseBeacon && this.token && typeof navigator.sendBeacon === 'function') {
       try {
         navigator.sendBeacon(`/api/client/closing?token=${encodeURIComponent(this.token)}`);
       } catch {

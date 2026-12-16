@@ -94,7 +94,7 @@ export class GitService {
         safeArgs.push('-c', `safe.directory=${parentNorm}`);
       }
     }
-    safeArgs.push('-c', 'safe.directory=*');
+    safeArgs.push('-c', 'safe.directory=*', '-c', 'core.quotepath=false');
     const fullArgs = [...safeArgs, ...args];
     const displayCmd = formatCmdDisplay(args);
 
@@ -451,41 +451,137 @@ export class GitService {
     return commits;
   }
 
+  private readTextFileForDiff(absPath: string): { isBinary: boolean; isDir: boolean; text: string } {
+    const stat = fs.statSync(absPath);
+    if (stat.isDirectory()) {
+      return { isBinary: false, isDir: true, text: '' };
+    }
+    const buf = fs.readFileSync(absPath);
+    if (buf.length === 0) {
+      return { isBinary: false, isDir: false, text: '' };
+    }
+    // Support UTF-16LE / UTF-16BE with BOM (common in .NET .csproj/.resx/.sql files on Windows)
+    if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+      return { isBinary: false, isDir: false, text: buf.subarray(2).toString('utf16le') };
+    }
+    if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+      const swapped = Buffer.allocUnsafe(buf.length - 2);
+      for (let i = 2; i + 1 < buf.length; i += 2) {
+        swapped[i - 2] = buf[i + 1];
+        swapped[i - 1] = buf[i];
+      }
+      return { isBinary: false, isDir: false, text: swapped.toString('utf16le') };
+    }
+    // Check for NUL bytes in first 8KB to detect binary files
+    const sampleLen = Math.min(buf.length, 8192);
+    for (let i = 0; i < sampleLen; i++) {
+      if (buf[i] === 0) {
+        return { isBinary: true, isDir: false, text: '' };
+      }
+    }
+    let text = buf.toString('utf8');
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    return { isBinary: false, isDir: false, text };
+  }
+
+  private buildUntrackedDiff(repoRoot: string, repoPath: string): GitFileDiffResponse {
+    const abs = path.resolve(repoRoot, repoPath);
+    try {
+      const read = this.readTextFileForDiff(abs);
+      if (read.isDir) {
+        return {
+          path: repoPath,
+          staged: false,
+          untracked: true,
+          diff: `diff --git a/${repoPath} b/${repoPath}\nSubproject / untracked directory`,
+        };
+      }
+      if (read.isBinary) {
+        return { path: repoPath, staged: false, untracked: true, diff: '(Binary or unreadable file)' };
+      }
+      if (read.text.length === 0) {
+        return {
+          path: repoPath,
+          staged: false,
+          untracked: true,
+          diff: `diff --git a/${repoPath} b/${repoPath}\nnew file mode 100644\n--- /dev/null\n+++ b/${repoPath}`,
+        };
+      }
+      const lines = read.text.split(/\r?\n/);
+      const previewLines = lines.slice(0, 800).map((l) => `+${l}`);
+      if (lines.length > 800) {
+        previewLines.push(`+... (${lines.length - 800} more lines truncated)`);
+      }
+      const diff = [
+        `diff --git a/${repoPath} b/${repoPath}`,
+        'new file mode 100644',
+        '--- /dev/null',
+        `+++ b/${repoPath}`,
+        `@@ -0,0 +1,${Math.min(lines.length, 800)} @@`,
+        ...previewLines,
+      ].join('\n');
+      return { path: repoPath, staged: false, untracked: true, diff };
+    } catch {
+      return { path: repoPath, staged: false, untracked: true, diff: '(Binary or unreadable file)' };
+    }
+  }
+
   public async getDiff(relPath: string, staged = false): Promise<GitFileDiffResponse> {
     const repoRoot = await this.getRepoRoot();
     if (!repoRoot) throw new Error('Not a Git repository');
-    const safeRepoPath = this.resolveSafeRepoPath(repoRoot, relPath, true);
+
+    const cleanedInput = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const normCmp = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
     const status = await this.getStatus();
-    const fileInfo = status.files.find((f) => f.repoPath === safeRepoPath || f.path === relPath);
+
+    // First look up exact Git status entry so files outside workspaceRoot always use Git's exact repoPath
+    let fileInfo = status.files.find(
+      (f) =>
+        normCmp(f.repoPath) === normCmp(cleanedInput) ||
+        normCmp(f.path) === normCmp(cleanedInput) ||
+        (f.workspacePath ? normCmp(f.workspacePath) === normCmp(cleanedInput) : false),
+    );
+
+    const safeRepoPath = fileInfo
+      ? fileInfo.repoPath
+      : this.resolveSafeRepoPath(repoRoot, cleanedInput, true);
+
+    if (!fileInfo) {
+      fileInfo = status.files.find((f) => normCmp(f.repoPath) === normCmp(safeRepoPath));
+    }
 
     if (!staged && fileInfo?.untracked) {
+      return this.buildUntrackedDiff(repoRoot, safeRepoPath);
+    }
+
+    const args = ['diff', '--no-color', '--no-ext-diff', '--unified=3'];
+    if (staged) args.push('--cached');
+    args.push('--', `:(literal)${safeRepoPath}`);
+
+    const res = await this.execGit(args, repoRoot);
+    if (res.stdout.trim()) {
+      return {
+        path: safeRepoPath,
+        staged,
+        untracked: false,
+        diff: res.stdout,
+      };
+    }
+
+    // Fallback: if working-tree diff is empty, check if file is actually untracked on disk
+    if (!staged) {
       const abs = path.resolve(repoRoot, safeRepoPath);
-      try {
-        const content = fs.readFileSync(abs, 'utf8');
-        const lines = content.split(/\r?\n/);
-        const previewLines = lines.slice(0, 500).map((l) => `+${l}`);
-        if (lines.length > 500) {
-          previewLines.push(`+... (${lines.length - 500} more lines truncated)`);
+      if (fs.existsSync(abs)) {
+        const trackedCheck = await this.execGit(
+          ['ls-files', '--error-unmatch', '--', `:(literal)${safeRepoPath}`],
+          repoRoot,
+        );
+        if (trackedCheck.code !== 0) {
+          return this.buildUntrackedDiff(repoRoot, safeRepoPath);
         }
-        const diff = [
-          `diff --git a/${safeRepoPath} b/${safeRepoPath}`,
-          'new file mode 100644',
-          '--- /dev/null',
-          `+++ b/${safeRepoPath}`,
-          `@@ -0,0 +1,${Math.min(lines.length, 500)} @@`,
-          ...previewLines,
-        ].join('\n');
-        return { path: safeRepoPath, staged: false, untracked: true, diff };
-      } catch {
-        return { path: safeRepoPath, staged: false, untracked: true, diff: '(Binary or unreadable file)' };
       }
     }
 
-    const args = ['diff', '--no-color', '--unified=3'];
-    if (staged) args.push('--cached');
-    args.push('--', safeRepoPath);
-
-    const res = await this.execGit(args, repoRoot);
     return {
       path: safeRepoPath,
       staged,

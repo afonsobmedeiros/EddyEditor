@@ -1,6 +1,7 @@
 import type { GitChangedFile, GitOperationKind } from '../../shared/gitTypes.js';
+import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
-import { fileTypeIcon, iconSvg } from '../icons.js';
+import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
 import { gitClient, type GitStoreState } from './gitClient.js';
 import type { GitModals } from './GitOperationModal.js';
 import { GIT_OPERATION_GROUPS } from './gitOperationsMeta.js';
@@ -54,6 +55,7 @@ function statusMeta(f: GitChangedFile, stagedView: boolean): { code: string; lab
 
 export interface GitSidebarCallbacks {
   onOpenFile: (path: string) => void;
+  onOpenDiff: (filePath: string, staged: boolean, workspacePath?: string) => void;
   onNotify: (msg: string) => void;
   onWorkspaceMutated: () => void;
 }
@@ -70,6 +72,12 @@ export class GitSidebar {
     history: true,
   };
   private collapsedDirs = new Set<string>();
+  private activeMenu: HTMLElement | null = null;
+  private lastSectionFiles: { staged: GitChangedFile[]; changes: GitChangedFile[]; useRepoPath: boolean } = {
+    staged: [],
+    changes: [],
+    useRepoPath: false,
+  };
 
   constructor(container: HTMLElement, modals: GitModals, callbacks: GitSidebarCallbacks) {
     this.root = container;
@@ -77,12 +85,73 @@ export class GitSidebar {
     this.cb = callbacks;
     this.root.className = 'git-sidebar hidden';
 
+    document.addEventListener('click', () => this.closeContextMenu());
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeContextMenu();
+    });
+
     gitClient.subscribe((st) => this.render(st));
     this.render(gitClient.get());
   }
 
+  private closeContextMenu() {
+    if (this.activeMenu) {
+      this.activeMenu.remove();
+      this.activeMenu = null;
+    }
+  }
+
+  private openContextMenu(
+    x: number,
+    y: number,
+    populate: (
+      addItem: (icon: IconName, label: string, onClick: () => void, danger?: boolean) => void,
+      addSep: () => void,
+    ) => void,
+  ) {
+    // Remove any other open context menu (e.g. Explorer) so menus never stack
+    document.querySelectorAll('.context-menu').forEach((el) => el.remove());
+    this.closeContextMenu();
+
+    const menu = document.createElement('div');
+    menu.className = 'context-menu git-context-menu';
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+
+    const addItem = (icon: IconName, label: string, onClick: () => void, danger = false) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = `${iconSvg(icon, 14)}<span>${esc(label)}</span>`;
+      if (danger) btn.className = 'danger';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeContextMenu();
+        onClick();
+      });
+      menu.appendChild(btn);
+    };
+
+    const addSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'context-menu-sep';
+      menu.appendChild(sep);
+    };
+
+    populate(addItem, addSep);
+    if (menu.children.length === 0) return;
+
+    document.body.appendChild(menu);
+    const rect = menu.getBoundingClientRect();
+    const clampedX = Math.max(6, Math.min(x, window.innerWidth - rect.width - 8));
+    const clampedY = Math.max(6, Math.min(y, window.innerHeight - rect.height - 8));
+    menu.style.left = `${clampedX}px`;
+    menu.style.top = `${clampedY}px`;
+    this.activeMenu = menu;
+  }
+
   public setVisible(visible: boolean) {
     this.root.classList.toggle('hidden', !visible);
+    if (!visible) this.closeContextMenu();
     if (visible) {
       void gitClient.refreshAll();
     }
@@ -105,8 +174,9 @@ export class GitSidebar {
     const outsideClass = !f.inWorkspace ? ' git-outside-ws' : '';
     const tooltip = `${f.repoPath} — ${sm.label}${!f.inWorkspace ? ' (outside opened subfolder — click to view diff)' : ''}`;
 
+    const isDeleted = (stagedView ? f.indexStatus : f.worktreeStatus) === 'D';
     return `
-      <div class="git-file-row git-st-${sm.cls}${outsideClass}" data-git-repo-path="${esc(f.repoPath)}" data-git-ws-path="${esc(f.workspacePath || '')}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(tooltip)}">
+      <div class="git-file-row git-st-${sm.cls}${outsideClass}" data-git-repo-path="${esc(f.repoPath)}" data-git-ws-path="${esc(f.workspacePath || '')}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" data-git-deleted="${isDeleted ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(tooltip)}">
         <span class="tree-badge" style="color:${fi.color}">${fi.html}</span>
         <span class="git-file-name">${esc(fileName)}</span>
         ${showDirHint && dirPart ? `<span class="git-file-dir">${esc(dirPart)}</span>` : ''}
@@ -137,7 +207,7 @@ export class GitSidebar {
       const collapsed = this.collapsedDirs.has(dirKey);
       const indent = 8 + depth * 12;
       html += `
-        <div class="git-folder-row" data-git-dir="${esc(dirKey)}" style="padding-left:${indent}px" title="${esc(folder.path)}">
+        <div class="git-folder-row" data-git-dir="${esc(dirKey)}" data-git-folder-path="${esc(folder.path)}" data-git-folder-staged="${stagedView ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(folder.path)}">
           <span class="tree-chevron">${iconSvg(collapsed ? 'chevronRight' : 'chevronDown', 11)}</span>
           <span class="tree-badge" style="color:${collapsed ? 'var(--fg-muted)' : 'var(--accent)'}">${iconSvg(collapsed ? 'folder' : 'folderOpen', 13)}</span>
           <span class="git-folder-name">${esc(folder.name)}</span>
@@ -214,6 +284,7 @@ export class GitSidebar {
       if (st.filterMode === 'untracked') return f.untracked;
       return true;
     });
+    this.lastSectionFiles = { staged: stagedFiles, changes: workingFiles, useRepoPath };
 
     const monorepoBar = s.isSubdirectory
       ? `
@@ -242,23 +313,40 @@ export class GitSidebar {
       </div>`
         : '';
 
-    const opsHtml = GIT_OPERATION_GROUPS.map(
-      (grp) => `
+    const sidebarGroups = GIT_OPERATION_GROUPS.filter((grp) => grp.id !== 'stage-commit');
+    const sidebarOpCount = sidebarGroups.reduce((acc, g) => acc + g.operations.length, 0);
+
+    const opsHtml = sidebarGroups
+      .map(
+        (grp) => `
       <div class="git-op-group">
         <div class="git-op-group-title" title="${esc(grp.subtitle)}">${esc(grp.title)}</div>
         <div class="git-op-grid">
           ${grp.operations
-            .map(
-              (op) => `
-            <button type="button" class="git-op-btn ${op.danger ? 'danger' : ''}" data-git-op="${op.id}" title="${esc(`${op.label}: ${op.tooltip}`)}">
+            .map((op) => {
+              let countBadge = '';
+              let extraTitle = '';
+              if (op.id === 'pull') {
+                const n = Math.max(0, s.behind || 0);
+                countBadge = `<span class="git-op-count down${n > 0 ? ' has-count' : ''}" data-git-pull-count>${n}</span>`;
+                extraTitle = n > 0 ? ` (${n} commit(s) incoming)` : ' (0 incoming)';
+              } else if (op.id === 'push') {
+                const n = Math.max(0, s.ahead || 0);
+                countBadge = `<span class="git-op-count up${n > 0 ? ' has-count' : ''}" data-git-push-count>${n}</span>`;
+                extraTitle = n > 0 ? ` (${n} commit(s) outgoing)` : ' (0 outgoing)';
+              }
+              return `
+            <button type="button" class="git-op-btn ${op.danger ? 'danger' : ''}" data-git-op="${op.id}" title="${esc(`${op.label}${extraTitle}: ${op.tooltip}`)}">
               ${iconSvg(op.icon, 13)}
               <span>${esc(op.label)}</span>
-            </button>`,
-            )
+              ${countBadge}
+            </button>`;
+            })
             .join('')}
         </div>
       </div>`,
-    ).join('');
+      )
+      .join('');
 
     const commitsHtml =
       st.commits.length === 0
@@ -320,7 +408,7 @@ export class GitSidebar {
         <div class="git-section">
           <div class="git-section-hdr" data-git-sec="ops">
             <span>${this.collapsedSections.ops ? '▸' : '▾'} Operations</span>
-            <span class="git-section-sub">10 commands</span>
+            <span class="git-section-sub">${sidebarOpCount} commands</span>
           </div>
           <div class="git-section-body ${this.collapsedSections.ops ? 'hidden' : ''}">
             ${opsHtml}
@@ -432,7 +520,10 @@ export class GitSidebar {
       });
     });
 
-    // Folder collapse
+    // Close any open context menu when scrolling the sidebar
+    this.root.querySelector('.git-scroll-body')?.addEventListener('scroll', () => this.closeContextMenu());
+
+    // Folder collapse & context menu
     this.root.querySelectorAll<HTMLElement>('[data-git-dir]').forEach((row) => {
       row.addEventListener('click', () => {
         const key = row.dataset.gitDir;
@@ -440,6 +531,16 @@ export class GitSidebar {
         if (this.collapsedDirs.has(key)) this.collapsedDirs.delete(key);
         else this.collapsedDirs.add(key);
         this.render(gitClient.get());
+      });
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const dirKey = row.dataset.gitDir || '';
+        const folderPath = row.dataset.gitFolderPath || '';
+        const staged = row.dataset.gitFolderStaged === '1';
+        if (folderPath) {
+          this.showFolderContextMenu(e.clientX, e.clientY, dirKey, folderPath, staged);
+        }
       });
     });
 
@@ -511,6 +612,7 @@ export class GitSidebar {
       const wsPath = row.dataset.gitWsPath || '';
       const staged = row.dataset.gitStaged === '1';
       const untracked = row.dataset.gitUntracked === '1';
+      const deleted = row.dataset.gitDeleted === '1';
 
       row.addEventListener('click', (e) => {
         const actBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
@@ -518,37 +620,27 @@ export class GitSidebar {
           e.stopPropagation();
           const act = actBtn.dataset.act;
           if (act === 'diff') {
-            void this.modals.openDiffModal(repoPath, staged, wsPath || undefined);
+            this.cb.onOpenDiff(repoPath, staged, wsPath || undefined);
           } else if (act === 'stage') {
-            void gitClient
-              .runOperation('add', { mode: 'files', paths: [repoPath] })
-              .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
-              .catch((err) => this.cb.onNotify((err as Error).message));
+            this.stageFiles([repoPath]);
           } else if (act === 'unstage') {
-            void gitClient
-              .runOperation('add', { mode: 'unstage', paths: [repoPath] })
-              .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
-              .catch((err) => this.cb.onNotify((err as Error).message));
+            this.unstageFiles([repoPath]);
           } else if (act === 'discard') {
-            const promptMsg = untracked
-              ? `Permanently delete untracked file "${repoPath}"?`
-              : `Discard all uncommitted changes in "${repoPath}"?`;
-            if (!window.confirm(promptMsg)) return;
-            void gitClient
-              .discardFile(repoPath, untracked)
-              .then((r) => {
-                this.cb.onNotify(`Git: ${r.summary}`);
-                this.cb.onWorkspaceMutated();
-              })
-              .catch((err) => this.cb.onNotify((err as Error).message));
+            this.confirmDiscardFile(repoPath, untracked);
           }
           return;
         }
         if (wsPath) {
           this.cb.onOpenFile(wsPath);
         } else {
-          void this.modals.openDiffModal(repoPath, staged, undefined);
+          this.cb.onOpenDiff(repoPath, staged, undefined);
         }
+      });
+
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.showFileContextMenu(e.clientX, e.clientY, { repoPath, wsPath, staged, untracked, deleted });
       });
     });
 
@@ -572,6 +664,183 @@ export class GitSidebar {
         void navigator.clipboard.writeText(hash);
         this.cb.onNotify(`Copied commit hash ${hash.slice(0, 8)}`);
       });
+    });
+  }
+
+  private stageFiles(repoPaths: string[]) {
+    if (repoPaths.length === 0) return;
+    void gitClient
+      .runOperation('add', { mode: 'files', paths: repoPaths })
+      .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
+      .catch((err) => this.cb.onNotify((err as Error).message));
+  }
+
+  private unstageFiles(repoPaths: string[]) {
+    if (repoPaths.length === 0) return;
+    void gitClient
+      .runOperation('add', { mode: 'unstage', paths: repoPaths })
+      .then((r) => this.cb.onNotify(`Git: ${r.summary}`))
+      .catch((err) => this.cb.onNotify((err as Error).message));
+  }
+
+  private confirmDiscardFile(repoPath: string, untracked: boolean) {
+    const promptMsg = untracked
+      ? `Permanently delete untracked file "${repoPath}"?`
+      : `Discard all uncommitted changes in "${repoPath}"?`;
+    if (!window.confirm(promptMsg)) return;
+    void gitClient
+      .discardFile(repoPath, untracked)
+      .then((r) => {
+        this.cb.onNotify(`Git: ${r.summary}`);
+        this.cb.onWorkspaceMutated();
+      })
+      .catch((err) => this.cb.onNotify((err as Error).message));
+  }
+
+  private showFileContextMenu(
+    x: number,
+    y: number,
+    info: { repoPath: string; wsPath: string; staged: boolean; untracked: boolean; deleted: boolean },
+  ) {
+    const { repoPath, wsPath, staged, untracked, deleted } = info;
+    const displayPath = wsPath || repoPath;
+
+    this.openContextMenu(x, y, (addItem, addSep) => {
+      addItem('fileDiff', 'Open Diff', () => {
+        this.cb.onOpenDiff(repoPath, staged, wsPath || undefined);
+      });
+      if (wsPath && !deleted) {
+        addItem('fileCode', 'Open File', () => {
+          this.cb.onOpenFile(wsPath);
+        });
+      }
+
+      addSep();
+
+      if (staged) {
+        addItem('minus', 'Unstage Changes', () => this.unstageFiles([repoPath]));
+      } else {
+        addItem('plus', 'Stage Changes', () => this.stageFiles([repoPath]));
+        addItem(
+          untracked ? 'trash' : 'rotateCcw',
+          untracked ? 'Delete Untracked File' : 'Discard Changes',
+          () => this.confirmDiscardFile(repoPath, untracked),
+          true,
+        );
+      }
+
+      addSep();
+
+      addItem('copy', 'Copy Relative Path', () => {
+        void navigator.clipboard.writeText(displayPath);
+        this.cb.onNotify(`Copied: ${displayPath}`);
+      });
+      if (wsPath && wsPath !== repoPath) {
+        addItem('copy', 'Copy Repo Path', () => {
+          void navigator.clipboard.writeText(repoPath);
+          this.cb.onNotify(`Copied: ${repoPath}`);
+        });
+      }
+      if (wsPath) {
+        addItem('folderExternal', 'Open Containing Folder', async () => {
+          try {
+            await api.revealInFolder(wsPath);
+          } catch (err) {
+            this.cb.onNotify((err as Error).message);
+          }
+        });
+      }
+    });
+  }
+
+  private showFolderContextMenu(
+    x: number,
+    y: number,
+    dirKey: string,
+    folderPath: string,
+    staged: boolean,
+  ) {
+    const { staged: stagedList, changes: changesList, useRepoPath } = this.lastSectionFiles;
+    const pool = staged ? stagedList : changesList;
+    const prefix = `${folderPath}/`;
+    const folderFiles = pool.filter((f) => {
+      const p = useRepoPath ? f.repoPath : f.workspacePath || f.path;
+      return p.startsWith(prefix);
+    });
+    const repoPaths = folderFiles.map((f) => f.repoPath);
+    const collapsed = this.collapsedDirs.has(dirKey);
+
+    // Derive workspace-relative folder path if any file inside is in workspace
+    let wsFolderPath: string | null = null;
+    if (!useRepoPath) {
+      wsFolderPath = folderPath;
+    } else {
+      const inWsFile = folderFiles.find((f) => f.inWorkspace && f.workspacePath);
+      if (inWsFile && inWsFile.workspacePath) {
+        const subPrefix = gitClient.get().status.workspaceSubpath;
+        if (subPrefix && folderPath.startsWith(`${subPrefix}/`)) {
+          wsFolderPath = folderPath.slice(subPrefix.length + 1);
+        } else if (subPrefix && folderPath === subPrefix) {
+          wsFolderPath = '';
+        }
+      }
+    }
+
+    this.openContextMenu(x, y, (addItem, addSep) => {
+      if (repoPaths.length > 0) {
+        if (staged) {
+          addItem('minus', `Unstage All in Folder (${repoPaths.length})`, () => this.unstageFiles(repoPaths));
+        } else {
+          addItem('plus', `Stage All in Folder (${repoPaths.length})`, () => this.stageFiles(repoPaths));
+          addItem(
+            'rotateCcw',
+            `Discard All in Folder (${repoPaths.length})`,
+            async () => {
+              const ok = window.confirm(
+                `Discard all uncommitted changes (and delete untracked files) for ${folderFiles.length} file(s) inside "${folderPath}"?`,
+              );
+              if (!ok) return;
+              let failed = 0;
+              for (const f of folderFiles) {
+                try {
+                  await gitClient.discardFile(f.repoPath, f.untracked);
+                } catch {
+                  failed++;
+                }
+              }
+              this.cb.onWorkspaceMutated();
+              this.cb.onNotify(
+                failed > 0
+                  ? `Git: Discarded ${folderFiles.length - failed}/${folderFiles.length} file(s) in ${folderPath}`
+                  : `Git: Discarded ${folderFiles.length} file(s) in ${folderPath}`,
+              );
+            },
+            true,
+          );
+        }
+        addSep();
+      }
+
+      addItem(collapsed ? 'chevronDown' : 'chevronRight', collapsed ? 'Expand Folder' : 'Collapse Folder', () => {
+        if (this.collapsedDirs.has(dirKey)) this.collapsedDirs.delete(dirKey);
+        else this.collapsedDirs.add(dirKey);
+        this.render(gitClient.get());
+      });
+
+      addItem('copy', 'Copy Folder Path', () => {
+        void navigator.clipboard.writeText(folderPath);
+        this.cb.onNotify(`Copied: ${folderPath}`);
+      });
+
+      if (wsFolderPath !== null) {
+        addItem('folderExternal', 'Open Containing Folder', async () => {
+          try {
+            await api.revealInFolder(wsFolderPath!);
+          } catch (err) {
+            this.cb.onNotify((err as Error).message);
+          }
+        });
+      }
     });
   }
 }

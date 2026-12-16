@@ -1,10 +1,10 @@
 # eddy.
 
-> A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy .`).
+> A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy` / `eddy .`).
 
-**[Documentação & Screenshots (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Releases & Downloads (`v0.3.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)** · **[Changelog & Diff](./CHANGELOG.md)**
+**[Documentação Multi-Página (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Screenshots & 6 Temas](https://afonsobmedeiros.github.io/EddyEditor/screenshots.html)** · **[Guia de Dependências](./docs/DEPENDENCIES.md)** · **[Benchmark & Limites (Win10 · 8GB · i7 6ª gen)](./docs/PERFORMANCE.md)** · **[Releases & Downloads (`v0.3.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)** · **[Changelog & Diff](./CHANGELOG.md)**
 
-![Eddy v0.3.0-beta.1 — Editor + AI Chat & Agent](./docs/assets/screenshots/01-editor-ai-chat.png)
+![Eddy — Editor + AI Chat & Agent](./docs/assets/screenshots/01-editor-ai-chat.png)
 
 Inspired by the speed of **Sublime Text**, the clean typography and reading focus of **Zed**, and the familiar ergonomics of **VS Code** — without the heavy Electron footprint.
 
@@ -12,47 +12,32 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
 
 ## Highlights
 
-- **One-Command Launch (`eddy .`) & Clean Auto-Shutdown**: Starts a localhost-only (`127.0.0.1`) server with an ephemeral session token and opens directly in dedicated **App window mode** (`mode=app`, default) with a **Windows System Tray icon**. Closing the last editor window cleanly terminates the server, tray icon, LSPs, debugger, and terminals (surviving `F5` reloads; pass `--keep-alive` or `--no-open` to keep running in the background). Pass `mode=browser` anytime to open in a regular browser tab.
-- **Configurable Browser Mode**: Use your OS Chromium browser in `--app` mode by default, switch to `mode=browser`, or target a specific executable (`chrome`, `edge`, `brave`, `firefox`, or custom path) with isolated `userDataDir`.
+- **Welcome Screen, Multi-Workspace Switching & Clean Auto-Shutdown**: Run `eddy` (or `eddy --welcome`) to open the Welcome Screen with recent workspaces, native **Open Local Folder**, **Clone Git Repository**, and **Desktop Shortcut** (`eddy shortcut`), or run `eddy .` / `eddy MySolution.sln` to jump straight into a folder, file, or `.NET` Solution View. Runs strictly on `127.0.0.1` with an ephemeral session token, dedicated **App window mode** (`mode=app`, default), Windows System Tray icon, and graceful auto-shutdown when the last window closes (`--keep-alive` / `--no-open` to stay running).
+- **Monorepo Project & Solution Switcher**: Auto-discovers `.sln`/`.slnx`, `.csproj`, Node, Python, Go, Rust, Java, PHP, Ruby, and C++ projects across parent monorepos with instant switching, pinning, and `.NET` Solution-scoped Explorer views.
 - **Reading-First CodeMirror 6 Engine (~380 kB gzipped)**:
-  - **4 synchronized themes**: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), and `eddy-light`.
-  - **Sticky Scroll** pinning enclosing classes/functions/Kivy rules at the top while scrolling.
-  - **Side-by-Side Split View** (`Ctrl+\`) with draggable divider and live cross-pane sync.
-  - **GitHub Flavored Markdown Preview** (`Ctrl+Shift+V` / `Ctrl+Shift+M`): `Code | Split | Preview` modes with GFM tables, task lists, GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`), syntax-highlighted code blocks with Copy button, KaTeX math, Mermaid diagrams, footnotes, local workspace images, relative `.md` link navigation, and live scroll sync (lazy-loaded on demand).
-  - **Preview Tabs**, Read-Only mode, Zen Reading Mode (`Alt+Z`), code folding, and workspace session persistence.
+  - **6 synchronized themes**: `eddy-dark` (Zed-inspired), `monokai` (Sublime), `vscode-dark` (VS Dark+), `gloom` (inspired by Dayle Rees' MIT Gloom), `magic-python` (inspired by MagicStack's MIT Chromodynamics/MagicPython), and `eddy-light`.
+  - **VS Code-style Vertical Activity Bar & Full-Tab Settings (`Ctrl+,`)**: Instant settings search, visual theme cards, dynamic plugin sections, and `Ctrl+S` save.
+  - **Sticky Scroll**, **Side-by-Side Split View** (`Ctrl+\`), **Preview Tabs**, Read-Only mode, Zen Reading Mode (`Alt+Z`), code folding, and per-workspace session persistence.
+  - **GitHub Flavored Markdown Preview** (`Ctrl+Shift+V` / `Ctrl+Shift+M`): `Code | Split | Preview` with GFM tables, checklists, GitHub Alerts, `highlight.js` + Copy, KaTeX math, Mermaid diagrams (`securityLevel: 'strict'`), footnotes, local workspace images, relative `.md` links, and scroll sync.
   - **Quick Navigation**: Quick Open (`Ctrl+P`), Command Palette (`Ctrl+Shift+P`), Outline / Go to Symbol (`Ctrl+Shift+O`), Go to Line (`Ctrl+G`), and Workspace Search (`Ctrl+Shift+F`).
-- **12+ Languages Out of the Box**:
-  - **C#**, **Python**, **JavaScript**, **TypeScript**, **Java**, **CSS/SCSS**, **HTML**, **XML & derivatives** (`.xml`, `.csproj`, `.xaml`, `.svg`), **Kivy** (`.kv` custom parser), **SQL**, **JSON**, **PowerShell** (`.ps1`, `.psm1`, `.psd1`), plus Markdown, YAML, Shell, and TOML.
-- **VS Code-Style IntelliSense & Multi-LSP Engine**:
-  - **Zero-Config Auto-Activation (`mode: "auto"`)**: Automatically detects installed LSP servers, `.sln`/`.csproj` (C#), and `.venv`/`venv` (Python) with zero manual project setup.
-  - **Rich Symbol Popup**: Displays real symbol categories (`Class`, `Interface`, `Method`, `Function`, `Property`, `Field`, `Variable`, `Enum`, `Module`, `Keyword`, `Snippet`) with colored badges, type signatures, and lazy documentation (`completionItem/resolve`) — no noisy `"word"` or generic `"LSP"` labels.
-  - **Interactive Quick Import (`Ctrl+.`) + Configurable Auto-Import**: Press `Ctrl+.` to choose imports/usings (e.g. `using System.Text;`) from a floating tooltip, or enable automatic auto-import on completion accept in Settings.
-  - **Signature Help** (`(` / `,` / `Ctrl+Shift+Space`), **Hover Docs**, **Go to Definition (`F12` / `Ctrl+Click`)**, **Diagnostics**, and a live **Status Bar** indexing indicator.
-  - **Dedicated `LSP Servers` Tab & Per-Language Combobox**: Manage installed LSP paths in an editable table (`+ Add Row`) and switch freely between multiple servers per language (e.g. **Microsoft Roslyn LSP** vs **`csharp-ls`** for C#; **Microsoft Pyright** vs **`pylsp`** for Python).
-  - **Python Virtual Environment Picker (Status Bar)**: Click the bottom status bar Python indicator to auto-discover `.venv` / Poetry / Conda / Pipenv / Pyenv / System environments, type a custom path, or browse your computer natively — automatically syncing Pyright/`pylsp` and new integrated terminals.
-- **Multi-Instance Integrated Terminal**:
-  - Docked resizable panel (`Ctrl+'`) powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows).
-  - Auto-detects installed shells (PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) + custom profiles, allowing multiple concurrent terminal instances.
+- **12+ Languages & VS Code-Style Multi-LSP Engine**:
+  - **C#** (Microsoft Roslyn LSP with VS 2026 parity, Pull Diagnostics, dynamic monorepo `.sln`/`.slnx` + `csharp-ls`), **Python** (Pyright + `pylsp` + status bar Virtual Environment picker), **JS/TS**, **Java**, **HTML/CSS/JSON**, **XML/XAML/csproj**, **Kivy** (`.kv`), **SQL**, **PowerShell**, **Ruby**, **Markdown**, **YAML**, **Shell**, and **TOML**.
+  - **Quick Import (`Ctrl+.`)**, optional auto-import, Signature Help (`Ctrl+Shift+Space`), Hover Docs, Go to Definition (`F12` / `Ctrl+Click`), Diagnostics, and editable **LSP Servers** table.
+- **Multi-Instance Integrated Terminal (`Ctrl+'`)**: Powered by `xterm.js` + `@lydell/node-pty` (ConPTY on Windows) with auto-detected shells (`pwsh`, PowerShell, CMD, Git Bash, WSL, Nushell, Bash, Zsh, Fish) and custom profiles.
 - **Isolated Plug-and-Play Debug Plugin (`F5` / `Ctrl+Shift+D`)**:
-  - **Plug & Play out of the box** for **Python** (`debugpy` using selected venv), **JavaScript & TypeScript** (built-in native Node.js Inspector bridge), **C# / .NET** (`netcoredbg` with automatic 1-click installer, `dotnet build`, `launchSettings.json`, **IIS Express** auto-configuration, and **Local IIS `w3wp.exe`** process attach), and **Ruby** (`rdbg`).
-  - **Visual Studio-style Configurability**: Visual Launch Profiles editor + `.eddy/launch.json` (args, env/`.env`, `cwd`, `preLaunchTask`, `launch`/`attach` port & PID, **IIS Express / Local IIS**, `stopOnEntry`, `justMyCode`), plus an editable **Debug Adapters** table in Settings.
-  - **Dedicated Top Sidebar Tab (`Explorer | Debug | Git | Jira`)**: Breakpoint gutter (`F9` + right-click conditional breakpoints), paused-line highlight, hover variable inspection, Variables / Watch / Call Stack / Breakpoints, floating control toolbar (`F5`/`F10`/`F11`/`Shift+F11`), and Debug Console + interactive REPL.
-  - **100% Isolated & Easily Removable**: Master kill-switch (`debug.enabled` in Settings) disables everything instantly, and all code lives cleanly inside `src/server/debug/` + `src/client/debug/`.
-- **Isolated Git Source Control Plugin (`Ctrl+Shift+G`)**:
-  - Dedicated **Git** sidebar tab with collapsible changed/created file tree (`Tree | List`, `All | Tracked | Created`), **full monorepo support** (parent `.git` auto-discovery, `Repo | Folder` scope toggle, parent `.gitignore` inheritance, instant branch search across 1,000+ branches), syntax-colored Diff viewer, live visual indicators across Explorer, Tabs, Status Bar, and editor gutter, plus all **10 grouped Git operations** (Add, Commit, Amend, Pull, Push, Merge, Rebase, Squash, Reset, Revert).
-- **Isolated Jira Integration, AI Insights Workflow & Encrypted Secrets Vault (`Ctrl+Shift+J` / `eddy jira`)**:
-  - **Jira Sidebar & Rich Issue Tabs**: Auto-detects Jira Server/DC (REST v2 + PAT Bearer) and Jira Cloud (REST v3 + Basic Auth), supports JQL filters, inline editing, status transitions, comments, Git branch linking, **Original Estimate & Time Tracking**, **Log Work** modal & history, and strict Jira `/mypermissions` verification (plus optional read-only mode).
-  - **Full `eddy jira` CLI**: Run `eddy jira list`, `view`, `create`, `edit`, `transition`, `comment`, `assign`, `worklog`, `link-branch`, `insights`, `approve-insights`, and `develop` directly from the terminal with server-enforced permission checks.
-  - **AI Insights & Autonomous Development Workflow**: Click **Gerar Insights** to create an untracked `.insights/<JIRA_ID>/` folder (excluded via `.git/info/exclude`), collect project `.md` docs, and run your chosen AI CLI; **Desenvolver Task** stays locked until insights exist **and** the user explicitly approves them in *Insights & Contexto*. Both button visibility and prompt templates (`{{KEY}}`, `{{INSIGHTS_DIR}}`, `{{TEAM_STANDARDS}}`, etc.) are fully customizable in **Settings → Jira**.
-  - **Unified Encrypted Secrets Vault**: All tokens, API keys, passwords, and passkeys are encrypted at rest with **AES-256-GCM** + **Windows DPAPI** (or PBKDF2/`0600` on POSIX) inside `~/.eddy/secrets.json` — never stored in plaintext in `config.json`.
-- **Isolated Plug-and-Play AI Chat, Agent & `Ctrl+K` Inline Edit Plugin (`Ctrl+L` / `Ctrl+K`)**:
-  - **Multi-Provider Zero-Dependency Streaming**: Supports **Antigravity PRO (`agy acp --stdio`)** persistent ACP sessions, **Claude Code** (with bidirectional `stream-json` **interactive permission approval** prompts directly in Eddy's AI Chat), Gemini CLI, Codex, **Google Gemini API**, **Anthropic Claude API**, and any **OpenAI-Compatible** endpoint (OpenAI, Ollama, LM Studio, OpenRouter, DeepSeek, Groq).
-  - **Privacy-Respecting Auto-Import & Encrypted Vault**: Explicit on-demand **⚡ Auto-Import** + custom path/JSON **Import...** with all API keys stored encrypted via AES-256-GCM in `~/.eddy/secrets.json` (never written into `.eddy/config.json`).
-  - **`Ask | Agent` Mode + `Ctrl+K` Inline Edit**: Workspace tools with colored unified diff previews, interactive approvals, 1-click Undo, collapsible **Thinking** cards, `Ctrl+V` / drag-and-drop **multimodal image attachments**, workspace/global rules (`.eddy/rules.md`, `AGENTS.md`, `CLAUDE.md`), **stdio MCP servers**, automatic effort grouping (`Low`/`Medium`/`High`/`XHigh`), slash commands (`/model`, `/compact`, `/new`, `/agent`, `/ask`, `/rules`), and floating **`Ctrl+K`** inline code editing preserving native `Ctrl+Z` undo.
-- **Crisp SVG Icons, Open Containing Folder & Responsive Layout**:
-  - Zero-dependency Lucide-style SVG icons across Topbar, Explorer, Tabs, Breadcrumbs, Context Menus, and AI Chat.
-  - Cross-platform **Open Containing Folder** (`POST /api/fs/reveal`) in Explorer, Tabs, workspace pill, and Command Palette.
-  - Adaptive responsive layout with icon-only compact topbar (`<= 1220px`), floating overlay drawers on narrow windows (`<= 860px` / `<= 720px`), CSS `@container` AI panel adaptation, and vertical Split View stacking (`<= 760px`).
+  - **Python** (`debugpy` + TCP attach + reloader subprocesses), **JS/TS** (native Node.js Inspector bridge), **C#/.NET** (`netcoredbg` 1-click installer, `dotnet build`, `launchSettings.json`, **IIS Express**, and **Local IIS `w3wp.exe`** attach), and **Ruby** (`rdbg`).
+  - Visual `.eddy/launch.json` editor, conditional breakpoints (`F9`), floating toolbar (`F5`/`F6`/`F10`/`F11`/`Shift+F11`), Variables/Watch/Call Stack/Breakpoints, and **Debug Console + REPL** with smart **SQL/EF** and **HTTP/IIS** noise filters.
+- **Native Git Source Control & Split/Unified Diff Tab (`Ctrl+Shift+G`)**:
+  - Dedicated **Git** sidebar tab with collapsible changed/created tree (`Tree | List`, `All | Tracked | Created`), full monorepo support (`Repo | Folder`, parent `.gitignore`, instant search across 1,000+ branches), full-tab **Split / Unified Diff Viewer** with intra-line diff and hunk navigation, Explorer/Tab/Status Bar/Gutter indicators, and all **10 grouped Git operations** (Add, Commit, Amend, Pull, Push, Merge, Rebase, Squash, Reset, Revert).
+- **Full-Stack Extensible Plugin System (`eddy plugin` & Settings → Plugins)**:
+  - Global (`~/.eddy/plugins/<id>`) and Workspace (`<project>/.eddy/plugins/<id>`) plugins via `eddy-plugin.json` (`server.mjs`, `client.js`, `styles.css`, `cli.mjs`), inter-plugin dependencies (`dependencies`), shared services (`provideService`/`getPluginService`), UI Extension Slots, encrypted per-plugin secrets, and CLI/UI installation from local folder, `.zip`/`.eddy-plugin`, Git URL, or scaffold templates (`full` | `ui` | `cli`).
+  - **Official Installable Plugins (`plugins/`):**
+    - **`eddy-plugin-jira` (`jira`, `Ctrl+Shift+J` / `eddy jira`)**: Jira Server/DC (v2 + PAT) & Cloud (v3 + Basic), `/mypermissions` verification, Inbox Activity Bar badge & configurable polling, Original Estimate & **Log Work**, Git branch linking, and customizable **AI Insights & Develop** workflow (`.insights/<KEY>/` with approval gate).
+    - **`eddy-plugin-jira-github` (`jira-github-bridge`, `eddy jira-gh`)**: Dependent plugin injecting **Git & GitHub Intelligence** into Jira issues — task & Sub-Jira branches (1-click checkout), exact Git merge counter, pending PRs, inline **PR Viewer tab**, and `+ Create PR` modal.
+- **Isolated AI Chat, Agent & `Ctrl+K` Inline Edit (`Ctrl+L` / `Ctrl+K`)**:
+  - Zero-dependency streaming for **Antigravity PRO (`agy acp --stdio`)**, **Claude Code** (bidirectional `stream-json` interactive permission approvals + monorepo `--add-dir`), Gemini CLI, Codex CLI, **Google Gemini API**, **Anthropic Claude API**, and any **OpenAI-Compatible** endpoint (OpenAI, **Ollama**, **LM Studio**, OpenRouter, DeepSeek, Groq).
+  - On-demand **⚡ Auto-Import**, `Ask | Agent` tools with colored diff previews & 1-click Undo, collapsible Thinking cards, `Ctrl+V` / drag-drop images, `.eddy/rules.md` / `AGENTS.md` / `CLAUDE.md`, **stdio MCP servers**, effort grouping, slash commands, and floating `Ctrl+K` inline editing preserving `Ctrl+Z`.
+- **Unified Encrypted Secrets Vault**: All tokens, API keys, and PATs are encrypted at rest with **AES-256-GCM** + **Windows DPAPI** (or PBKDF2/`0600` on POSIX) in `~/.eddy/secrets.json` — never written in plaintext to `config.json`.
 
 ---
 
@@ -60,10 +45,9 @@ Inspired by the speed of **Sublime Text**, the clean typography and reading focu
 
 ### Windows Standalone Release (Recommended)
 
-Download the latest release (**`v0.3.0-beta.1`**) from the [GitHub Releases](https://github.com/afonsobmedeiros/EddyEditor/releases/latest) page:
+Download the latest release from [GitHub Releases](https://github.com/afonsobmedeiros/EddyEditor/releases/latest):
 - Bundles Node.js runtime (no external Node installation required).
-- Available as standalone Portable ZIP (`Eddy-0.3.0-beta.1-Windows-x64-Portable.zip`) or Inno Setup installer (`npm run build:installer`).
-- Shows the Eddy icon in the Windows notification area (system tray) while running.
+- Available as standalone Portable ZIP (`npm run build:portable`) or Inno Setup installer (`npm run build:installer`, with optional Desktop Shortcut launching the Welcome Screen).
 
 ### From Source (Windows / Linux / macOS)
 
@@ -77,34 +61,62 @@ npm run build
 npm link
 ```
 
-Then run `eddy` from any project directory:
+### CLI Commands & Parameters
 
 ```bash
-# Open the current directory in App window mode (default)
+# Open the Welcome Screen (recent workspaces, Open Folder, Clone Git Repo)
+eddy
+eddy --welcome
+
+# Open current directory, file, or .NET Solution (.sln/.slnx) in App mode (default)
 eddy .
-
-# Explicitly open in App mode
-eddy . mode=app
-
-# Open in a regular browser tab
-eddy . mode=browser
-
-# Open a specific file directly
 eddy ./src/index.ts
+eddy ./MySolution.slnx
 
-# Ignore default browser and open Chrome in App mode
-eddy . --browser chrome
+# Launch modes, browser selection, port & lifecycle
+eddy . mode=app                         # Dedicated Chromium --app window (default)
+eddy . mode=browser                     # Open in a regular browser tab
+eddy . --browser chrome                 # Force browser: default|custom|none|chrome|edge|brave|firefox|<path>
+eddy . --browser-exe "C:\...\brave.exe" --user-data-dir "C:\...\eddy-profile"
+eddy . --no-open --port 4170            # Start server only (stays alive)
+eddy . --keep-alive --no-tray           # Keep server running after window close; hide Windows tray
 
-# Start server without opening a browser (stays alive in background)
-eddy . --no-open --port 4170
+# Create a Desktop Shortcut opening the Welcome Screen
+eddy shortcut
 
-# Run Jira actions directly from the CLI (permission-checked)
-eddy jira list
+# Manage external plugins (list, info, create, install, remove, enable, disable, secret)
+eddy plugin list
+eddy plugin install ./plugins/eddy-plugin-jira --scope global
+eddy plugin install ./plugins/eddy-plugin-jira-github --scope global
+eddy plugin create my-plugin --template full --scope global
+eddy plugin secret jira-github-bridge --key githubToken --value "<PAT>"
+
+# Plugin CLIs (when installed)
+eddy jira list --mine --open
 eddy jira view EDDY-142
 eddy jira worklog EDDY-142 --time 2h --comment "Implemented feature"
 eddy jira insights EDDY-142
 eddy jira approve-insights EDDY-142
+eddy jira-gh EDDY-142 --json
 ```
+
+| CLI Flag / Argument | Default | Description |
+|---|---|---|
+| `[directory\|file\|.sln]` | *(none → Welcome Screen)* | Target workspace folder, file, or `.NET` solution (`.sln`/`.slnx`). |
+| `--welcome` / `--home` | `true` if no target | Opens the Welcome Screen explicitly. |
+| `mode=app` / `--mode app` / `--app` | `app` | Opens in a dedicated Chromium `--app` window. |
+| `mode=browser` / `--mode browser` / `--no-app` | — | Opens in a regular browser tab. |
+| `--port <number>` | `0` (random) | Local TCP port on `127.0.0.1`. |
+| `--browser <value>` | `default` | `default`, `custom`, `none`, or browser shortcut (`chrome`, `edge`, `brave`, `firefox`). |
+| `--browser-exe <path>` | `""` | Explicit browser executable path (implies `--browser custom`). |
+| `--user-data-dir <path>` | `""` | Isolated browser profile directory. |
+| `--no-open` | `false` | Starts local server without launching a browser (disables auto-shutdown). |
+| `--no-tray` | `false` | Disables the Windows system tray icon. |
+| `--keep-alive` | `false` | Keeps the server running after the last editor window closes. |
+| `eddy shortcut` | — | Creates a Desktop shortcut opening the Welcome Screen. |
+| `eddy plugin <subcmd>` | — | Manages plugins (`list`, `info`, `create`, `install`, `remove`, `enable`, `disable`, `secret`, all supporting `--json`). |
+| `-v` / `--version` | — | Prints the installed Eddy version. |
+| `-h` / `--help` | — | Prints CLI usage summary. |
 
 ---
 
@@ -116,6 +128,7 @@ eddy jira approve-insights EDDY-142
 | `Ctrl+Shift+P` | Command Palette |
 | `Ctrl+Shift+O` | Go to Symbol (Outline) |
 | `Ctrl+Shift+F` | Search text / regex across workspace |
+| `Ctrl+F` | Find / Replace in current file |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+\` | Toggle Split Editor View (side-by-side) |
 | `Ctrl+Shift+V` | Toggle GitHub Markdown Preview |
@@ -124,28 +137,62 @@ eddy jira approve-insights EDDY-142
 | `Ctrl+.` | Quick Fix / Interactive Auto-Import (LSP) |
 | `Ctrl+Shift+Space` | Signature Help (parameter hints) |
 | `Ctrl+Space` | Trigger Autocomplete |
-| `Ctrl+S` | Save current file |
-| `Ctrl+B` | Toggle Explorer sidebar |
+| `Ctrl+S` | Save current file (or save Settings when Settings tab is active) |
+| `Ctrl+B` | Toggle Sidebar |
 | `Ctrl+'` | Toggle Terminal panel |
 | `Ctrl+L` | Toggle AI Chat & Agent panel (auto-attaches selection) |
 | `Ctrl+K` | AI Inline Edit on selection or cursor (diff preview + native `Ctrl+Z`) |
 | `Ctrl+Shift+E` | Switch sidebar to Explorer tab |
 | `Ctrl+Shift+D` | Toggle Run & Debug sidebar tab |
 | `Ctrl+Shift+G` | Toggle Git Source Control sidebar tab |
-| `Ctrl+Shift+J` | Toggle Jira sidebar tab |
-| `F5` / `Shift+F5` | Start / Continue Debug · Stop Debug |
+| `Ctrl+Shift+J` | Toggle Jira sidebar tab *(requires `eddy-plugin-jira` plugin)* |
+| `F5` / `F6` / `Shift+F5` | Start or Continue Debug · Pause Debug · Stop Debug |
+| `Ctrl+Shift+F5` | Restart Debug session |
 | `F9` | Toggle Breakpoint on current line |
 | `F10` / `F11` / `Shift+F11` | Step Over · Step Into · Step Out |
 | `Alt+Z` | Toggle Zen reading mode |
 | `Alt+W` | Close active tab |
-| `Ctrl+,` | Open Settings (Editor, Autocomplete/LSP, Browser, Terminal, Raw JSON) |
+| `Ctrl+,` | Open Full-Tab Settings (Editor, Autocomplete, LSP, Debug, AI Chat, Plugins, Browser, Terminal, Raw JSON) |
 
 ---
 
-## Configuration
+## Configuration & Environment Variables
 
-Settings can be edited directly via the in-app **Settings Modal (`Ctrl+,`)** or manually in:
+Settings can be edited directly via the full-tab **Settings view (`Ctrl+,`)** or manually in:
 - **Global**: `~/.eddy/config.json`
 - **Per-workspace override**: `<workspace>/.eddy/config.json`
 
-See [`context.md`](./context.md) for the full architecture, REST/WebSocket API reference, configuration schema, and Git rollback snapshot index.
+| Environment Variable | Scope | Purpose |
+|---|---|---|
+| `EDDY_HOME_DIR` | Core / Vault / Plugins | Overrides default `~/.eddy` directory. |
+| `EDDY_VAULT_DISABLE_DPAPI` | Secrets Vault (Windows) | Set to `1` to bypass Windows DPAPI and use PBKDF2 + AES-256-GCM. |
+| `EDDY_WORKSPACE` | Integrated Terminal *(injected)* | Automatically set to the active workspace absolute path in every terminal. |
+| `JIRA_TOKEN`, `EDDY_JIRA_TOKEN`, `JIRA_PAT` | Plugin `jira` | Fallback Jira token if none is stored in the encrypted vault. |
+| `GEMINI_API_KEY`, `GOOGLE_API_KEY` | AI Chat | Fallback API key for Google Gemini. |
+| `ANTHROPIC_API_KEY` | AI Chat | Fallback API key for Anthropic Claude. |
+| `OPENAI_API_KEY` | AI Chat | Fallback API key for OpenAI-compatible providers. |
+
+---
+
+## Privacidade e Uso de Dados (Privacy & Data Usage)
+
+**O EddyEditor não realiza qualquer coleta de dados para nenhum fim.**
+
+- **Zero telemetria própria:** O núcleo do Eddy (servidor local, frontend, CLI, plugins oficiais e site no GitHub Pages) não possui SDKs de analytics, telemetria de uso, crash reporters, cookies, Google Fonts, CDNs ou checagem automática de atualizações.
+- **100% Local-First:** O servidor vincula-se estritamente a `127.0.0.1` com token efêmero de sessão. Ações externas como *AI Auto-Import* e o instalador de `netcoredbg` só ocorrem mediante ação explícita do usuário.
+- **Cofre Criptografado:** Tokens, PATs e chaves de API nunca são gravados em texto puro no `config.json` — ficam criptografados em `~/.eddy/secrets.json` (AES-256-GCM + Windows DPAPI / PBKDF2).
+- **Opt-Out Automático para Ferramentas Terceiras:** O Eddy passa `--telemetryLevel=off` ao Microsoft Roslyn LSP, descarta eventos internos `telemetry` do `debugpy` e, com `privacy.disableThirdPartyTelemetry: true` (padrão), injeta `DO_NOT_TRACK=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `POWERSHELL_TELEMETRY_OPTOUT=1`, `GH_TELEMETRY=false`, `GH_NO_UPDATE_NOTIFIER=1` e `GEMINI_TELEMETRY_ENABLED=false` em subprocessos terceiros (além de opção opt-in `privacy.disableAiCliTelemetry` para CLIs de IA externos).
+- **Tecnologias Terceiras a Critério do Usuário:** Qualquer coleta ou envio de dados externos que venha a ocorrer decorre exclusivamente de tecnologias terceiras instaladas ou configuradas pelo próprio usuário (servidores LSP/SDKs, provedores/CLIs de IA em nuvem, instâncias Jira/GitHub ou o navegador hospedeiro). Para operação 100% offline/open source sem coleta, utilize **Ollama / LM Studio** (ou `ai.enabled: false`), **`csharp-ls` / `basedpyright` / `pylsp`** e **Ungoogled Chromium** ou **Firefox** via `browser.customExecutable`.
+
+---
+
+## Contributing & Security Checks
+
+Before committing any changes to this repository, follow [AGENTS.md](./AGENTS.md) and enable the pre-commit security hook:
+
+```bash
+npm run hooks:install
+npm run check:security
+```
+
+See [`docs/DEPENDENCIES.md`](./docs/DEPENDENCIES.md) for the complete dependency matrix and [`context.md`](./context.md) for the full architecture, REST/WebSocket API reference, and Git rollback snapshot index.

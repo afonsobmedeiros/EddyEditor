@@ -1,0 +1,60 @@
+{
+  "id": "jira",
+  "name": "Jira Integration & AI Workflow",
+  "version": "1.0.0",
+  "description": "Full Jira Server/Cloud integration with sidebar, rich issue tabs, Original Estimate, Log Work, encrypted PAT vault, eddy jira CLI, customizable AI Insights/Develop workflow, and extension slots for dependent plugins.",
+  "author": "Eddy Editor",
+  "icon": "jira",
+  "main": {
+    "server": "server.mjs",
+    "client": "client.js",
+    "styles": "styles.css",
+    "cli": "cli.mjs"
+  },
+  "contributes": {
+    "sidebarTabs": [
+      {
+        "id": "tasks",
+        "title": "Jira",
+        "icon": "jira",
+        "shortcut": "Ctrl+Shift+J"
+      }
+    ],
+    "commands": [
+      {
+        "id": "jira.toggle",
+        "title": "Jira: Toggle Jira Tasks Sidebar",
+        "shortcut": "Ctrl+Shift+J"
+      },
+      {
+        "id": "jira.create",
+        "title": "Jira: Create New Task..."
+      },
+      {
+        "id": "jira.sync",
+        "title": "Jira: Sync / Refresh Tasks"
+      }
+    ],
+    "cliCommands": [
+      {
+        "name": "jira",
+        "description": "Manage Jira tasks, transitions, comments, worklogs & AI Insights from CLI"
+      }
+    ]
+  },
+  "permissions": [
+    "ui:sidebar",
+    "ui:view",
+    "ui:settings",
+    "server:routes",
+    "secrets",
+    "git:read",
+    "git:write",
+    "ai:workflow",
+    "cli:command"
+  ],
+  "cleanup": {
+    "configKeys": ["jira"],
+    "secretNamespaces": ["jira"]
+  }
+}

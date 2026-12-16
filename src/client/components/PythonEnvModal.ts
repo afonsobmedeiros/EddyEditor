@@ -182,7 +182,7 @@ export class PythonEnvModal {
                 type="text"
                 id="py-manual-path"
                 value="${escapeAttr(this.manualPath)}"
-                placeholder="e.g. C:\\Projetos\\app\\.venv or C:\\...\\Scripts\\python.exe"
+                placeholder="e.g. C:\\Projects\\my-app\\.venv or C:\\...\\Scripts\\python.exe"
                 style="flex:1;height:30px;padding:0 8px;font-family:var(--font-mono);font-size:12px"
               />
               <button class="btn" id="btn-py-browse-folder" title="Browse for virtual environment folder">Folder...</button>
