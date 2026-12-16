@@ -4,6 +4,31 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [v0.5.0-beta.1] — 2026-12-16
+
+> **Full Changelog / Diff:** [`v0.4.0-beta.1...v0.5.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.4.0-beta.1...v0.5.0-beta.1)
+
+### Instalador Windows com Wizard Completo (`Eddy-Setup-0.5.0-beta.1.exe`)
+- **Wizard completo (Inno Setup 6):** seleção livre de pasta (`{autopf}\Eddy`), escopo de instalação *Usuário local* vs. *Todos os usuários* (`PrivilegesRequiredOverridesAllowed=dialog`) com elevação UAC sob demanda.
+- **Integração com o Windows:** checkbox opcional para adicionar `{app}\bin` no `PATH` (`HKCU`/`HKLM` conforme escopo) e checkbox **"Abrir com Eddy"** no menu de contexto do Windows Explorer (arquivos, pastas e fundo de diretório, com launcher silencioso `bin/eddy-open.vbs` e remoção limpa na desinstalação).
+- **Distribuição executável + portátil:** suporte a `--all` em `scripts/build-installer.mjs` gerando `Eddy-Setup-<versão>.exe` e `Eddy-<versão>-Windows-x64-Portable.zip`.
+
+### Suporte Nativo a Linux/Ubuntu com Pacote `.deb`
+- **Pacote `.deb` autocontido (`scripts/build-deb.mjs` / `npm run build:deb`):** embarca o runtime do Node.js em `/opt/eddy/runtime/node`, cria symlink `/usr/bin/eddy` (comando `eddy` disponível imediatamente no terminal sem editar `.bashrc`/`.zshrc`), instala `.desktop` e ícone em `/usr/share/icons/hicolor/` com associação *"Abrir com Eddy"*.
+- **Coexistência Windows/Linux sem dependências obrigatórias:** recursos exclusivos do Windows (DPAPI, `.vbs`, IIS Express, registro) permanecem intactos no Windows; no Linux, adicionado suporte opcional ao **Secret Service** (`secret-tool`/`libsecret`) em `secretsVault.ts` com *fallback* automático para `pbkdf2-aes-256-gcm`. Dependências opcionais no `.deb` declaradas em `Recommends`/`Suggests`.
+- **CI/Release automatizado (`.github/workflows/release.yml`):** matriz Windows + Ubuntu compilando, validando (`apt-get install`, `which eddy`, `eddy --version`) e anexando `.exe`, `.zip` e `.deb` na Release do GitHub.
+
+### Welcome Screen & Solution Explorer (.NET)
+- **Solutions recentes no Welcome Screen:** `.sln`/`.slnx` são registradas separadamente das pastas nos recentes (`workspaceRegistry.ts`), com ícone distinto (**Solution** vs. **Folder**), badge de linguagem/stack (`C# / .NET`, `TypeScript`, `Python`, `Go`, `Rust` etc.) e abertura direta no modo **Solution View**.
+- **Ícones por tipo de projeto `.NET` na árvore da Solution:** classificação automática de `.csproj`/`.fsproj`/`.vbproj` em `Web API`, `Web App`, `Class Library`, `Windows Forms`, `WPF`, `Worker Service`, `Console App`, `Test Project` e `MAUI / Mobile`, com ícones SVG dedicados e cores distintas em `FileTree.ts`.
+
+### Plugin Jira & GitHub Pages
+- **Comentários paginados no plugin Jira:** ordenação do mais recente para o mais antigo, exibindo de 5 em 5 até o limite de 20 comentários (com aviso para visualizar o restante no site).
+- **Insights na raiz do repositório (monorepo):** `jiraInsights.ts` agora resolve `.insights/<KEY>/` e `.git/info/exclude` sempre na raiz do repositório Git (`git rev-parse --show-toplevel`), independente do subprojeto/solution aberto.
+- **Menu do GitHub Pages otimizado:** navegação superior compactada em linha única (`flex-wrap: nowrap`) com rótulos enxutos em todas as páginas de `docs/`.
+
+---
+
 ## [v0.4.0-beta.1] — 2026-12-16
 
 > **Full Changelog / Diff:** [`v0.3.0-beta.1...v0.4.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.3.0-beta.1...v0.4.0-beta.1)

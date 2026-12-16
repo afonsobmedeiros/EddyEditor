@@ -17,7 +17,7 @@ import { startTrayIcon } from './tray.js';
 import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
 import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
 
-const EDDY_VERSION = '0.4.0-beta.1';
+const EDDY_VERSION = '0.5.0-beta.1';
 
 interface ParsedArgs {
   target: string | null;
@@ -276,7 +276,14 @@ async function main() {
     pluginsPlugin.setBroadcast(deferredBroadcast);
 
     try {
-      recordRecentWorkspace(workspaceRoot);
+      if (activeSolution) {
+        recordRecentWorkspace(activeSolution.slnPath, {
+          kind: 'solution',
+          solutionPath: activeSolution.slnPath,
+        });
+      } else {
+        recordRecentWorkspace(workspaceRoot, { kind: 'folder' });
+      }
     } catch {
       // non-fatal if recent registry cannot be written
     }

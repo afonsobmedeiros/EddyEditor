@@ -162,6 +162,32 @@ function sanitizeIssueKeyDir(issueKey: string): string {
   return clean;
 }
 
+/**
+ * `.insights/` always lives at the ROOT of the Git repository (monorepo-friendly),
+ * regardless of which project/solution folder is the open workspace.
+ * Falls back to the workspace root when not inside a Git repository.
+ */
+export function resolveInsightsRoot(workspaceRoot: string): string {
+  const ws = path.resolve(workspaceRoot);
+  try {
+    const safeDir = ws.replace(/\\/g, '/');
+    const out = execFileSync(
+      'git',
+      ['-c', `safe.directory=${safeDir}`, '-c', 'safe.directory=*', 'rev-parse', '--show-toplevel'],
+      { cwd: ws, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 5000 },
+    ).trim();
+    if (out) return path.resolve(out);
+  } catch {
+    // not a git repository: use workspace root
+  }
+  return ws;
+}
+
+/** `.insights` path as seen from the workspace root (posix), e.g. `../../.insights`. */
+function insightsRelBase(workspaceRoot: string): string {
+  const rel = path.relative(path.resolve(workspaceRoot), path.join(resolveInsightsRoot(workspaceRoot), '.insights'));
+  return (rel || '.insights').replace(/\\/g, '/');
+}
 function resolveGitDir(workspaceRoot: string): string | null {
   try {
     const safeDir = workspaceRoot.replace(/\\/g, '/');
@@ -207,7 +233,7 @@ function resolveGitDir(workspaceRoot: string): string | null {
  * completely untracked without modifying the repository's tracked `.gitignore`.
  */
 export function ensureInsightsGitExcluded(workspaceRoot: string): boolean {
-  const gitDir = resolveGitDir(workspaceRoot);
+  const gitDir = resolveGitDir(resolveInsightsRoot(workspaceRoot));
   if (!gitDir) return false;
 
   try {
@@ -299,7 +325,7 @@ export function discoverProjectMdFiles(workspaceRoot: string, cfg: JiraWorkflowC
 
 export function listInsightFiles(workspaceRoot: string, issueKey: string): JiraInsightFileInfo[] {
   const safeKey = sanitizeIssueKeyDir(issueKey);
-  const dirAbs = path.join(path.resolve(workspaceRoot), '.insights', safeKey);
+  const dirAbs = path.join(resolveInsightsRoot(workspaceRoot), '.insights', safeKey);
   if (!fs.existsSync(dirAbs)) return [];
 
   try {
@@ -313,7 +339,7 @@ export function listInsightFiles(workspaceRoot: string, issueKey: string): JiraI
       const st = fs.statSync(abs);
       files.push({
         name: entry.name,
-        relativePath: `.insights/${safeKey}/${entry.name}`,
+        relativePath: `${insightsRelBase(workspaceRoot)}/${safeKey}/${entry.name}`,
         size: st.size,
         mtimeMs: st.mtimeMs,
       });
@@ -331,7 +357,7 @@ interface InsightsMetaFile {
 
 function getInsightsMetaPath(workspaceRoot: string, issueKey: string): string {
   const safeKey = sanitizeIssueKeyDir(issueKey);
-  return path.join(path.resolve(workspaceRoot), '.insights', safeKey, '.meta.json');
+  return path.join(resolveInsightsRoot(workspaceRoot), '.insights', safeKey, '.meta.json');
 }
 
 function readInsightsMeta(workspaceRoot: string, issueKey: string): InsightsMetaFile {
@@ -354,7 +380,7 @@ export function getInsightsState(workspaceRoot: string, issueKey: string): JiraI
   const approved = Boolean(hasInsights && meta.approved);
   return {
     issueKey: safeKey,
-    insightsDir: `.insights/${safeKey}`,
+    insightsDir: `${insightsRelBase(workspaceRoot)}/${safeKey}`,
     files,
     hasInsights,
     approved,
@@ -386,10 +412,10 @@ export function setInsightsApproval(
 
 export function writeTaskSnapshot(workspaceRoot: string, issue: JiraIssueDetail): string {
   const safeKey = sanitizeIssueKeyDir(issue.key);
-  const dirAbs = path.join(path.resolve(workspaceRoot), '.insights', safeKey);
+  const dirAbs = path.join(resolveInsightsRoot(workspaceRoot), '.insights', safeKey);
   fs.mkdirSync(dirAbs, { recursive: true });
 
-  const relPath = `.insights/${safeKey}/00-jira-task.md`;
+  const relPath = `${insightsRelBase(workspaceRoot)}/${safeKey}/00-jira-task.md`;
   const lines: string[] = [
     `# ${issue.key}: ${issue.summary}`,
     '',
@@ -591,7 +617,7 @@ export function prepareJiraWorkflow(
 ): JiraPreparedWorkflowResponse {
   const safeKey = sanitizeIssueKeyDir(issue.key);
   const cfg = resolveWorkflowConfig(jiraConfig);
-  const insightsDir = `.insights/${safeKey}`;
+  const insightsDir = `${insightsRelBase(workspaceRoot)}/${safeKey}`;
 
   if (mode === 'develop' && !opts.allowUnapprovedDevelop) {
     const state = getInsightsState(workspaceRoot, safeKey);
@@ -631,7 +657,7 @@ export function prepareJiraWorkflow(
   // 5. Persist hidden prompt file in `.insights/<KEY>/.prompt-<mode>.md` for Terminal CLI mode
   const promptFileName = mode === 'insights' ? '.prompt-insights.md' : '.prompt-develop.md';
   const promptFileRel = `${insightsDir}/${promptFileName}`;
-  const dirAbs = path.join(path.resolve(workspaceRoot), '.insights', safeKey);
+  const dirAbs = path.join(resolveInsightsRoot(workspaceRoot), '.insights', safeKey);
   fs.writeFileSync(path.join(dirAbs, promptFileName), prompt + '\n', 'utf8');
 
   const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileRel);

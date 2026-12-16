@@ -320,12 +320,26 @@ export interface MonorepoProjectsResponse {
   projects: MonorepoProjectItem[];
 }
 
+export type DotnetProjectKind =
+  | 'webapi'
+  | 'web'
+  | 'winforms'
+  | 'wpf'
+  | 'worker'
+  | 'console'
+  | 'test'
+  | 'maui'
+  | 'classlib'
+  | 'unknown';
+
 export interface ActiveSolutionProject {
   name: string;
   relPath: string;
   dirRelPath: string;
   projectFileName: string;
   exists: boolean;
+  projectKind?: DotnetProjectKind;
+  projectKindLabel?: string;
 }
 
 export interface ActiveSolutionView {
@@ -343,6 +357,14 @@ export interface RecentWorkspaceEntry {
   exists?: boolean;
   isGitRepo?: boolean;
   gitBranch?: string;
+  /** Distinguishes a .NET Solution (.sln/.slnx) from a regular workspace folder */
+  kind?: 'folder' | 'solution';
+  /** Full path to the .sln/.slnx file when kind === 'solution' */
+  solutionPath?: string;
+  /** Primary detected language/stack label (e.g. 'C# / .NET', 'TypeScript', 'Python') */
+  language?: string;
+  /** Normalized language/stack id for icon & badge styling */
+  languageId?: string;
 }
 
 export interface ToolCapability {

@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.0-beta.1"
+  #define MyAppVersion "0.5.0-beta.1"
 #endif
 
 [Setup]
@@ -11,13 +11,15 @@ AppPublisher=Afonso B. Medeiros
 AppPublisherURL=https://afonsobmedeiros.github.io/EddyEditor/
 AppSupportURL=https://github.com/afonsobmedeiros/EddyEditor/issues
 AppUpdatesURL=https://github.com/afonsobmedeiros/EddyEditor/releases
-DefaultDirName={localappdata}\Programs\Eddy
+DefaultDirName={autopf}\Eddy
+DisableDirPage=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Eddy-{#MyAppVersion}-Setup
+OutputBaseFilename=Eddy-Setup-{#MyAppVersion}
 SetupIconFile=..\assets\eddy.ico
 UninstallDisplayIcon={app}\assets\eddy.ico
 UninstallDisplayName=Eddy {#MyAppVersion}
@@ -32,29 +34,68 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
 portuguesebr.PathGroupDesc=Linha de comando (CLI):
-portuguesebr.AddToPathTask=Adicionar o comando "eddy" ao PATH do usuário (recomendado)
+portuguesebr.AddToPathTask=Adicionar o comando "eddy" às variáveis de ambiente (PATH) (recomendado)
+portuguesebr.ExplorerGroupDesc=Integração com o Windows Explorer:
+portuguesebr.ContextMenuTask=Adicionar "Abrir com Eddy" no menu de contexto do Windows Explorer
+portuguesebr.OpenWithEddy=Abrir com Eddy
 portuguesebr.ShortcutGroupDesc=Atalhos:
 portuguesebr.DesktopShortcutTask=Criar atalho na Área de Trabalho (abre a Tela Inicial)
-portuguesebr.FinishHint=Abra pelo atalho da Área de Trabalho (Tela Inicial) ou execute "eddy" / "eddy ." em qualquer terminal.
+portuguesebr.FinishHint=Abra pelo atalho da Área de Trabalho (Tela Inicial), pelo menu de contexto do Explorer ou execute "eddy" / "eddy ." em qualquer terminal.
 english.PathGroupDesc=Command Line (CLI):
-english.AddToPathTask=Add "eddy" command to user PATH (recommended)
+english.AddToPathTask=Add "eddy" command to PATH environment variable (recommended)
+english.ExplorerGroupDesc=Windows Explorer Integration:
+english.ContextMenuTask=Add "Open with Eddy" to Windows Explorer context menu
+english.OpenWithEddy=Open with Eddy
 english.ShortcutGroupDesc=Shortcuts:
 english.DesktopShortcutTask=Create a Desktop shortcut (opens Welcome Screen)
-english.FinishHint=Launch from the Desktop shortcut (Welcome Screen) or run "eddy" / "eddy ." in any terminal.
+english.FinishHint=Launch from the Desktop shortcut (Welcome Screen), Windows Explorer context menu, or run "eddy" / "eddy ." in any terminal.
 
 [Tasks]
 Name: "addtopath"; Description: "{cm:AddToPathTask}"; GroupDescription: "{cm:PathGroupDesc}"; Flags: checkedonce
+Name: "contextmenu"; Description: "{cm:ContextMenuTask}"; GroupDescription: "{cm:ExplorerGroupDesc}"; Flags: checkedonce
 Name: "desktopicon"; Description: "{cm:DesktopShortcutTask}"; GroupDescription: "{cm:ShortcutGroupDesc}"; Flags: checkedonce
 
 [Icons]
+Name: "{autoprograms}\Eddy"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\bin\eddy-welcome.vbs"""; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\assets\eddy.ico"; Comment: "Eddy — Lightweight code editor"
 Name: "{autodesktop}\Eddy"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\bin\eddy-welcome.vbs"""; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\assets\eddy.ico"; Comment: "Eddy — Lightweight code editor"; Tasks: desktopicon
+
+[Registry]
+; Explorer context menu: Files
+Root: HKA; Subkey: "Software\Classes\*\shell\Eddy"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithEddy}"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\*\shell\Eddy"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\assets\eddy.ico"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\Eddy\command"; ValueType: string; ValueName: ""; ValueData: """{sys}\wscript.exe"" ""{app}\bin\eddy-open.vbs"" ""%1"""; Tasks: contextmenu
+
+; Explorer context menu: Folders
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Eddy"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithEddy}"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Eddy"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\assets\eddy.ico"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Eddy\command"; ValueType: string; ValueName: ""; ValueData: """{sys}\wscript.exe"" ""{app}\bin\eddy-open.vbs"" ""%V"""; Tasks: contextmenu
+
+; Explorer context menu: Folder Background
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithEddy}"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\assets\eddy.ico"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy\command"; ValueType: string; ValueName: ""; ValueData: """{sys}\wscript.exe"" ""{app}\bin\eddy-open.vbs"" ""%V"""; Tasks: contextmenu
 
 [Files]
 Source: "..\build-stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Code]
 const
-  EnvKey = 'Environment';
+  UserEnvKey = 'Environment';
+  SystemEnvKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+procedure GetEnvTarget(var RootKey: Integer; var SubKey: string);
+begin
+  if IsAdminInstallMode then
+  begin
+    RootKey := HKLM;
+    SubKey := SystemEnvKey;
+  end
+  else
+  begin
+    RootKey := HKCU;
+    SubKey := UserEnvKey;
+  end;
+end;
 
 function NormalizePathPart(const S: string): string;
 var
@@ -66,13 +107,15 @@ begin
   Result := Lowercase(R);
 end;
 
-procedure AddDirToUserPath(const DirToAdd: string);
+procedure AddDirToPath(const DirToAdd: string);
 var
-  OrigPath, Entry, NormTarget, Rest: string;
+  RootKey: Integer;
+  SubKey, OrigPath, Entry, NormTarget, Rest: string;
   P: Integer;
   AlreadyExists: Boolean;
 begin
-  if not RegQueryStringValue(HKCU, EnvKey, 'Path', OrigPath) then
+  GetEnvTarget(RootKey, SubKey);
+  if not RegQueryStringValue(RootKey, SubKey, 'Path', OrigPath) then
     OrigPath := '';
 
   NormTarget := NormalizePathPart(DirToAdd);
@@ -105,16 +148,18 @@ begin
     if (OrigPath <> '') and (OrigPath[Length(OrigPath)] <> ';') then
       OrigPath := OrigPath + ';';
     OrigPath := OrigPath + DirToAdd;
-    RegWriteExpandStringValue(HKCU, EnvKey, 'Path', OrigPath);
+    RegWriteExpandStringValue(RootKey, SubKey, 'Path', OrigPath);
   end;
 end;
 
-procedure RemoveDirFromUserPath(const DirToRemove: string);
+procedure RemoveDirFromPath(const DirToRemove: string);
 var
-  OrigPath, NewPath, Entry, NormTarget, Rest: string;
+  RootKey: Integer;
+  SubKey, OrigPath, NewPath, Entry, NormTarget, Rest: string;
   P: Integer;
 begin
-  if not RegQueryStringValue(HKCU, EnvKey, 'Path', OrigPath) then
+  GetEnvTarget(RootKey, SubKey);
+  if not RegQueryStringValue(RootKey, SubKey, 'Path', OrigPath) then
     Exit;
 
   NormTarget := NormalizePathPart(DirToRemove);
@@ -143,14 +188,14 @@ begin
     end;
   end;
 
-  RegWriteExpandStringValue(HKCU, EnvKey, 'Path', NewPath);
+  RegWriteExpandStringValue(RootKey, SubKey, 'Path', NewPath);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
   begin
-    AddDirToUserPath(ExpandConstant('{app}\bin'));
+    AddDirToPath(ExpandConstant('{app}\bin'));
   end;
 end;
 
@@ -158,7 +203,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    RemoveDirFromUserPath(ExpandConstant('{app}\bin'));
+    RemoveDirFromPath(ExpandConstant('{app}\bin'));
   end;
 end;
 

@@ -395,6 +395,62 @@
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.welcome-recent-icon.solution {
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.14);
+}
+
+.welcome-recent-icon.folder {
+  color: var(--accent);
+}
+
+.welcome-pill.kind.solution {
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.14);
+  font-weight: 600;
+}
+
+.welcome-pill.kind.folder {
+  color: var(--fg-muted);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.welcome-pill.lang {
+  font-weight: 500;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.welcome-pill.lang-dotnet {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.welcome-pill.lang-typescript {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.welcome-pill.lang-javascript {
+  color: #facc15;
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.welcome-pill.lang-python {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.14);
+}
+
+.welcome-pill.lang-go {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.welcome-pill.lang-rust {
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.14);
+}
+
 .welcome-recent-meta {
   display: flex;
   flex-direction: column;

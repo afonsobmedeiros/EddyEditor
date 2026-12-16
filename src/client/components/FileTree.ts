@@ -1,7 +1,22 @@
-import type { ActiveSolutionView, FileEntry, GitChangedFile } from '../../shared/types.js';
+import type { ActiveSolutionView, DotnetProjectKind, FileEntry, GitChangedFile } from '../../shared/types.js';
 import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
+
+const SVG_SOLUTION_13 = iconSvg('solution', 13);
+
+const PROJECT_KIND_VISUAL: Record<DotnetProjectKind, { icon: string; color: string; label: string }> = {
+  webapi: { icon: iconSvg('projWebApi', 13), color: '#38bdf8', label: 'Web API' },
+  web: { icon: iconSvg('projWeb', 13), color: '#60a5fa', label: 'Web App' },
+  winforms: { icon: iconSvg('projWinForms', 13), color: '#a78bfa', label: 'Windows Forms' },
+  wpf: { icon: iconSvg('projWpf', 13), color: '#e879f9', label: 'WPF' },
+  worker: { icon: iconSvg('projWorker', 13), color: '#fb923c', label: 'Worker Service' },
+  console: { icon: iconSvg('projConsole', 13), color: '#4ade80', label: 'Console App' },
+  test: { icon: iconSvg('projTest', 13), color: '#facc15', label: 'Test Project' },
+  maui: { icon: iconSvg('projMaui', 13), color: '#f472b6', label: 'MAUI / Mobile' },
+  classlib: { icon: iconSvg('projClassLib', 13), color: '#818cf8', label: 'Class Library' },
+  unknown: { icon: iconSvg('layers', 13), color: 'var(--accent)', label: '.NET Project' },
+};
 
 function esc(s: string): string {
   return s
@@ -312,7 +327,7 @@ export class FileTree {
   private renderSolutionRootHtml(sol: ActiveSolutionView, out: string[]) {
     out.push(
       `<div class="sln-tree-banner" title="${esc(`${sol.slnPath} (${sol.projects.length} project(s) referenced in solution)`)}"` +
-        `><span class="sln-tree-banner-icon">${SVG_LAYERS_13}</span>` +
+        `><span class="sln-tree-banner-icon" style="color:#c084fc">${SVG_SOLUTION_13}</span>` +
         `<span class="sln-tree-banner-name">${esc(sol.name)}</span>` +
         `<span class="sln-tree-banner-count">${sol.projects.length}</span></div>`,
     );
@@ -329,8 +344,10 @@ export class FileTree {
       }
 
       const isExpanded = proj.exists && this.expandedDirs.has(proj.dirRelPath);
+      const kindMeta = PROJECT_KIND_VISUAL[proj.projectKind || 'unknown'] || PROJECT_KIND_VISUAL.unknown;
+      const kindLabel = proj.projectKindLabel || kindMeta.label;
       const title = proj.exists
-        ? `${proj.name} (${proj.relPath})`
+        ? `${proj.name} — ${kindLabel} (${proj.relPath})`
         : `${proj.name} — project folder not found (${proj.relPath})`;
       const dirtyHtml =
         proj.exists && this.gitDirtyDirs.has(proj.dirRelPath)
@@ -338,9 +355,9 @@ export class FileTree {
           : '';
 
       out.push(
-        `<div class="tree-row sln-project-row${!proj.exists ? ' missing' : ''}" data-sln-project="${esc(proj.name)}" data-path="${esc(proj.dirRelPath)}" data-name="${esc(proj.name)}" data-is-dir="1" style="padding-left:8px" title="${esc(title)}">` +
+        `<div class="tree-row sln-project-row${!proj.exists ? ' missing' : ''}" data-sln-project="${esc(proj.name)}" data-project-kind="${esc(proj.projectKind || 'unknown')}" data-path="${esc(proj.dirRelPath)}" data-name="${esc(proj.name)}" data-is-dir="1" style="padding-left:8px" title="${esc(title)}">` +
           `<span class="tree-chevron">${proj.exists ? (isExpanded ? SVG_CHEVRON_DOWN : SVG_CHEVRON_RIGHT) : ''}</span>` +
-          `<span class="tree-badge" style="color:${proj.exists ? 'var(--accent)' : 'var(--fg-dim)'}">${SVG_LAYERS_13}</span>` +
+          `<span class="tree-badge" style="color:${proj.exists ? kindMeta.color : 'var(--fg-dim)'}" title="${esc(kindLabel)}">${kindMeta.icon}</span>` +
           `<span class="tree-label">${esc(proj.name)}</span>` +
           dirtyHtml +
           `</div>`,

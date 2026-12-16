@@ -248,7 +248,7 @@ export function activate(ctx: ClientPluginContext) {
 
   // Watch .insights/ FS changes to refresh Insights card live
   ctx.fs.onChange((_ev, relPath) => {
-    if (relPath.startsWith('.insights/') || relPath === '.insights') {
+    if (/(^|\/)\.insights(\/|$)/.test(relPath)) {
       for (const entry of openIssueViews.values()) {
         entry.view.refreshInsights();
       }

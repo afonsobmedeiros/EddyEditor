@@ -76,6 +76,17 @@ const ICON_PATHS = {
   fileDatabase: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
   fileCog: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="12" cy="15" r="2.2"/><path d="M12 11.5v1.3M12 17.2v1.3M8.5 15h1.3M14.2 15h1.3"/>',
   fileImage: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="10" cy="12" r="1.5"/><path d="m20 17-3.5-3.5a1.5 1.5 0 0 0-2.1 0L9 19"/>',
+  // Solution & .NET Project kind icons
+  solution: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  projClassLib: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h6"/>',
+  projWebApi: '<rect width="20" height="8" x="2" y="3" rx="2"/><rect width="20" height="8" x="2" y="13" rx="2"/><line x1="6" x2="6.01" y1="7" y2="7"/><line x1="6" x2="6.01" y1="17" y2="17"/><path d="M14 7h4"/><path d="M14 17h4"/>',
+  projWeb: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  projWinForms: '<rect width="18" height="16" x="3" y="4" rx="2"/><line x1="3" x2="21" y1="9" y2="9"/><rect width="5" height="4" x="6" y="12" rx="0.8"/><line x1="14" x2="18" y1="13" y2="13"/><line x1="14" x2="18" y1="16" y2="16"/>',
+  projWpf: '<rect width="18" height="16" x="3" y="4" rx="2"/><line x1="3" x2="21" y1="9" y2="9"/><path d="m12 11.5 3 2.75-3 2.75-3-2.75Z"/>',
+  projWorker: '<path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z"/><path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  projConsole: '<rect width="18" height="16" x="3" y="4" rx="2"/><path d="m7 10 3 2-3 2"/><line x1="12" x2="17" y1="14" y2="14"/>',
+  projTest: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
+  projMaui: '<rect width="12" height="20" x="6" y="2" rx="2"/><line x1="12" x2="12.01" y1="18" y2="18"/>',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

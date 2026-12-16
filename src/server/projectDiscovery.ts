@@ -5,6 +5,7 @@ import path from 'node:path';
 import type {
   ActiveSolutionProject,
   ActiveSolutionView,
+  DotnetProjectKind,
   MonorepoProjectItem,
   MonorepoProjectsResponse,
 } from '../shared/types.js';
@@ -222,6 +223,104 @@ function parseRawSolutionProjects(slnAbsPath: string): RawSlnProject[] {
   return projects;
 }
 
+const PROJECT_KIND_LABELS: Record<DotnetProjectKind, string> = {
+  webapi: 'Web API',
+  web: 'Web App',
+  winforms: 'Windows Forms',
+  wpf: 'WPF',
+  worker: 'Worker Service',
+  console: 'Console App',
+  test: 'Test Project',
+  maui: 'MAUI / Mobile',
+  classlib: 'Class Library',
+  unknown: '.NET Project',
+};
+
+/**
+ * Inspects a .csproj/.fsproj/.vbproj file (and light folder hints) to classify
+ * the .NET project kind for Solution Explorer icons.
+ */
+function classifyDotnetProjectKind(absProjPath: string, absDirPath: string): {
+  projectKind: DotnetProjectKind;
+  projectKindLabel: string;
+} {
+  try {
+    if (!fs.existsSync(absProjPath)) {
+      return { projectKind: 'unknown', projectKindLabel: PROJECT_KIND_LABELS.unknown };
+    }
+    const xml = fs.readFileSync(absProjPath, 'utf8');
+    const lower = xml.toLowerCase();
+
+    // 1. Test projects
+    if (
+      /<istestproject>\s*true\s*<\/istestproject>/i.test(xml) ||
+      /include="(microsoft\.net\.test\.sdk|xunit|nunit|mstest\.testframework)"/i.test(xml)
+    ) {
+      return { projectKind: 'test', projectKindLabel: PROJECT_KIND_LABELS.test };
+    }
+
+    // 2. Desktop / Mobile UI
+    if (/<usemaui>\s*true\s*<\/usemaui>/i.test(xml)) {
+      return { projectKind: 'maui', projectKindLabel: PROJECT_KIND_LABELS.maui };
+    }
+    if (/<usewindowsforms>\s*true\s*<\/usewindowsforms>/i.test(xml) || /system\.windows\.forms/i.test(xml)) {
+      return { projectKind: 'winforms', projectKindLabel: PROJECT_KIND_LABELS.winforms };
+    }
+    if (/<usewpf>\s*true\s*<\/usewpf>/i.test(xml) || /presentationframework/i.test(xml)) {
+      return { projectKind: 'wpf', projectKindLabel: PROJECT_KIND_LABELS.wpf };
+    }
+
+    // 3. Worker Service
+    if (/sdk="microsoft\.net\.sdk\.worker"/i.test(xml)) {
+      return { projectKind: 'worker', projectKindLabel: PROJECT_KIND_LABELS.worker };
+    }
+
+    // 4. Web / Web API (SDK-style or legacy System.Web / WebApplication)
+    const isBlazor = /sdk="microsoft\.net\.sdk\.blazorwebassembly"/i.test(xml);
+    const isRazorLib = /sdk="microsoft\.net\.sdk\.razor"/i.test(xml);
+    const isWebSdk = /sdk="microsoft\.net\.sdk\.web"/i.test(xml);
+    const isLegacyWeb =
+      lower.includes('microsoft.webapplication.targets') ||
+      lower.includes('<useiisexpress>true</useiisexpress>') ||
+      lower.includes('system.web.mvc') ||
+      lower.includes('system.web.http');
+
+    if (isBlazor || isRazorLib) {
+      return { projectKind: 'web', projectKindLabel: PROJECT_KIND_LABELS.web };
+    }
+    if (isWebSdk || isLegacyWeb) {
+      const hasViewsOrPages =
+        fs.existsSync(path.join(absDirPath, 'Views')) ||
+        fs.existsSync(path.join(absDirPath, 'Pages')) ||
+        fs.existsSync(path.join(absDirPath, 'Components')) ||
+        fs.existsSync(path.join(absDirPath, 'wwwroot'));
+      const looksLikeApi =
+        /swashbuckle|microsoft\.aspnetcore\.openapi|nswag|system\.web\.http/i.test(xml) ||
+        fs.existsSync(path.join(absDirPath, 'Controllers'));
+      if (looksLikeApi && !hasViewsOrPages) {
+        return { projectKind: 'webapi', projectKindLabel: PROJECT_KIND_LABELS.webapi };
+      }
+      return { projectKind: 'web', projectKindLabel: PROJECT_KIND_LABELS.web };
+    }
+
+    // 5. Console App vs Class Library
+    const outputMatch = xml.match(/<OutputType>\s*([^<\s]+)\s*<\/OutputType>/i);
+    const outputType = outputMatch ? outputMatch[1].toLowerCase() : '';
+    if (outputType === 'exe') {
+      return { projectKind: 'console', projectKindLabel: PROJECT_KIND_LABELS.console };
+    }
+    if (outputType === 'winexe') {
+      return { projectKind: 'winforms', projectKindLabel: PROJECT_KIND_LABELS.winforms };
+    }
+    if (outputType === 'library' || /sdk="microsoft\.net\.sdk"/i.test(xml) || /\.(cs|fs|vb)proj$/i.test(absProjPath)) {
+      return { projectKind: 'classlib', projectKindLabel: PROJECT_KIND_LABELS.classlib };
+    }
+  } catch {
+    // ignore read errors
+  }
+  return { projectKind: 'unknown', projectKindLabel: PROJECT_KIND_LABELS.unknown };
+}
+
 export function resolveDotnetSolutionWorkspace(slnAbsPath: string): {
   workspaceRoot: string;
   solution: ActiveSolutionView;
@@ -256,12 +355,15 @@ export function resolveDotnetSolutionWorkspace(slnAbsPath: string): {
     .map((p) => {
       const relPath = toPosix(path.relative(workspaceRoot, p.absProjPath));
       const dirRelPath = toPosix(path.relative(workspaceRoot, p.absDirPath));
+      const { projectKind, projectKindLabel } = classifyDotnetProjectKind(p.absProjPath, p.absDirPath);
       return {
         name: p.name,
         relPath,
         dirRelPath: dirRelPath === '.' ? '' : dirRelPath,
         projectFileName: path.basename(p.absProjPath),
         exists: p.exists,
+        projectKind,
+        projectKindLabel,
       };
     });
 

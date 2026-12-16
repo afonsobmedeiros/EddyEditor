@@ -163,7 +163,30 @@ function main() {
     'utf8',
   );
 
-  if (portableOnly) {
+  // Silent Windows GUI launcher for Explorer context menu ("Open with Eddy") — opens a file or folder with no console window
+  fs.writeFileSync(
+    path.join(binDir, 'eddy-open.vbs'),
+    [
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      'Set WshShell = CreateObject("WScript.Shell")',
+      'binDir = fso.GetParentFolderName(WScript.ScriptFullName)',
+      'appDir = fso.GetParentFolderName(binDir)',
+      'nodeExe = appDir & "\\runtime\\node.exe"',
+      'cliJs = appDir & "\\dist\\server\\cli.js"',
+      'If WScript.Arguments.Count > 0 Then',
+      '  target = WScript.Arguments(0)',
+      '  cmd = """" & nodeExe & """ """ & cliJs & """ """ & target & """"',
+      'Else',
+      '  cmd = """" & nodeExe & """ """ & cliJs & """ --welcome"',
+      'End If',
+      'WshShell.Run cmd, 0, False',
+      '',
+    ].join('\r\n'),
+    'utf8',
+  );
+
+  const buildAll = process.argv.includes('--all');
+  if (portableOnly || buildAll) {
     const outZip = path.join(RELEASE_DIR, `Eddy-${VERSION}-Windows-x64-Portable.zip`);
     fs.rmSync(outZip, { force: true });
     console.log('[installer] Creating standalone portable ZIP archive ...');
@@ -181,7 +204,8 @@ function main() {
     }
     const sizeMb = (fs.statSync(outZip).size / (1024 * 1024)).toFixed(2);
     console.log(`[installer] SUCCESS: ${outZip} (${sizeMb} MB)`);
-  } else {
+  }
+  if (!portableOnly) {
     // 7. Compile Inno Setup installer
     console.log('[installer] Compiling Windows installer with Inno Setup 6 ...');
     execFileSync(iscc, [`/DMyAppVersion=${VERSION}`, ISS_PATH], {
@@ -189,7 +213,7 @@ function main() {
       stdio: 'inherit',
     });
 
-    const outExe = path.join(RELEASE_DIR, `Eddy-${VERSION}-Setup.exe`);
+    const outExe = path.join(RELEASE_DIR, `Eddy-Setup-${VERSION}.exe`);
     if (!fs.existsSync(outExe)) {
       throw new Error(`Expected installer not found at: ${outExe}`);
     }

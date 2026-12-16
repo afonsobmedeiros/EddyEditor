@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export type VaultKeyProtection = 'windows-dpapi' | 'pbkdf2-aes-256-gcm';
+export type VaultKeyProtection = 'windows-dpapi' | 'linux-secret-service' | 'pbkdf2-aes-256-gcm';
 
 export interface VaultInfo {
   path: string;
@@ -31,6 +31,7 @@ interface LegacySecretsFileV1 {
 
 const ENC_PREFIX = 'enc:v1:';
 const DPAPI_PREFIX = 'dpapi:v1:';
+const LINUX_SECRET_PREFIX = 'secret-service:v1:';
 const KDF_PREFIX = 'kdf:v1:';
 const APP_ENTROPY = 'eddy-editor-secrets-vault-v1';
 
@@ -122,6 +123,36 @@ function runWindowsDpapi(mode: 'protect' | 'unprotect', payloadBase64: string): 
   return trimmed;
 }
 
+function runLinuxSecretTool(mode: 'store' | 'lookup', keyId: string, payloadBase64?: string): string {
+  if (mode === 'store') {
+    execFileSync(
+      'secret-tool',
+      ['store', '--label=Eddy Editor Vault Master Key', 'application', 'eddy-editor', 'key-id', keyId],
+      {
+        input: payloadBase64 || '',
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 5_000,
+      },
+    );
+    return keyId;
+  }
+  const result = execFileSync(
+    'secret-tool',
+    ['lookup', 'application', 'eddy-editor', 'key-id', keyId],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 5_000,
+    },
+  );
+  const trimmed = result.trim();
+  if (!trimmed) {
+    throw new Error('Linux Secret Service lookup returned empty output');
+  }
+  return trimmed;
+}
+
 function wrapMasterKey(masterKey: Buffer): { serialized: string; protection: VaultKeyProtection } {
   if (process.platform === 'win32' && process.env.EDDY_VAULT_DISABLE_DPAPI !== '1') {
     try {
@@ -129,6 +160,16 @@ function wrapMasterKey(masterKey: Buffer): { serialized: string; protection: Vau
       return { serialized: `${DPAPI_PREFIX}${protectedB64}`, protection: 'windows-dpapi' };
     } catch {
       // Fall back to PBKDF2 + AES-256-GCM if PowerShell/DPAPI is unavailable
+    }
+  }
+
+  if (process.platform === 'linux' && process.env.EDDY_VAULT_DISABLE_KEYRING !== '1') {
+    try {
+      const keyId = crypto.createHash('sha256').update(getEddyHomeDir()).digest('hex').slice(0, 16);
+      runLinuxSecretTool('store', keyId, masterKey.toString('base64'));
+      return { serialized: `${LINUX_SECRET_PREFIX}${keyId}`, protection: 'linux-secret-service' };
+    } catch {
+      // Fall back gracefully to PBKDF2 + AES-256-GCM when secret-tool / libsecret is not installed or headless
     }
   }
 
@@ -155,6 +196,16 @@ function unwrapMasterKey(serialized: string): { masterKey: Buffer; protection: V
       throw new Error('Invalid decrypted vault master key length');
     }
     return { masterKey: key, protection: 'windows-dpapi' };
+  }
+
+  if (trimmed.startsWith(LINUX_SECRET_PREFIX)) {
+    const keyId = trimmed.slice(LINUX_SECRET_PREFIX.length).trim();
+    const plainB64 = runLinuxSecretTool('lookup', keyId);
+    const key = Buffer.from(plainB64, 'base64');
+    if (key.length !== 32) {
+      throw new Error('Invalid decrypted Linux Secret Service vault master key length');
+    }
+    return { masterKey: key, protection: 'linux-secret-service' };
   }
 
   if (trimmed.startsWith(KDF_PREFIX)) {

@@ -1434,7 +1434,11 @@ async function bootstrapApp() {
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           closeWorkspaceMenu();
-          void switchToWorkspace(item.path).catch((err) => notify((err as Error).message));
+          const slnFile =
+            item.kind === 'solution' || /\.(sln|slnx)$/i.test(item.path)
+              ? item.solutionPath || item.path
+              : undefined;
+          void switchToWorkspace(item.path, slnFile).catch((err) => notify((err as Error).message));
         });
         menu.appendChild(btn);
       }

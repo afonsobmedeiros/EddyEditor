@@ -229,7 +229,7 @@ export function openCloneRepoModal(opts: CloneModalOptions) {
 }
 
 export interface WelcomeViewCallbacks {
-  onOpenWorkspace: (folderPath: string) => Promise<void>;
+  onOpenWorkspace: (folderPath: string, projectFile?: string | null) => Promise<void>;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
 }
@@ -262,7 +262,9 @@ export class WelcomeView {
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.path.toLowerCase().includes(q) ||
-        (r.gitBranch || '').toLowerCase().includes(q),
+        (r.gitBranch || '').toLowerCase().includes(q) ||
+        (r.language || '').toLowerCase().includes(q) ||
+        (r.kind === 'solution' && 'solution'.includes(q)),
     );
   }
 
@@ -284,14 +286,19 @@ export class WelcomeView {
       .map((item) => {
         const isMissing = item.exists === false;
         const isOpening = this.openingPath === item.path;
+        const isSolution = item.kind === 'solution' || /\.(sln|slnx)$/i.test(item.path);
+        const iconName = isSolution ? 'solution' : 'folder';
+        const kindLabel = isSolution ? 'Solution' : 'Folder';
         return `
-          <div class="welcome-recent-row${isMissing ? ' missing' : ''}${isOpening ? ' opening' : ''}" data-open-recent="${esc(item.path)}" title="${esc(item.path)}">
-            <div class="welcome-recent-icon${item.pinned ? ' pinned' : ''}">
-              ${iconSvg(item.isGitRepo ? 'gitBranch' : 'folder', 15)}
+          <div class="welcome-recent-row${isMissing ? ' missing' : ''}${isOpening ? ' opening' : ''}${isSolution ? ' is-solution' : ''}" data-open-recent="${esc(item.path)}" title="${esc(item.path)}">
+            <div class="welcome-recent-icon${item.pinned ? ' pinned' : ''}${isSolution ? ' solution' : ' folder'}" title="${kindLabel}">
+              ${iconSvg(iconName, 15)}
             </div>
             <div class="welcome-recent-meta">
               <div class="welcome-recent-top">
                 <span class="welcome-recent-name">${esc(item.name)}</span>
+                <span class="welcome-pill kind ${isSolution ? 'solution' : 'folder'}">${kindLabel}</span>
+                ${item.language ? `<span class="welcome-pill lang lang-${esc(item.languageId || 'generic')}" title="Language / Stack">${esc(item.language)}</span>` : ''}
                 ${item.pinned ? `<span class="welcome-pill pin" title="Pinned">${iconSvg('pin', 10)}</span>` : ''}
                 ${item.gitBranch ? `<span class="welcome-pill branch">${iconSvg('gitBranch', 10)}<span>${esc(item.gitBranch)}</span></span>` : ''}
                 ${isMissing ? `<span class="welcome-pill missing">Not found</span>` : ''}
@@ -567,7 +574,10 @@ export class WelcomeView {
     this.openingPath = targetPath;
     this.updateRecentDomOnly();
     try {
-      await this.cb.onOpenWorkspace(targetPath);
+      const entry = this.recent.find((r) => r.path === targetPath);
+      const isSolution = entry?.kind === 'solution' || /\.(sln|slnx)$/i.test(targetPath);
+      const projectFile = isSolution ? entry?.solutionPath || targetPath : undefined;
+      await this.cb.onOpenWorkspace(targetPath, projectFile);
     } catch (err) {
       this.openingPath = null;
       this.updateRecentDomOnly();

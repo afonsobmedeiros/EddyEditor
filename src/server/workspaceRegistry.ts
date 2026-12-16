@@ -14,6 +14,8 @@ interface RegistryFileSchema {
     name: string;
     lastOpenedAt: number;
     pinned?: boolean;
+    kind?: 'folder' | 'solution';
+    solutionPath?: string;
   }>;
   lastCloneParentDir?: string;
 }
@@ -97,11 +99,76 @@ function detectGitFast(dirPath: string): { isGitRepo: boolean; gitBranch?: strin
   return { isGitRepo: false };
 }
 
+function isSolutionFilePath(p: string): boolean {
+  const lower = p.toLowerCase();
+  return lower.endsWith('.sln') || lower.endsWith('.slnx');
+}
+
+/** Fast, subprocess-free language/stack detection for Welcome Screen badges */
+function detectWorkspaceLanguageFast(
+  entryPath: string,
+  kind: 'folder' | 'solution',
+): { language?: string; languageId?: string } {
+  if (kind === 'solution' || isSolutionFilePath(entryPath)) {
+    return { language: 'C# / .NET', languageId: 'dotnet' };
+  }
+  try {
+    const entries = fs.readdirSync(entryPath);
+    const lowerSet = new Set(entries.map((e) => e.toLowerCase()));
+    const hasExt = (ext: string) => entries.some((e) => e.toLowerCase().endsWith(ext));
+
+    if (hasExt('.sln') || hasExt('.slnx') || hasExt('.csproj') || hasExt('.fsproj') || hasExt('.vbproj')) {
+      return { language: 'C# / .NET', languageId: 'dotnet' };
+    }
+    if (lowerSet.has('tsconfig.json')) {
+      return { language: 'TypeScript', languageId: 'typescript' };
+    }
+    if (lowerSet.has('package.json')) {
+      return { language: 'JavaScript', languageId: 'javascript' };
+    }
+    if (
+      lowerSet.has('pyproject.toml') ||
+      lowerSet.has('requirements.txt') ||
+      lowerSet.has('setup.py') ||
+      lowerSet.has('pipfile') ||
+      lowerSet.has('manage.py')
+    ) {
+      return { language: 'Python', languageId: 'python' };
+    }
+    if (lowerSet.has('go.mod')) {
+      return { language: 'Go', languageId: 'go' };
+    }
+    if (lowerSet.has('cargo.toml')) {
+      return { language: 'Rust', languageId: 'rust' };
+    }
+    if (lowerSet.has('pom.xml') || lowerSet.has('build.gradle') || lowerSet.has('build.gradle.kts')) {
+      return { language: 'Java', languageId: 'java' };
+    }
+    if (lowerSet.has('composer.json')) {
+      return { language: 'PHP', languageId: 'php' };
+    }
+    if (lowerSet.has('gemfile')) {
+      return { language: 'Ruby', languageId: 'ruby' };
+    }
+    if (lowerSet.has('cmakelists.txt') || lowerSet.has('makefile')) {
+      return { language: 'C / C++', languageId: 'cpp' };
+    }
+  } catch {
+    // ignore unreadable directory
+  }
+  return {};
+}
+
 export function listRecentWorkspaces(): RecentWorkspaceEntry[] {
   const reg = readRegistry();
   const entries: RecentWorkspaceEntry[] = reg.recent.map((item) => {
+    const kind: 'folder' | 'solution' =
+      item.kind === 'solution' || isSolutionFilePath(item.path) ? 'solution' : 'folder';
+    const solutionPath = kind === 'solution' ? item.solutionPath || item.path : undefined;
     const exists = fs.existsSync(item.path);
-    const git = exists ? detectGitFast(item.path) : { isGitRepo: false };
+    const gitBaseDir = kind === 'solution' ? path.dirname(item.path) : item.path;
+    const git = exists ? detectGitFast(gitBaseDir) : { isGitRepo: false };
+    const lang = exists ? detectWorkspaceLanguageFast(item.path, kind) : kind === 'solution' ? { language: 'C# / .NET', languageId: 'dotnet' } : {};
     return {
       path: item.path,
       name: item.name || path.basename(item.path) || item.path,
@@ -110,6 +177,10 @@ export function listRecentWorkspaces(): RecentWorkspaceEntry[] {
       exists,
       isGitRepo: git.isGitRepo,
       gitBranch: git.gitBranch,
+      kind,
+      solutionPath,
+      language: lang.language,
+      languageId: lang.languageId,
     };
   });
 
@@ -121,8 +192,14 @@ export function listRecentWorkspaces(): RecentWorkspaceEntry[] {
   return entries;
 }
 
-export function recordRecentWorkspace(workspacePath: string): RecentWorkspaceEntry[] {
+export function recordRecentWorkspace(
+  workspacePath: string,
+  opts?: { kind?: 'folder' | 'solution'; solutionPath?: string },
+): RecentWorkspaceEntry[] {
   const resolved = path.resolve(workspacePath);
+  const kind: 'folder' | 'solution' =
+    opts?.kind === 'solution' || isSolutionFilePath(resolved) ? 'solution' : 'folder';
+  const solutionPath = kind === 'solution' ? path.resolve(opts?.solutionPath || resolved) : undefined;
   const key = normKey(resolved);
   const reg = readRegistry();
   const existing = reg.recent.find((r) => normKey(r.path) === key);
@@ -133,6 +210,8 @@ export function recordRecentWorkspace(workspacePath: string): RecentWorkspaceEnt
     name: path.basename(resolved) || resolved,
     lastOpenedAt: Date.now(),
     pinned: existing?.pinned || false,
+    kind,
+    solutionPath,
   });
 
   // Preserve pinned items while capping total unpinned list size

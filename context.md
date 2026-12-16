@@ -320,8 +320,16 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 
 ---
 
-## 6. Ideas for Future Releases
+## 6. Ideas & Roadmap for Future Releases
 
+### Planned for Next Release (`v0.5.0-beta.1`) — Windows Wizard Installer (`installer/eddy.iss`)
+- [ ] **Install Scope Selection (Current User vs. All Users) & Conditional Admin Elevation (UAC):** Configure `PrivilegesRequired=lowest` + `PrivilegesRequiredOverridesAllowed=dialog` + `DefaultDirName={autopf}\Eddy` so per-user installs require no elevation (`%LOCALAPPDATA%\Programs\Eddy`) while per-machine / protected-path installs automatically request Administrator privileges via UAC (`Program Files\Eddy`).
+- [ ] **Custom Installation Directory Wizard Step:** Keep directory selection page explicitly enabled (`DisableDirPage=no`) with scope-aware defaults.
+- [ ] **Environment Variable (`PATH`) Checkbox (Scope-Aware):** Add/remove `{app}\bin` in `HKCU\Environment` (current user) or `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` (all users via `IsAdminInstallMode`).
+- [ ] **Windows Explorer Context Menu Integration ("Adicionar Eddy no menu de contexto do Windows Explorer"):** Optional `[Tasks]` checkbox writing `HKA\Software\Classes\*\shell\OpenWithEddy`, `Directory\shell\OpenWithEddy`, and `Directory\Background\shell\OpenWithEddy` (with `assets\eddy.ico` icon and clean `uninsdeletekey` removal on uninstall).
+- [ ] **Automated `.exe` Setup Release Build:** Produce `Eddy-<version>-Setup.exe` (via Inno Setup / `ISCC.exe` locally or GitHub Actions `windows-latest`) alongside the portable ZIP.
+
+### Backlog / Ideas
 - **Minimap (Opt-in):** Lightweight Canvas minimap toggleable in Editor settings.
 - **Keyboard Shortcut Customizer:** Remap shortcuts declaratively via `config.keybindings`.
 - **Multi-Tab Split Groups:** Independent tab bars per split pane.

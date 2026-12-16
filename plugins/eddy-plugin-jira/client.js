@@ -1093,6 +1093,7 @@ var JiraIssueView = class {
   editingTitle = false;
   editingDescription = false;
   commentDraft = "";
+  visibleComments = 5;
   constructor(container, callbacks) {
     this.container = container;
     this.callbacks = callbacks;
@@ -1119,6 +1120,7 @@ var JiraIssueView = class {
     this.editingTitle = false;
     this.editingDescription = false;
     this.commentDraft = "";
+    this.visibleComments = 5;
     this.insightsState = null;
     this.error = null;
     const cached = jiraClient.getCachedIssue(key);
@@ -1368,7 +1370,17 @@ var JiraIssueView = class {
         </div>
       </div>
     `;
-    const commentsListHtml = issue.comments.length > 0 ? issue.comments.map(
+    const COMMENT_PAGE = 5;
+    const COMMENT_MAX = 20;
+    const sortedComments = [...issue.comments].sort(
+      (a, b) => new Date(b.created).getTime() - new Date(a.created).getTime()
+    );
+    const cappedComments = sortedComments.slice(0, COMMENT_MAX);
+    const shownCount = Math.min(this.visibleComments, cappedComments.length);
+    const hasMoreToLoad = shownCount < cappedComments.length;
+    const exceedsLimit = sortedComments.length > COMMENT_MAX && !hasMoreToLoad;
+    const commentsFooterHtml = (hasMoreToLoad ? `<button type="button" class="jira-btn" id="jira-v-load-more-comments" style="margin-bottom:10px">Load more comments (${Math.min(COMMENT_PAGE, cappedComments.length - shownCount)})</button>` : "") + (exceedsLimit ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos coment\xE1rios dever\xE1 ser visualizado no site.</div>` : "");
+    const commentsListHtml = issue.comments.length > 0 ? cappedComments.slice(0, shownCount).map(
       (cm) => `
                 <div class="jira-comment-item">
                   <div class="jira-avatar">${escapeHtml3(initials(cm.author.displayName))}</div>
@@ -1381,7 +1393,7 @@ var JiraIssueView = class {
                   </div>
                 </div>
               `
-    ).join("") : `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">No comments yet.</div>`;
+    ).join("") + commentsFooterHtml : `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">No comments yet.</div>`;
     const titleSection = this.editingTitle ? `
         <div class="jira-view-title-row">
           <input type="text" class="jira-title-edit-input" id="jira-v-title-input" value="${escapeHtml3(issue.summary)}" />
@@ -1706,6 +1718,10 @@ var JiraIssueView = class {
       } catch (err) {
         this.callbacks.onNotify(`Update failed: ${err.message}`);
       }
+    });
+    this.container.querySelector("#jira-v-load-more-comments")?.addEventListener("click", () => {
+      this.visibleComments = Math.min(this.visibleComments + 5, 20);
+      this.render();
     });
     const commentInput = this.container.querySelector("#jira-v-comment-input");
     commentInput?.addEventListener("input", () => {
@@ -2788,7 +2804,7 @@ function activate(ctx) {
     }
   });
   ctx.fs.onChange((_ev, relPath) => {
-    if (relPath.startsWith(".insights/") || relPath === ".insights") {
+    if (/(^|\/)\.insights(\/|$)/.test(relPath)) {
       for (const entry of openIssueViews.values()) {
         entry.view.refreshInsights();
       }

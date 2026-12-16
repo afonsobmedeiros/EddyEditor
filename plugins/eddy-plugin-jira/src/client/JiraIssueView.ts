@@ -75,6 +75,7 @@ export class JiraIssueView {
   private editingTitle = false;
   private editingDescription = false;
   private commentDraft = '';
+  private visibleComments = 5;
 
   constructor(container: HTMLElement, callbacks: JiraIssueViewCallbacks) {
     this.container = container;
@@ -107,6 +108,7 @@ export class JiraIssueView {
     this.editingTitle = false;
     this.editingDescription = false;
     this.commentDraft = '';
+    this.visibleComments = 5;
     this.insightsState = null;
     this.error = null;
 
@@ -433,9 +435,26 @@ export class JiraIssueView {
     `;
 
     // Comments section
+    const COMMENT_PAGE = 5;
+    const COMMENT_MAX = 20;
+    const sortedComments = [...issue.comments].sort(
+      (a, b) => new Date(b.created).getTime() - new Date(a.created).getTime(),
+    );
+    const cappedComments = sortedComments.slice(0, COMMENT_MAX);
+    const shownCount = Math.min(this.visibleComments, cappedComments.length);
+    const hasMoreToLoad = shownCount < cappedComments.length;
+    const exceedsLimit = sortedComments.length > COMMENT_MAX && !hasMoreToLoad;
+    const commentsFooterHtml =
+      (hasMoreToLoad
+        ? `<button type="button" class="jira-btn" id="jira-v-load-more-comments" style="margin-bottom:10px">Load more comments (${Math.min(COMMENT_PAGE, cappedComments.length - shownCount)})</button>`
+        : '') +
+      (exceedsLimit
+        ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos comentários deverá ser visualizado no site.</div>`
+        : '');
     const commentsListHtml =
       issue.comments.length > 0
-        ? issue.comments
+        ? cappedComments
+            .slice(0, shownCount)
             .map(
               (cm) => `
                 <div class="jira-comment-item">
@@ -450,7 +469,7 @@ export class JiraIssueView {
                 </div>
               `,
             )
-            .join('')
+            .join('') + commentsFooterHtml
         : `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">No comments yet.</div>`;
 
     const titleSection = this.editingTitle
@@ -819,6 +838,11 @@ export class JiraIssueView {
       } catch (err) {
         this.callbacks.onNotify(`Update failed: ${(err as Error).message}`);
       }
+    });
+
+    this.container.querySelector('#jira-v-load-more-comments')?.addEventListener('click', () => {
+      this.visibleComments = Math.min(this.visibleComments + 5, 20);
+      this.render();
     });
 
     // Comment composer & markdown formatting toolbar
