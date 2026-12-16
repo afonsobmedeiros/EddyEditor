@@ -538,7 +538,9 @@ function prepareJiraWorkflow(workspaceRoot, jiraConfig, issue, mode, opts = {}) 
   const dirAbs = path.join(terminalCwd, ".insights", safeKey);
   fs.writeFileSync(path.join(dirAbs, promptFileName), prompt + "\n", "utf8");
   const promptFileFromCwd = `.insights/${safeKey}/${promptFileName}`;
-  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
+  const baseCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
+  const needsCd = path.resolve(terminalCwd).toLowerCase() !== path.resolve(workspaceRoot).toLowerCase();
+  const terminalCommand = needsCd ? `cd "${terminalCwd}"; ${baseCommand}` : baseCommand;
   return {
     ok: true,
     mode,

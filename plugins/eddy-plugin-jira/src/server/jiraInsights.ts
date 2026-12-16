@@ -662,8 +662,12 @@ export function prepareJiraWorkflow(
 
   // Terminal opens at `terminalCwd` (Git repo root when inside Git, else workspace root),
   // so `.insights/<KEY>/.prompt-<mode>.md` is always directly relative to the terminal CWD.
+  // Also prefix with `cd "<terminalCwd>"` when `terminalCwd` differs from `workspaceRoot`
+  // so older Eddy hosts (that don't forward `cwd` on `ctx.terminal.runCommand`) still run at the Git root.
   const promptFileFromCwd = `.insights/${safeKey}/${promptFileName}`;
-  const terminalCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
+  const baseCommand = buildTerminalCliCommand(cfg.cliCommand, promptFileFromCwd);
+  const needsCd = path.resolve(terminalCwd).toLowerCase() !== path.resolve(workspaceRoot).toLowerCase();
+  const terminalCommand = needsCd ? `cd "${terminalCwd}"; ${baseCommand}` : baseCommand;
 
   return {
     ok: true,
