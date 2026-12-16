@@ -4,7 +4,9 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
-## [Unreleased]
+## [v0.4.0-beta.1] — 2026-12-16
+
+> **Full Changelog / Diff:** [`v0.3.0-beta.1...v0.4.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.3.0-beta.1...v0.4.0-beta.1)
 
 ### Novidades (Added)
 - **Sistema Full-Stack de Plugins Externos (`eddy plugin` + Settings → Plugins):**

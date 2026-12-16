@@ -2,7 +2,7 @@
 
 > A lightweight, customizable, reading-first web code editor launched straight from your terminal (`eddy` / `eddy .`).
 
-**[Documentação Multi-Página (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Screenshots & 6 Temas](https://afonsobmedeiros.github.io/EddyEditor/screenshots.html)** · **[Guia de Dependências](./docs/DEPENDENCIES.md)** · **[Benchmark & Limites (Win10 · 8GB · i7 6ª gen)](./docs/PERFORMANCE.md)** · **[Releases & Downloads (`v0.3.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)** · **[Changelog & Diff](./CHANGELOG.md)**
+**[Documentação Multi-Página (GitHub Pages)](https://afonsobmedeiros.github.io/EddyEditor/)** · **[Screenshots & 6 Temas](https://afonsobmedeiros.github.io/EddyEditor/screenshots.html)** · **[Guia de Dependências](./docs/DEPENDENCIES.md)** · **[Benchmark & Limites (Win10 · 8GB · i7 6ª gen)](./docs/PERFORMANCE.md)** · **[Releases & Downloads (`v0.4.0-beta.1`)](https://github.com/afonsobmedeiros/EddyEditor/releases/latest)** · **[Changelog & Diff](./CHANGELOG.md)**
 
 ![Eddy — Editor + AI Chat & Agent](./docs/assets/screenshots/01-editor-ai-chat.png)
 
