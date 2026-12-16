@@ -43,4 +43,9 @@ Antes de realizar **qualquer** `git commit`:
    npm run hooks:install
    ```
 3. Confirme que `git config user.email` local não aponta para nenhum e-mail corporativo.
-4. Nunca use `git commit --no-verify` para contornar a verificação de segurança. Caso ocorra um falso positivo legítimo, ajuste a regra com justificativa explícita ou use um exemplo genérico seguro.
+4. **Antes de realizar `git push` ou operações no GitHub**, valide o usuário autenticado na CLI do GitHub com `gh auth status`; caso não seja `afonsobmedeiros`, realize a troca com:
+   ```bash
+   gh auth switch --user afonsobmedeiros
+   ```
+   *(ou `gh auth switch` seguido de `gh auth setup-git`, se necessário).*
+5. Nunca use `git commit --no-verify` para contornar a verificação de segurança. Caso ocorra um falso positivo legítimo, ajuste a regra com justificativa explícita ou use um exemplo genérico seguro.
