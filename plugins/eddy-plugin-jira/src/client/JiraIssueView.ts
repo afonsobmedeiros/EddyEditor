@@ -451,6 +451,50 @@ export class JiraIssueView {
       (exceedsLimit
         ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos comentários deverá ser visualizado no site.</div>`
         : '');
+    // Build authenticated proxy URL map for Jira attachments (images in description/comments + attachments card)
+    const tokenParam = encodeURIComponent(
+      (window as unknown as { __EDDY_TOKEN__?: string }).__EDDY_TOKEN__ ||
+        new URLSearchParams(window.location.search).get('token') ||
+        '',
+    );
+    const attachmentUrlMap = new Map<string, string>();
+    const attachments = issue.attachments || [];
+    for (const att of attachments) {
+      if (att.filename && att.content) {
+        const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
+        attachmentUrlMap.set(att.filename.toLowerCase(), proxyUrl);
+      }
+    }
+
+    const attachmentsCardHtml =
+      attachments.length > 0
+        ? `
+          <div class="jira-card">
+            <div class="jira-card-header">
+              <span>Attachments (${attachments.length})</span>
+            </div>
+            <div class="jira-card-body">
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
+                ${attachments
+                  .map((att) => {
+                    const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
+                    const isImg = att.mimeType.startsWith('image/');
+                    const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
+                    return `
+                      <a href="${escapeHtml(proxyUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);background:var(--bg)">
+                        ${isImg ? `<img src="${escapeHtml(proxyUrl)}" alt="${escapeHtml(att.filename)}" loading="lazy" style="width:100%;height:96px;object-fit:cover;border-radius:4px;background:var(--bg-elevated)" />` : `<div style="height:48px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-elevated);border-radius:4px">📎</div>`}
+                        <span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(att.filename)}">${escapeHtml(att.filename)}</span>
+                        <span style="font-size:10.5px;color:var(--fg-muted)">${escapeHtml(sizeKb)}</span>
+                      </a>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        `
+        : '';
+
     const commentsListHtml =
       issue.comments.length > 0
         ? cappedComments
@@ -464,7 +508,7 @@ export class JiraIssueView {
                       <span class="jira-comment-author">${escapeHtml(cm.author.displayName)}</span>
                       <span class="jira-comment-time">• ${escapeHtml(formatRelativeTime(cm.created))}</span>
                     </div>
-                    <div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, 'Empty comment.')}</div>
+                    <div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, 'Empty comment.', attachmentUrlMap)}</div>
                   </div>
                 </div>
               `,
@@ -499,7 +543,7 @@ export class JiraIssueView {
           <button type="button" class="jira-btn jira-btn-primary" id="jira-v-desc-save">Save Description</button>
         </div>
       `
-      : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(issue.description || '')}</div>`;
+      : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(issue.description || '', 'No description provided.', attachmentUrlMap)}</div>`;
 
     this.container.innerHTML = `
       <div class="jira-view-wrap">
@@ -565,6 +609,7 @@ export class JiraIssueView {
             </div>
 
             ${insightsCardHtml}
+            ${attachmentsCardHtml}
             ${gitHtml}
             <div id="jira-v-ext-slot"></div>
             ${relationsHtml}
@@ -585,6 +630,8 @@ export class JiraIssueView {
                       <button type="button" class="jira-fmt-btn" data-fmt="code" title="Code" ${canComment ? '' : 'disabled'}>&lt;&gt;</button>
                       <button type="button" class="jira-fmt-btn" data-fmt="ul" title="Bullet list" ${canComment ? '' : 'disabled'}>•</button>
                       <button type="button" class="jira-fmt-btn" data-fmt="ol" title="Numbered list" ${canComment ? '' : 'disabled'}>1.</button>
+                      <button type="button" class="jira-fmt-btn" id="jira-v-attach-img" title="Upload and insert image into comment" ${canComment ? '' : 'disabled'}>📷</button>
+                      <input type="file" id="jira-v-attach-img-input" accept="image/*" style="display:none" />
                     </div>
                     <button type="button" class="jira-btn jira-btn-primary" id="jira-v-post-comment" style="height:26px" ${canComment ? '' : 'disabled'}>
                       Post Comment
@@ -871,6 +918,53 @@ export class JiraIssueView {
         commentInput.focus();
         commentInput.setSelectionRange(start, start + replacement.length);
       });
+    });
+
+    const attachImgBtn = this.container.querySelector('#jira-v-attach-img') as HTMLButtonElement | null;
+    const attachImgInput = this.container.querySelector('#jira-v-attach-img-input') as HTMLInputElement | null;
+    attachImgBtn?.addEventListener('click', () => attachImgInput?.click());
+    attachImgInput?.addEventListener('change', async () => {
+      const file = attachImgInput.files?.[0];
+      if (!file) return;
+      attachImgBtn && (attachImgBtn.disabled = true);
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const base64 = btoa(bin);
+        const token =
+          (window as unknown as { __EDDY_TOKEN__?: string }).__EDDY_TOKEN__ ||
+          new URLSearchParams(window.location.search).get('token') ||
+          '';
+        const resp = await fetch(`/api/plugins/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'X-Eddy-Token': token } : {}),
+          },
+          body: JSON.stringify({
+            filename: file.name,
+            mimeType: file.type || 'image/png',
+            base64,
+          }),
+        });
+        const data = (await resp.json()) as { ok?: boolean; attachment?: { filename: string }; error?: string };
+        if (!resp.ok || !data.attachment) {
+          throw new Error(data.error || `Upload failed (${resp.status})`);
+        }
+        const snippet = `\n!${data.attachment.filename}|thumbnail!\n`;
+        if (commentInput) {
+          commentInput.value += snippet;
+          this.commentDraft = commentInput.value;
+        }
+        this.callbacks.onNotify(`Uploaded "${data.attachment.filename}" and inserted into comment.`);
+      } catch (err) {
+        this.callbacks.onNotify(`Image upload failed: ${(err as Error).message}`);
+      } finally {
+        if (attachImgBtn) attachImgBtn.disabled = false;
+        attachImgInput.value = '';
+      }
     });
 
     this.container.querySelector('#jira-v-post-comment')?.addEventListener('click', async () => {

@@ -37,6 +37,10 @@ interface TabNodeEntry {
 
 export class TabBar {
   private container: HTMLElement;
+  private scrollEl: HTMLElement;
+  private overflowBtn: HTMLButtonElement;
+  private overflowMenu: HTMLElement | null = null;
+  private resizeObserver: ResizeObserver;
   private callbacks: TabBarCallbacks;
   private draggedPath: string | null = null;
   private activeMenu: HTMLElement | null = null;
@@ -49,7 +53,44 @@ export class TabBar {
   constructor(container: HTMLElement, callbacks: TabBarCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
-    document.addEventListener('click', () => this.closeContextMenu());
+
+    this.scrollEl = document.createElement('div');
+    this.scrollEl.className = 'tabbar-scroll';
+
+    this.overflowBtn = document.createElement('button');
+    this.overflowBtn.type = 'button';
+    this.overflowBtn.className = 'tabbar-overflow-btn hidden';
+    this.overflowBtn.title = 'Show all open tabs';
+    this.overflowBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.overflowMenu) {
+        this.closeOverflowMenu();
+      } else {
+        this.showOverflowMenu();
+      }
+    });
+
+    this.container.append(this.scrollEl, this.overflowBtn);
+
+    this.scrollEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && this.scrollEl.scrollWidth > this.scrollEl.clientWidth) {
+          this.scrollEl.scrollLeft += e.deltaY;
+          e.preventDefault();
+        }
+      },
+      { passive: false },
+    );
+
+    this.resizeObserver = new ResizeObserver(() => this.updateOverflowState());
+    this.resizeObserver.observe(this.container);
+    this.resizeObserver.observe(this.scrollEl);
+
+    document.addEventListener('click', () => {
+      this.closeContextMenu();
+      this.closeOverflowMenu();
+    });
 
     // Single delegated listeners on the container instead of 7 listeners per tab
     this.container.addEventListener('click', (e) => {
@@ -244,11 +285,94 @@ export class TabBar {
       }
       this.syncTabNode(entry, tab, tab.path === activePath);
 
-      const currentChild = this.container.children[i];
+      const currentChild = this.scrollEl.children[i];
       if (currentChild !== entry.el) {
-        this.container.insertBefore(entry.el, currentChild || null);
+        this.scrollEl.insertBefore(entry.el, currentChild || null);
       }
     }
+
+    if (activePath) {
+      const activeEntry = this.tabNodes.get(activePath);
+      activeEntry?.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    this.updateOverflowState();
+  }
+
+  private updateOverflowState() {
+    const isOverflowing = this.scrollEl.scrollWidth > this.scrollEl.clientWidth + 2;
+    this.overflowBtn.classList.toggle('hidden', !isOverflowing);
+    if (isOverflowing) {
+      this.overflowBtn.innerHTML = `${iconSvg('chevronDown', 12)}<span>${this.lastTabs.length}</span>`;
+    } else {
+      this.closeOverflowMenu();
+    }
+  }
+
+  private closeOverflowMenu() {
+    if (this.overflowMenu) {
+      this.overflowMenu.remove();
+      this.overflowMenu = null;
+    }
+  }
+
+  private showOverflowMenu() {
+    this.closeContextMenu();
+    this.closeOverflowMenu();
+    const rect = this.overflowBtn.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'context-menu tabbar-overflow-menu';
+    menu.style.right = `${Math.max(6, window.innerWidth - rect.right)}px`;
+    menu.style.top = `${rect.bottom + 2}px`;
+
+    const header = document.createElement('div');
+    header.className = 'tabbar-overflow-header';
+    header.innerHTML = `<span>Open Tabs (${this.lastTabs.length})</span>`;
+    const closeAllBtn = document.createElement('button');
+    closeAllBtn.type = 'button';
+    closeAllBtn.className = 'tabbar-overflow-close-all';
+    closeAllBtn.textContent = 'Close All';
+    closeAllBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeOverflowMenu();
+      this.callbacks.onCloseAll();
+    });
+    header.appendChild(closeAllBtn);
+    menu.appendChild(header);
+
+    const list = document.createElement('div');
+    list.className = 'tabbar-overflow-list';
+    for (const tab of this.lastTabs) {
+      const row = document.createElement('div');
+      row.className = 'tabbar-overflow-row' + (tab.path === this.lastActivePath ? ' active' : '');
+      row.title = tab.path;
+
+      const label = document.createElement('span');
+      label.className = 'tabbar-overflow-name';
+      label.textContent = (tab.dirty ? '● ' : '') + tab.name;
+
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'tabbar-overflow-close';
+      close.title = 'Close tab';
+      close.innerHTML = CLOSE_ICON_HTML;
+      close.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.callbacks.onClose(tab.path);
+        this.closeOverflowMenu();
+      });
+
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.callbacks.onSelect(tab.path);
+        this.closeOverflowMenu();
+      });
+
+      row.append(label, close);
+      list.appendChild(row);
+    }
+    menu.appendChild(list);
+    document.body.appendChild(menu);
+    this.overflowMenu = menu;
   }
 
   private closeContextMenu() {

@@ -1035,6 +1035,71 @@ export class JiraService {
     };
   }
 
+  public async fetchAttachmentBinary(attachmentUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError('Jira is not configured', 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, '');
+    if (!attachmentUrl.startsWith(normalizedBase)) {
+      throw new JiraApiError('Attachment URL must belong to the configured Jira instance', 403);
+    }
+    const headers = this.buildAuthHeaders(conn);
+    const resp = await fetch(attachmentUrl, { headers });
+    if (!resp.ok) {
+      throw new JiraApiError(`Failed to fetch attachment (${resp.status})`, resp.status);
+    }
+    const arr = await resp.arrayBuffer();
+    return {
+      buffer: Buffer.from(arr),
+      contentType: resp.headers.get('content-type') || 'application/octet-stream',
+    };
+  }
+
+  public async uploadAttachment(
+    issueKey: string,
+    filename: string,
+    mimeType: string,
+    base64Data: string,
+  ): Promise<{ id: string; filename: string; mimeType: string; size: number; content: string; thumbnail?: string; created: string }> {
+    const key = issueKey.trim().toUpperCase();
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError('Jira is not configured', 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, '');
+    const buf = Buffer.from(base64Data, 'base64');
+    const boundary = `----EddyJiraBoundary${Date.now().toString(16)}`;
+    const safeName = filename.replace(/["\r\n]/g, '_');
+    const head = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\nContent-Type: ${mimeType || 'application/octet-stream'}\r\n\r\n`,
+      'utf8',
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+    const payload = Buffer.concat([head, buf, tail]);
+    const authHeaders = this.buildAuthHeaders(conn);
+    const resp = await fetch(`${normalizedBase}/rest/api/2/issue/${encodeURIComponent(key)}/attachments`, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'X-Atlassian-Token': 'no-check',
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      },
+      body: payload,
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      throw new JiraApiError(`Attachment upload failed (${resp.status}): ${errText.slice(0, 200)}`, resp.status);
+    }
+    const list = (await resp.json()) as Array<Record<string, unknown>>;
+    const first = Array.isArray(list) ? list[0] : (list as unknown as Record<string, unknown>);
+    return {
+      id: String(first?.id || ''),
+      filename: String(first?.filename || safeName),
+      mimeType: String(first?.mimeType || mimeType),
+      size: Number(first?.size || buf.length),
+      content: String(first?.content || ''),
+      thumbnail: typeof first?.thumbnail === 'string' ? first.thumbnail : undefined,
+      created: String(first?.created || new Date().toISOString()),
+    };
+  }
+
   public async getIssue(issueKey: string): Promise<JiraIssueDetail> {
     const key = issueKey.trim().toUpperCase();
     if (!key) throw new JiraApiError('Issue key is required', 400);
@@ -1132,6 +1197,22 @@ export class JiraService {
         })
       : [];
 
+    const attachments = Array.isArray(f.attachment)
+      ? f.attachment.map((att) => {
+          const a = att as Record<string, unknown>;
+          return {
+            id: String(a.id || ''),
+            filename: String(a.filename || ''),
+            mimeType: String(a.mimeType || 'application/octet-stream'),
+            size: Number(a.size || 0),
+            content: String(a.content || ''),
+            thumbnail: typeof a.thumbnail === 'string' ? a.thumbnail : undefined,
+            created: String(a.created || ''),
+            author: a.author ? normalizeUser(a.author) || undefined : undefined,
+          };
+        })
+      : [];
+
     git.suggestedBranchName = `${this.config.branchPrefix || 'feature/'}${key}-${slugifyBranchSuffix(summary.summary) || 'task'}`;
 
     return {
@@ -1139,6 +1220,7 @@ export class JiraService {
       description: adfOrStringToText(f.description),
       renderedDescription: typeof rendered.description === 'string' ? rendered.description : undefined,
       comments,
+      attachments,
       worklogs,
       transitions,
       permissions,

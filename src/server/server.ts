@@ -23,7 +23,7 @@ import type {
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
 import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
-import { detectEnvironmentCapabilities } from './environmentCapabilities.js';
+import { detectEnvironmentCapabilities, isProcessElevated } from './environmentCapabilities.js';
 import { getLspInstallPlans, installManagedLsp } from './lspInstaller.js';
 import { detectInstalledShells } from './shells.js';
 import {
@@ -312,6 +312,50 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           return;
         }
 
+        if (pathname === '/api/http/execute' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const method = typeof body.method === 'string' ? body.method.toUpperCase() : 'GET';
+          const targetUrl = typeof body.url === 'string' ? body.url.trim() : '';
+          if (!/^https?:\/\//i.test(targetUrl)) {
+            sendJson(res, 400, { error: 'URL must start with http:// or https://' });
+            return;
+          }
+          const reqHeaders: Record<string, string> = {};
+          if (body.headers && typeof body.headers === 'object') {
+            for (const [k, v] of Object.entries(body.headers as Record<string, unknown>)) {
+              if (typeof v === 'string') reqHeaders[k] = v;
+            }
+          }
+          const reqBody = typeof body.body === 'string' && !['GET', 'HEAD'].includes(method) ? body.body : undefined;
+          const started = Date.now();
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), Math.min(60_000, Number(body.timeoutMs) || 30_000));
+          try {
+            const resp = await fetch(targetUrl, {
+              method,
+              headers: reqHeaders,
+              body: reqBody,
+              signal: controller.signal,
+            });
+            const text = await resp.text();
+            const respHeaders: Record<string, string> = {};
+            resp.headers.forEach((v, k) => {
+              respHeaders[k] = v;
+            });
+            sendJson(res, 200, {
+              status: resp.status,
+              statusText: resp.statusText,
+              elapsedMs: Date.now() - started,
+              sizeBytes: Buffer.byteLength(text, 'utf8'),
+              headers: respHeaders,
+              body: text.slice(0, 500_000),
+            });
+          } finally {
+            clearTimeout(timeout);
+          }
+          return;
+        }
+
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
           cancelIdleShutdown();
           const hasWorkspace = Boolean(runtime.workspaceRoot);
@@ -334,6 +378,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             activeSolution: runtime.activeSolution || null,
             initialFile: runtime.initialFile,
             platform: process.platform,
+            isElevated: isProcessElevated(),
             capabilities: detectEnvironmentCapabilities(),
             recentWorkspaces: listRecentWorkspaces(),
             defaultCloneDir: getDefaultCloneDir(),

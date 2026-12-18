@@ -186,3 +186,32 @@ export function detectEnvironmentCapabilities(forceRefresh = false): Environment
 export function clearEnvironmentCapabilitiesCache(): void {
   cachedCaps = null;
 }
+
+let cachedElevation: boolean | null = null;
+
+/**
+ * Returns true if the current Eddy server process is running with elevated
+ * privileges (Administrator on Windows, root on Linux/macOS).
+ */
+export function isProcessElevated(): boolean {
+  if (cachedElevation !== null) return cachedElevation;
+  try {
+    if (process.platform === 'win32') {
+      const res = spawnSync('net', ['session'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: 1500,
+      });
+      cachedElevation = res.status === 0;
+    } else if (typeof process.geteuid === 'function') {
+      cachedElevation = process.geteuid() === 0;
+    } else if (typeof process.getuid === 'function') {
+      cachedElevation = process.getuid() === 0;
+    } else {
+      cachedElevation = false;
+    }
+  } catch {
+    cachedElevation = false;
+  }
+  return cachedElevation;
+}

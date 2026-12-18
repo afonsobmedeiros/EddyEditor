@@ -5,7 +5,10 @@ import { mountAiFeature, type AiFeatureHandle } from './ai/index.js';
 import { api } from './api.js';
 import { EditorPane } from './components/EditorPane.js';
 import { FileTree } from './components/FileTree.js';
+import { HttpRunnerBar, isHttpFile } from './components/HttpRunnerBar.js';
 import { MarkdownPreview } from './components/MarkdownPreview.js';
+import { detectMediaKind, MediaViewer } from './components/MediaViewer.js';
+import { hasMergeConflicts, openMergeConflictModal } from './components/MergeConflictModal.js';
 import { ProjectSwitcherPanel } from './components/ProjectSwitcherPanel.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
@@ -34,6 +37,7 @@ function createLayout(): HTMLElement {
             <span class="brand-mark">e.</span>
             <span>eddy</span>
           </div>
+          <span class="admin-badge hidden" id="admin-badge" title="Running with elevated privileges">Admin</span>
           <button type="button" class="workspace-pill" id="workspace-pill" title="Switch workspace, open folder, or clone repository">
             ${iconSvg('folder', 13)}
             <span class="workspace-pill-name" id="workspace-pill-name">...</span>
@@ -92,8 +96,10 @@ function createLayout(): HTMLElement {
               <button id="btn-switch-project" title="Switch Solutions &amp; Projects in Repository">${iconSvg('layers', 14)}</button>
               <button id="btn-new-file" title="New File">${iconSvg('plus', 14)}</button>
               <button id="btn-new-dir" title="New Folder">${iconSvg('folderPlus', 14)}</button>
+              <button id="btn-open-external" title="Open External File (Ctrl+O)">${iconSvg('folderOpen', 14)}</button>
               <button id="btn-refresh-tree" title="Refresh Explorer">${iconSvg('refresh', 13)}</button>
-              <button id="btn-collapse-tree" title="Collapse All">${iconSvg('collapseAll', 14)}</button>
+              <button id="btn-expand-tree" title="Expand All Folders">${iconSvg('chevronDown', 14)}</button>
+              <button id="btn-collapse-tree" title="Collapse All Folders">${iconSvg('collapseAll', 14)}</button>
             </div>
           </div>
           <div id="project-switcher-mount"></div>
@@ -114,6 +120,7 @@ function createLayout(): HTMLElement {
           <div class="breadcrumbs hidden" id="breadcrumbs">
             <div class="breadcrumb-path" id="breadcrumb-path"></div>
             <div class="breadcrumb-actions">
+              <button type="button" class="icon-btn merge-resolve-btn hidden" id="btn-resolve-merge" title="Open Merge Conflict Resolver">⚡ Resolve Merge</button>
               <div class="md-mode-group hidden" id="md-mode-group" role="group" aria-label="Markdown view mode">
                 <button type="button" class="md-mode-btn" data-md-mode="code" title="Edit Markdown source">Code</button>
                 <button type="button" class="md-mode-btn" data-md-mode="split" title="Side-by-Side GitHub Preview (Ctrl+Shift+M)">Split</button>
@@ -124,11 +131,13 @@ function createLayout(): HTMLElement {
             </div>
           </div>
 
+          <div class="http-runner-bar hidden" id="http-runner-bar"></div>
           <div class="editor-host" id="editor-host">
             <div class="editor-pane-slot focused" id="pane-primary">
               <div class="editor-pane-body">
                 <div class="editor-mount" id="editor-mount"></div>
                 <div class="settings-view-host hidden" id="settings-view-host"></div>
+                <div class="media-view-host hidden" id="media-view-host"></div>
                 <div class="empty-state" id="empty-state">
                   <div class="empty-logo">eddy.</div>
                   <div>Select a file from the explorer to start reading code.</div>
@@ -337,6 +346,43 @@ async function bootstrapApp() {
     onOpenFile: (relPath) => void openFile(relPath, true),
     onNotify: notify,
   });
+  const mediaViewHostEl = document.getElementById('media-view-host')!;
+  const mediaViewer = new MediaViewer(mediaViewHostEl);
+  const resolveMergeBtnEl = document.getElementById('btn-resolve-merge') as HTMLButtonElement;
+  const httpRunnerBar = new HttpRunnerBar(document.getElementById('http-runner-bar')!, {
+    onAppendSnippet: (snippet) => {
+      const active = store.getActiveTab();
+      if (!active || active.isBinary) return;
+      const next = active.content + snippet;
+      store.update((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) => (t.path === active.path ? { ...t, content: next, dirty: next !== t.savedContent } : t)),
+      }));
+      const cfg = store.get().config;
+      if (cfg) editorPane.showTab(store.getActiveTab(), cfg, store.get().readOnly);
+    },
+    onNotify: notify,
+  });
+
+  resolveMergeBtnEl.addEventListener('click', () => {
+    const active = store.getActiveTab();
+    if (!active || active.isBinary || !hasMergeConflicts(active.content)) return;
+    openMergeConflictModal({
+      filePath: active.path,
+      content: active.content,
+      onAcceptMerge: (merged) => {
+        store.update((prev) => ({
+          ...prev,
+          tabs: prev.tabs.map((t) =>
+            t.path === active.path ? { ...t, content: merged, dirty: merged !== t.savedContent } : t,
+          ),
+        }));
+        const cfg = store.get().config;
+        if (cfg) editorPane.showTab(store.getActiveTab(), cfg, store.get().readOnly);
+        notify('Merge applied. Save the file (Ctrl+S) to persist.');
+      },
+    });
+  });
 
   const setMarkdownMode = (mode: MarkdownViewMode) => {
     const active = store.getActiveTab();
@@ -535,6 +581,39 @@ async function bootstrapApp() {
       if (line) {
         requestAnimationFrame(() => (pane === 'secondary' ? secondaryPane : editorPane).goToLine(line, col || 1));
       }
+      return;
+    }
+
+    const mediaKind = detectMediaKind(relPath);
+    if (mediaKind) {
+      const displayName = relPath.startsWith('ext:')
+        ? relPath.slice(4).split(/[/\\]/).pop() || relPath
+        : relPath.split('/').pop() || relPath;
+      const newTab: OpenTab = {
+        path: relPath,
+        name: displayName,
+        kind: 'media',
+        mediaKind,
+        mediaUrl: api.getRawFileUrl(relPath),
+        externalPath: relPath.startsWith('ext:') ? relPath.slice(4) : undefined,
+        languageId: mediaKind,
+        languageLabel: mediaKind === 'image' ? 'Image' : 'Video',
+        content: '',
+        savedContent: '',
+        dirty: false,
+        isPreview: false,
+        isBinary: true,
+        size: 0,
+        mtimeMs: Date.now(),
+        cursorLine: 1,
+        cursorCol: 1,
+      };
+      store.update((prev) => ({
+        ...prev,
+        tabs: [...prev.tabs, newTab],
+        activeTabPath: relPath,
+        focusedPane: 'primary',
+      }));
       return;
     }
 
@@ -965,6 +1044,12 @@ async function bootstrapApp() {
       statusLangEl.textContent = 'Git Diff';
       statusCursorEl.textContent = '';
       document.title = `${active.name} — eddy`;
+    } else if (active && active.kind === 'media') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = active.externalPath || active.path;
+      statusLangEl.textContent = active.mediaKind === 'video' ? 'Video' : 'Image';
+      statusCursorEl.textContent = '';
+      document.title = `${active.name} — eddy`;
     } else if (active) {
       breadcrumbsEl.classList.remove('hidden');
       const parts = active.path.split('/');
@@ -980,7 +1065,11 @@ async function bootstrapApp() {
       statusFileEl.textContent = active.path;
       statusLangEl.textContent = active.languageLabel;
       document.title = `${active.dirty ? '● ' : ''}${active.name} — eddy`;
+      resolveMergeBtnEl.classList.toggle('hidden', active.isBinary || !hasMergeConflicts(active.content));
+      httpRunnerBar.update(!active.isBinary && isHttpFile(active.path), active.content);
     } else {
+      resolveMergeBtnEl.classList.add('hidden');
+      httpRunnerBar.update(false, '');
       breadcrumbsEl.classList.add('hidden');
       statusFileEl.textContent = state.bootstrap?.rootPath || 'No file open';
       statusLangEl.textContent = 'Plain Text';
@@ -993,25 +1082,44 @@ async function bootstrapApp() {
       const isPrimaryPlugin = Boolean(primaryTab && primaryTab.kind === 'plugin');
       const isPrimarySettings = Boolean(primaryTab && primaryTab.kind === 'settings');
       const isPrimaryGitDiff = Boolean(primaryTab && primaryTab.kind === 'git-diff');
+      const isPrimaryMedia = Boolean(primaryTab && primaryTab.kind === 'media');
       const secondaryTab = state.splitOpen ? store.getTabByPath(state.secondaryTabPath) : null;
       const configOrRoChanged = config !== lastConfig || state.readOnly !== lastReadOnly;
 
       if (isPrimaryPlugin && primaryTab) {
+        mediaViewHostEl.classList.add('hidden');
         settingsModal?.setVisible(false);
         gitFeature?.renderActiveDiffTab(null);
         pluginsFeature?.renderActiveViewTab(primaryTab.path);
         lastPrimaryPath = state.activeTabPath;
       } else if (isPrimarySettings) {
+        mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         gitFeature?.renderActiveDiffTab(null);
         settingsModal?.setVisible(true);
         lastPrimaryPath = state.activeTabPath;
       } else if (isPrimaryGitDiff && primaryTab) {
+        mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         settingsModal?.setVisible(false);
         gitFeature?.renderActiveDiffTab(primaryTab.path);
         lastPrimaryPath = state.activeTabPath;
+      } else if (isPrimaryMedia && primaryTab && primaryTab.mediaUrl && primaryTab.mediaKind) {
+        pluginsFeature?.renderActiveViewTab(null);
+        gitFeature?.renderActiveDiffTab(null);
+        settingsModal?.setVisible(false);
+        mediaViewHostEl.classList.remove('hidden');
+        if (state.activeTabPath !== lastPrimaryPath) {
+          lastPrimaryPath = state.activeTabPath;
+          mediaViewer.show({
+            name: primaryTab.name,
+            url: primaryTab.mediaUrl,
+            kind: primaryTab.mediaKind,
+            size: primaryTab.size,
+          });
+        }
       } else {
+        mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         gitFeature?.renderActiveDiffTab(null);
         settingsModal?.setVisible(false);
@@ -1504,7 +1612,112 @@ async function bootstrapApp() {
   });
   document.getElementById('btn-new-file')!.addEventListener('click', () => void fileTree.promptCreate('file'));
   document.getElementById('btn-new-dir')!.addEventListener('click', () => void fileTree.promptCreate('dir'));
+  const openExternalFilePicker = async () => {
+    try {
+      const picked = await api.browseExternalFile();
+      if (picked.path) {
+        await openFile(picked.path, true);
+      }
+    } catch (err) {
+      notify(`Failed to open file: ${(err as Error).message}`);
+    }
+  };
+  document.getElementById('btn-open-external')?.addEventListener('click', () => void openExternalFilePicker());
+
+  // Drag & Drop external files onto the editor
+  let dropCounter = 0;
+  const dropOverlay = document.createElement('div');
+  dropOverlay.className = 'file-drop-overlay hidden';
+  dropOverlay.innerHTML = '<div class="file-drop-card">Drop files to open in Eddy</div>';
+  shellEl.appendChild(dropOverlay);
+
+  shellEl.addEventListener('dragenter', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) {
+      dropCounter++;
+      dropOverlay.classList.remove('hidden');
+    }
+  });
+  shellEl.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    }
+  });
+  shellEl.addEventListener('dragleave', () => {
+    if (dropCounter > 0) dropCounter--;
+    if (dropCounter === 0) dropOverlay.classList.add('hidden');
+  });
+  shellEl.addEventListener('drop', async (e) => {
+    dropCounter = 0;
+    dropOverlay.classList.add('hidden');
+    const files = e.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+    e.preventDefault();
+    for (const file of Array.from(files)) {
+      const mk = detectMediaKind(file.name);
+      if (mk) {
+        const blobUrl = URL.createObjectURL(file);
+        const tabPath = `dropped:${file.name}:${file.lastModified}`;
+        const newTab: OpenTab = {
+          path: tabPath,
+          name: file.name,
+          kind: 'media',
+          mediaKind: mk,
+          mediaUrl: blobUrl,
+          languageId: mk,
+          languageLabel: mk === 'image' ? 'Image' : 'Video',
+          content: '',
+          savedContent: '',
+          dirty: false,
+          isPreview: false,
+          isBinary: true,
+          size: file.size,
+          mtimeMs: file.lastModified,
+          cursorLine: 1,
+          cursorCol: 1,
+        };
+        store.update((prev) => ({
+          ...prev,
+          tabs: [...prev.tabs.filter((t) => t.path !== tabPath), newTab],
+          activeTabPath: tabPath,
+          focusedPane: 'primary',
+        }));
+      } else {
+        try {
+          const text = await file.text();
+          const lang = detectLanguage(file.name);
+          const tabPath = `dropped:${file.name}:${file.lastModified}`;
+          const newTab: OpenTab = {
+            path: tabPath,
+            name: file.name,
+            kind: 'file',
+            languageId: lang.id,
+            languageLabel: lang.label,
+            content: text,
+            savedContent: text,
+            dirty: false,
+            isPreview: false,
+            isBinary: false,
+            size: file.size,
+            mtimeMs: file.lastModified,
+            cursorLine: 1,
+            cursorCol: 1,
+          };
+          store.update((prev) => ({
+            ...prev,
+            tabs: [...prev.tabs.filter((t) => t.path !== tabPath), newTab],
+            activeTabPath: tabPath,
+            focusedPane: 'primary',
+          }));
+        } catch (err) {
+          notify(`Could not read dropped file "${file.name}": ${(err as Error).message}`);
+        }
+      }
+    }
+  });
+
   document.getElementById('btn-refresh-tree')!.addEventListener('click', () => void fileTree.refresh(''));
+  document.getElementById('btn-expand-tree')!.addEventListener('click', () => void fileTree.expandAll());
   document.getElementById('btn-collapse-tree')!.addEventListener('click', () => fileTree.collapseAll());
 
   // Global keyboard shortcuts
@@ -1658,6 +1871,15 @@ async function bootstrapApp() {
   // Load workspace bootstrap
   try {
     const boot = await api.bootstrap();
+    const adminBadgeEl = document.getElementById('admin-badge');
+    if (adminBadgeEl && boot.isElevated) {
+      const isWin = boot.platform === 'win32';
+      adminBadgeEl.textContent = isWin ? 'Admin' : 'Root';
+      adminBadgeEl.title = isWin
+        ? 'Eddy is running with Administrator privileges'
+        : 'Eddy is running with root (elevated) privileges';
+      adminBadgeEl.classList.remove('hidden');
+    }
     const welcomeRootEl = document.getElementById('welcome-root')!;
 
     if (!boot.hasWorkspace) {

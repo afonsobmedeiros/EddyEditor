@@ -248,6 +248,50 @@ export async function activate(ctx: PluginServerCtx) {
     return getInsightsState(ctx.workspaceRoot, params.key);
   }));
 
+  ctx.registerRoute('GET', '/issue/:key/insights/status', wrap(({ params }) => {
+    const state = getInsightsState(ctx.workspaceRoot, params.key);
+    return {
+      issueKey: params.key.toUpperCase(),
+      status: state.approved ? 'approved_for_dev' : state.hasInsights ? 'pending_review' : 'not_analyzed',
+      canStartDevelopment: state.approved,
+      approved: state.approved,
+      approvedAt: state.approvedAt || null,
+      filesCount: state.files.length,
+      statusFile: `.insights/${params.key.toUpperCase()}/status.json`,
+    };
+  }));
+
+  ctx.registerRoute('GET', '/attachment', async ({ query, res }) => {
+    try {
+      const targetUrl = query.url || '';
+      if (!targetUrl) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Missing url parameter' }));
+        return;
+      }
+      const { buffer, contentType } = await getJira().fetchAttachmentBinary(targetUrl);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': buffer.length,
+        'Cache-Control': 'private, max-age=300',
+      });
+      res.end(buffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: msg }));
+    }
+  });
+
+  ctx.registerRoute('POST', '/issue/:key/attachments', wrap(async ({ params, body }) => {
+    const filename = typeof body.filename === 'string' ? body.filename : 'image.png';
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'image/png';
+    const base64 = typeof body.base64 === 'string' ? body.base64 : '';
+    if (!base64) throw new JiraApiError('Missing base64 file data', 400);
+    const attachment = await getJira().uploadAttachment(params.key, filename, mimeType, base64);
+    return { ok: true, attachment };
+  }));
+
   ctx.registerRoute('PUT', '/issue/:key/insights/approval', wrap(({ params, body }) => {
     const state = setInsightsApproval(ctx.workspaceRoot, params.key, body.approved === true);
     return { ok: true, ...state };

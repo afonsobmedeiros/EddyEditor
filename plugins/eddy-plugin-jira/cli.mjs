@@ -835,6 +835,70 @@ var JiraService = class {
       issues: matched
     };
   }
+  async fetchAttachmentBinary(attachmentUrl) {
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError("Jira is not configured", 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, "");
+    if (!attachmentUrl.startsWith(normalizedBase)) {
+      throw new JiraApiError("Attachment URL must belong to the configured Jira instance", 403);
+    }
+    const headers = this.buildAuthHeaders(conn);
+    const resp = await fetch(attachmentUrl, { headers });
+    if (!resp.ok) {
+      throw new JiraApiError(`Failed to fetch attachment (${resp.status})`, resp.status);
+    }
+    const arr = await resp.arrayBuffer();
+    return {
+      buffer: Buffer.from(arr),
+      contentType: resp.headers.get("content-type") || "application/octet-stream"
+    };
+  }
+  async uploadAttachment(issueKey, filename, mimeType, base64Data) {
+    const key = issueKey.trim().toUpperCase();
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError("Jira is not configured", 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, "");
+    const buf = Buffer.from(base64Data, "base64");
+    const boundary = `----EddyJiraBoundary${Date.now().toString(16)}`;
+    const safeName = filename.replace(/["\r\n]/g, "_");
+    const head = Buffer.from(
+      `--${boundary}\r
+Content-Disposition: form-data; name="file"; filename="${safeName}"\r
+Content-Type: ${mimeType || "application/octet-stream"}\r
+\r
+`,
+      "utf8"
+    );
+    const tail = Buffer.from(`\r
+--${boundary}--\r
+`, "utf8");
+    const payload = Buffer.concat([head, buf, tail]);
+    const authHeaders = this.buildAuthHeaders(conn);
+    const resp = await fetch(`${normalizedBase}/rest/api/2/issue/${encodeURIComponent(key)}/attachments`, {
+      method: "POST",
+      headers: {
+        ...authHeaders,
+        "X-Atlassian-Token": "no-check",
+        "Content-Type": `multipart/form-data; boundary=${boundary}`
+      },
+      body: payload
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      throw new JiraApiError(`Attachment upload failed (${resp.status}): ${errText.slice(0, 200)}`, resp.status);
+    }
+    const list = await resp.json();
+    const first = Array.isArray(list) ? list[0] : list;
+    return {
+      id: String(first?.id || ""),
+      filename: String(first?.filename || safeName),
+      mimeType: String(first?.mimeType || mimeType),
+      size: Number(first?.size || buf.length),
+      content: String(first?.content || ""),
+      thumbnail: typeof first?.thumbnail === "string" ? first.thumbnail : void 0,
+      created: String(first?.created || (/* @__PURE__ */ new Date()).toISOString())
+    };
+  }
   async getIssue(issueKey) {
     const key = issueKey.trim().toUpperCase();
     if (!key) throw new JiraApiError("Issue key is required", 400);
@@ -910,12 +974,26 @@ var JiraService = class {
         status: sf.status?.name ? String(sf.status.name) : void 0
       };
     }) : [];
+    const attachments = Array.isArray(f.attachment) ? f.attachment.map((att) => {
+      const a = att;
+      return {
+        id: String(a.id || ""),
+        filename: String(a.filename || ""),
+        mimeType: String(a.mimeType || "application/octet-stream"),
+        size: Number(a.size || 0),
+        content: String(a.content || ""),
+        thumbnail: typeof a.thumbnail === "string" ? a.thumbnail : void 0,
+        created: String(a.created || ""),
+        author: a.author ? normalizeUser(a.author) || void 0 : void 0
+      };
+    }) : [];
     git.suggestedBranchName = `${this.config.branchPrefix || "feature/"}${key}-${slugifyBranchSuffix(summary.summary) || "task"}`;
     return {
       ...summary,
       description: adfOrStringToText(f.description),
       renderedDescription: typeof rendered.description === "string" ? rendered.description : void 0,
       comments,
+      attachments,
       worklogs,
       transitions,
       permissions,
@@ -1565,7 +1643,19 @@ function setInsightsApproval(workspaceRoot, issueKey, approved) {
     approvedAt: approved ? (/* @__PURE__ */ new Date()).toISOString() : void 0
   };
   fs2.writeFileSync(metaPath, JSON.stringify(nextMeta, null, 2) + "\n", "utf8");
-  return getInsightsState(workspaceRoot, safeKey);
+  const updated = getInsightsState(workspaceRoot, safeKey);
+  const statusFilePath = path2.join(path2.dirname(metaPath), "status.json");
+  const sharedStatus = {
+    issueKey: safeKey,
+    status: updated.approved ? "approved_for_dev" : "pending_review",
+    canStartDevelopment: updated.approved,
+    approved: updated.approved,
+    approvedAt: updated.approvedAt || null,
+    files: updated.files.map((f) => f.relPath),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  fs2.writeFileSync(statusFilePath, JSON.stringify(sharedStatus, null, 2) + "\n", "utf8");
+  return updated;
 }
 function writeTaskSnapshot(workspaceRoot, issue) {
   const safeKey = sanitizeIssueKeyDir(issue.key);

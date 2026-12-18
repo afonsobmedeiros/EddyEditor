@@ -678,7 +678,8 @@ function parseMacroParams(paramStr) {
   }
   return out;
 }
-function renderInline(raw) {
+var activeAttachmentUrlMap;
+function renderInline(raw, attachmentUrlMap = activeAttachmentUrlMap) {
   if (!raw) return "";
   const tokens = [];
   const hold = (html) => {
@@ -696,13 +697,14 @@ function renderInline(raw) {
     const [targetRaw, ...rest] = inner.split("|");
     const target = targetRaw.trim();
     const params = parseMacroParams(rest.join("|"));
-    const safeUrl = sanitizeUrl(target);
+    const label = target.replace(/^\^/, "");
+    const mappedUrl = attachmentUrlMap?.get(label.toLowerCase());
+    const safeUrl = sanitizeUrl(target) || mappedUrl || null;
     if (safeUrl) {
       const width = params.width && /^\d{2,4}(px|%)?$/.test(params.width) ? ` style="max-width:100%;width:${escapeAttr(/^\d+$/.test(params.width) ? `${params.width}px` : params.width)}"` : "";
-      const alt = escapeAttr(params.alt || target.split("/").pop() || "image");
+      const alt = escapeAttr(params.alt || label.split("/").pop() || "image");
       return hold(`<img class="jira-wiki-img" src="${escapeAttr(safeUrl)}" alt="${alt}" loading="lazy"${width} />`);
     }
-    const label = target.replace(/^\^/, "");
     const suffix = params._default === "thumbnail" ? " (thumbnail)" : "";
     return hold(
       `<span class="jira-wiki-attachment" title="Jira attachment: ${escapeAttr(label)}">&#128444; ${escapeHtml2(label)}${escapeHtml2(suffix)}</span>`
@@ -718,6 +720,10 @@ function renderInline(raw) {
     }
     if (inner.startsWith("^")) {
       const fname = inner.slice(1).trim();
+      const mappedUrl = attachmentUrlMap?.get(fname.toLowerCase());
+      if (mappedUrl) {
+        return hold(`<a class="jira-wiki-attachment" href="${escapeAttr(mappedUrl)}" target="_blank" rel="noopener noreferrer">&#128206; ${escapeHtml2(fname)}</a>`);
+      }
       return hold(`<span class="jira-wiki-attachment">&#128206; ${escapeHtml2(fname)}</span>`);
     }
     const pipeIdx = inner.indexOf("|");
@@ -1039,11 +1045,16 @@ function renderBlocks(raw) {
   }
   return htmlParts.join("\n");
 }
-function renderJiraDescription(raw, emptyFallback = "No description provided.") {
+function renderJiraDescription(raw, emptyFallback = "No description provided.", attachmentUrlMap) {
   if (!raw || !raw.trim()) {
     return `<p style="color:var(--fg-dim);font-style:italic">${escapeHtml2(emptyFallback)}</p>`;
   }
-  return renderBlocks(raw);
+  activeAttachmentUrlMap = attachmentUrlMap;
+  try {
+    return renderBlocks(raw);
+  } finally {
+    activeAttachmentUrlMap = void 0;
+  }
 }
 
 // plugins/eddy-plugin-jira/src/client/JiraIssueView.ts
@@ -1380,6 +1391,40 @@ var JiraIssueView = class {
     const hasMoreToLoad = shownCount < cappedComments.length;
     const exceedsLimit = sortedComments.length > COMMENT_MAX && !hasMoreToLoad;
     const commentsFooterHtml = (hasMoreToLoad ? `<button type="button" class="jira-btn" id="jira-v-load-more-comments" style="margin-bottom:10px">Load more comments (${Math.min(COMMENT_PAGE, cappedComments.length - shownCount)})</button>` : "") + (exceedsLimit ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos coment\xE1rios dever\xE1 ser visualizado no site.</div>` : "");
+    const tokenParam = encodeURIComponent(
+      window.__EDDY_TOKEN__ || new URLSearchParams(window.location.search).get("token") || ""
+    );
+    const attachmentUrlMap = /* @__PURE__ */ new Map();
+    const attachments = issue.attachments || [];
+    for (const att of attachments) {
+      if (att.filename && att.content) {
+        const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
+        attachmentUrlMap.set(att.filename.toLowerCase(), proxyUrl);
+      }
+    }
+    const attachmentsCardHtml = attachments.length > 0 ? `
+          <div class="jira-card">
+            <div class="jira-card-header">
+              <span>Attachments (${attachments.length})</span>
+            </div>
+            <div class="jira-card-body">
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
+                ${attachments.map((att) => {
+      const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
+      const isImg = att.mimeType.startsWith("image/");
+      const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
+      return `
+                      <a href="${escapeHtml3(proxyUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);background:var(--bg)">
+                        ${isImg ? `<img src="${escapeHtml3(proxyUrl)}" alt="${escapeHtml3(att.filename)}" loading="lazy" style="width:100%;height:96px;object-fit:cover;border-radius:4px;background:var(--bg-elevated)" />` : `<div style="height:48px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-elevated);border-radius:4px">\u{1F4CE}</div>`}
+                        <span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml3(att.filename)}">${escapeHtml3(att.filename)}</span>
+                        <span style="font-size:10.5px;color:var(--fg-muted)">${escapeHtml3(sizeKb)}</span>
+                      </a>
+                    `;
+    }).join("")}
+              </div>
+            </div>
+          </div>
+        ` : "";
     const commentsListHtml = issue.comments.length > 0 ? cappedComments.slice(0, shownCount).map(
       (cm) => `
                 <div class="jira-comment-item">
@@ -1389,7 +1434,7 @@ var JiraIssueView = class {
                       <span class="jira-comment-author">${escapeHtml3(cm.author.displayName)}</span>
                       <span class="jira-comment-time">\u2022 ${escapeHtml3(formatRelativeTime(cm.created))}</span>
                     </div>
-                    <div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, "Empty comment.")}</div>
+                    <div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, "Empty comment.", attachmentUrlMap)}</div>
                   </div>
                 </div>
               `
@@ -1412,7 +1457,7 @@ var JiraIssueView = class {
           <button type="button" class="jira-btn" id="jira-v-desc-cancel">Cancel</button>
           <button type="button" class="jira-btn jira-btn-primary" id="jira-v-desc-save">Save Description</button>
         </div>
-      ` : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(issue.description || "")}</div>`;
+      ` : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(issue.description || "", "No description provided.", attachmentUrlMap)}</div>`;
     this.container.innerHTML = `
       <div class="jira-view-wrap">
         <div class="jira-view-breadcrumb">
@@ -1465,6 +1510,7 @@ var JiraIssueView = class {
             </div>
 
             ${insightsCardHtml}
+            ${attachmentsCardHtml}
             ${gitHtml}
             <div id="jira-v-ext-slot"></div>
             ${relationsHtml}
@@ -1485,6 +1531,8 @@ var JiraIssueView = class {
                       <button type="button" class="jira-fmt-btn" data-fmt="code" title="Code" ${canComment ? "" : "disabled"}>&lt;&gt;</button>
                       <button type="button" class="jira-fmt-btn" data-fmt="ul" title="Bullet list" ${canComment ? "" : "disabled"}>\u2022</button>
                       <button type="button" class="jira-fmt-btn" data-fmt="ol" title="Numbered list" ${canComment ? "" : "disabled"}>1.</button>
+                      <button type="button" class="jira-fmt-btn" id="jira-v-attach-img" title="Upload and insert image into comment" ${canComment ? "" : "disabled"}>\u{1F4F7}</button>
+                      <input type="file" id="jira-v-attach-img-input" accept="image/*" style="display:none" />
                     </div>
                     <button type="button" class="jira-btn jira-btn-primary" id="jira-v-post-comment" style="height:26px" ${canComment ? "" : "disabled"}>
                       Post Comment
@@ -1748,6 +1796,51 @@ ${sel}
         commentInput.focus();
         commentInput.setSelectionRange(start, start + replacement.length);
       });
+    });
+    const attachImgBtn = this.container.querySelector("#jira-v-attach-img");
+    const attachImgInput = this.container.querySelector("#jira-v-attach-img-input");
+    attachImgBtn?.addEventListener("click", () => attachImgInput?.click());
+    attachImgInput?.addEventListener("change", async () => {
+      const file = attachImgInput.files?.[0];
+      if (!file) return;
+      attachImgBtn && (attachImgBtn.disabled = true);
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const base64 = btoa(bin);
+        const token = window.__EDDY_TOKEN__ || new URLSearchParams(window.location.search).get("token") || "";
+        const resp = await fetch(`/api/plugins/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...token ? { "X-Eddy-Token": token } : {}
+          },
+          body: JSON.stringify({
+            filename: file.name,
+            mimeType: file.type || "image/png",
+            base64
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.attachment) {
+          throw new Error(data.error || `Upload failed (${resp.status})`);
+        }
+        const snippet = `
+!${data.attachment.filename}|thumbnail!
+`;
+        if (commentInput) {
+          commentInput.value += snippet;
+          this.commentDraft = commentInput.value;
+        }
+        this.callbacks.onNotify(`Uploaded "${data.attachment.filename}" and inserted into comment.`);
+      } catch (err) {
+        this.callbacks.onNotify(`Image upload failed: ${err.message}`);
+      } finally {
+        if (attachImgBtn) attachImgBtn.disabled = false;
+        attachImgInput.value = "";
+      }
     });
     this.container.querySelector("#jira-v-post-comment")?.addEventListener("click", async () => {
       const btn = this.container.querySelector("#jira-v-post-comment");
@@ -2317,13 +2410,36 @@ function priorityTier(name) {
   }
   return { cls: "medium", symbol: "=", label: name || "Medium" };
 }
+var DEFAULT_STATUS_ORDER = ["BACKLOG", "TO DO", "IN PROGRESS", "WAITING", "DONE"];
+function getConfiguredStatusOrder() {
+  try {
+    const raw = localStorage.getItem("eddy.jira.statusOrder");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+      }
+    }
+  } catch {
+  }
+  return DEFAULT_STATUS_ORDER;
+}
 function statusCategoryOrder(catKey, statusName) {
-  const lower = statusName.toLowerCase();
-  if (lower.includes("progress") || lower.includes("dev")) return 1;
-  if (catKey === "new" || lower.includes("to do") || lower.includes("backlog") || lower.includes("open")) return 2;
-  if (lower.includes("review") || lower.includes("qa") || lower.includes("uat") || catKey === "indeterminate") return 3;
+  const upper = statusName.trim().toUpperCase();
+  const order = getConfiguredStatusOrder();
+  const exactIdx = order.indexOf(upper);
+  if (exactIdx >= 0) return exactIdx;
+  const fuzzyIdx = order.findIndex((item) => upper.includes(item) || item.includes(upper));
+  if (fuzzyIdx >= 0) return fuzzyIdx;
+  const lower = upper.toLowerCase();
+  if (lower.includes("backlog")) return 0;
+  if (lower.includes("to do") || lower.includes("todo") || lower.includes("open") || catKey === "new") return 1;
+  if (lower.includes("progress") || lower.includes("dev") || lower.includes("doing")) return 2;
+  if (lower.includes("wait") || lower.includes("review") || lower.includes("qa") || lower.includes("uat") || lower.includes("block") || lower.includes("hold") || catKey === "indeterminate") {
+    return 3;
+  }
   if (catKey === "done" || lower.includes("done") || lower.includes("closed") || lower.includes("resolved")) return 4;
-  return 3;
+  return order.length + 1;
 }
 var JiraSidebar = class {
   container;

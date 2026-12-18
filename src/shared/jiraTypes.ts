@@ -240,10 +240,22 @@ export interface JiraIssueSummary {
   browseUrl: string;
 }
 
+export interface JiraAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  content: string;
+  thumbnail?: string;
+  created: string;
+  author?: JiraUser;
+}
+
 export interface JiraIssueDetail extends JiraIssueSummary {
   description: string;
   renderedDescription?: string;
   comments: JiraComment[];
+  attachments?: JiraAttachment[];
   worklogs?: JiraWorklog[];
   transitions: JiraTransition[];
   permissions: JiraPermissionsMap;

@@ -348,7 +348,19 @@ function setInsightsApproval(workspaceRoot, issueKey, approved) {
     approvedAt: approved ? (/* @__PURE__ */ new Date()).toISOString() : void 0
   };
   fs.writeFileSync(metaPath, JSON.stringify(nextMeta, null, 2) + "\n", "utf8");
-  return getInsightsState(workspaceRoot, safeKey);
+  const updated = getInsightsState(workspaceRoot, safeKey);
+  const statusFilePath = path.join(path.dirname(metaPath), "status.json");
+  const sharedStatus = {
+    issueKey: safeKey,
+    status: updated.approved ? "approved_for_dev" : "pending_review",
+    canStartDevelopment: updated.approved,
+    approved: updated.approved,
+    approvedAt: updated.approvedAt || null,
+    files: updated.files.map((f) => f.relPath),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  fs.writeFileSync(statusFilePath, JSON.stringify(sharedStatus, null, 2) + "\n", "utf8");
+  return updated;
 }
 function writeTaskSnapshot(workspaceRoot, issue) {
   const safeKey = sanitizeIssueKeyDir(issue.key);
@@ -1390,6 +1402,70 @@ var JiraService = class {
       issues: matched
     };
   }
+  async fetchAttachmentBinary(attachmentUrl) {
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError("Jira is not configured", 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, "");
+    if (!attachmentUrl.startsWith(normalizedBase)) {
+      throw new JiraApiError("Attachment URL must belong to the configured Jira instance", 403);
+    }
+    const headers = this.buildAuthHeaders(conn);
+    const resp = await fetch(attachmentUrl, { headers });
+    if (!resp.ok) {
+      throw new JiraApiError(`Failed to fetch attachment (${resp.status})`, resp.status);
+    }
+    const arr = await resp.arrayBuffer();
+    return {
+      buffer: Buffer.from(arr),
+      contentType: resp.headers.get("content-type") || "application/octet-stream"
+    };
+  }
+  async uploadAttachment(issueKey, filename, mimeType, base64Data) {
+    const key = issueKey.trim().toUpperCase();
+    const conn = this.getEffectiveConnection();
+    if (!conn.baseUrl) throw new JiraApiError("Jira is not configured", 400);
+    const normalizedBase = conn.baseUrl.replace(/\/+$/, "");
+    const buf = Buffer.from(base64Data, "base64");
+    const boundary = `----EddyJiraBoundary${Date.now().toString(16)}`;
+    const safeName = filename.replace(/["\r\n]/g, "_");
+    const head = Buffer.from(
+      `--${boundary}\r
+Content-Disposition: form-data; name="file"; filename="${safeName}"\r
+Content-Type: ${mimeType || "application/octet-stream"}\r
+\r
+`,
+      "utf8"
+    );
+    const tail = Buffer.from(`\r
+--${boundary}--\r
+`, "utf8");
+    const payload = Buffer.concat([head, buf, tail]);
+    const authHeaders = this.buildAuthHeaders(conn);
+    const resp = await fetch(`${normalizedBase}/rest/api/2/issue/${encodeURIComponent(key)}/attachments`, {
+      method: "POST",
+      headers: {
+        ...authHeaders,
+        "X-Atlassian-Token": "no-check",
+        "Content-Type": `multipart/form-data; boundary=${boundary}`
+      },
+      body: payload
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      throw new JiraApiError(`Attachment upload failed (${resp.status}): ${errText.slice(0, 200)}`, resp.status);
+    }
+    const list = await resp.json();
+    const first = Array.isArray(list) ? list[0] : list;
+    return {
+      id: String(first?.id || ""),
+      filename: String(first?.filename || safeName),
+      mimeType: String(first?.mimeType || mimeType),
+      size: Number(first?.size || buf.length),
+      content: String(first?.content || ""),
+      thumbnail: typeof first?.thumbnail === "string" ? first.thumbnail : void 0,
+      created: String(first?.created || (/* @__PURE__ */ new Date()).toISOString())
+    };
+  }
   async getIssue(issueKey) {
     const key = issueKey.trim().toUpperCase();
     if (!key) throw new JiraApiError("Issue key is required", 400);
@@ -1465,12 +1541,26 @@ var JiraService = class {
         status: sf.status?.name ? String(sf.status.name) : void 0
       };
     }) : [];
+    const attachments = Array.isArray(f.attachment) ? f.attachment.map((att) => {
+      const a = att;
+      return {
+        id: String(a.id || ""),
+        filename: String(a.filename || ""),
+        mimeType: String(a.mimeType || "application/octet-stream"),
+        size: Number(a.size || 0),
+        content: String(a.content || ""),
+        thumbnail: typeof a.thumbnail === "string" ? a.thumbnail : void 0,
+        created: String(a.created || ""),
+        author: a.author ? normalizeUser(a.author) || void 0 : void 0
+      };
+    }) : [];
     git.suggestedBranchName = `${this.config.branchPrefix || "feature/"}${key}-${slugifyBranchSuffix(summary.summary) || "task"}`;
     return {
       ...summary,
       description: adfOrStringToText(f.description),
       renderedDescription: typeof rendered.description === "string" ? rendered.description : void 0,
       comments,
+      attachments,
       worklogs,
       transitions,
       permissions,
@@ -1962,6 +2052,47 @@ async function activate(ctx) {
   }));
   ctx.registerRoute("GET", "/issue/:key/insights", wrap(({ params }) => {
     return getInsightsState(ctx.workspaceRoot, params.key);
+  }));
+  ctx.registerRoute("GET", "/issue/:key/insights/status", wrap(({ params }) => {
+    const state = getInsightsState(ctx.workspaceRoot, params.key);
+    return {
+      issueKey: params.key.toUpperCase(),
+      status: state.approved ? "approved_for_dev" : state.hasInsights ? "pending_review" : "not_analyzed",
+      canStartDevelopment: state.approved,
+      approved: state.approved,
+      approvedAt: state.approvedAt || null,
+      filesCount: state.files.length,
+      statusFile: `.insights/${params.key.toUpperCase()}/status.json`
+    };
+  }));
+  ctx.registerRoute("GET", "/attachment", async ({ query, res }) => {
+    try {
+      const targetUrl = query.url || "";
+      if (!targetUrl) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Missing url parameter" }));
+        return;
+      }
+      const { buffer, contentType } = await getJira().fetchAttachmentBinary(targetUrl);
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Content-Length": buffer.length,
+        "Cache-Control": "private, max-age=300"
+      });
+      res.end(buffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: msg }));
+    }
+  });
+  ctx.registerRoute("POST", "/issue/:key/attachments", wrap(async ({ params, body }) => {
+    const filename = typeof body.filename === "string" ? body.filename : "image.png";
+    const mimeType = typeof body.mimeType === "string" ? body.mimeType : "image/png";
+    const base64 = typeof body.base64 === "string" ? body.base64 : "";
+    if (!base64) throw new JiraApiError("Missing base64 file data", 400);
+    const attachment = await getJira().uploadAttachment(params.key, filename, mimeType, base64);
+    return { ok: true, attachment };
   }));
   ctx.registerRoute("PUT", "/issue/:key/insights/approval", wrap(({ params, body }) => {
     const state = setInsightsApproval(ctx.workspaceRoot, params.key, body.approved === true);

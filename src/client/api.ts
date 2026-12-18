@@ -103,6 +103,37 @@ class EddyApiClient {
     return `/api/fs/raw?path=${encodeURIComponent(relPath)}&token=${encodeURIComponent(this.token)}`;
   }
 
+  public browseExternalFile(): Promise<{ path: string | null; name?: string; absPath?: string }> {
+    return this.request('/api/fs/browse-file', { method: 'POST', body: '{}' });
+  }
+
+  public openExternalFile(absPath: string): Promise<{ path: string; name: string; absPath: string }> {
+    return this.request('/api/fs/open-external', {
+      method: 'POST',
+      body: JSON.stringify({ path: absPath }),
+    });
+  }
+
+  public executeHttpRequest(payload: {
+    method: string;
+    url: string;
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+  }): Promise<{
+    status: number;
+    statusText: string;
+    elapsedMs: number;
+    sizeBytes: number;
+    headers: Record<string, string>;
+    body: string;
+  }> {
+    return this.request('/api/http/execute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   public writeFile(relPath: string, content: string): Promise<{ path: string; size: number; mtimeMs: number }> {
     return this.request('/api/fs/file', {
       method: 'PUT',

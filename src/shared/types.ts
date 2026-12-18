@@ -437,6 +437,7 @@ export interface WorkspaceBootstrap {
   activeSolution?: ActiveSolutionView | null;
   initialFile?: string;
   platform: string;
+  isElevated?: boolean;
   capabilities?: EnvironmentCapabilities;
   recentWorkspaces?: RecentWorkspaceEntry[];
   defaultCloneDir?: string;

@@ -261,6 +261,54 @@ export class FileTree {
     this.scheduleRender();
   }
 
+  public async expandAll(maxDirs = 120, maxDepth = 5) {
+    const queue: Array<{ dir: string; depth: number }> = [];
+    if (this.solutionView) {
+      for (const proj of this.solutionView.projects) {
+        if (proj.exists) {
+          this.expandedDirs.add(proj.dirRelPath);
+          queue.push({ dir: proj.dirRelPath, depth: 0 });
+        }
+      }
+    } else {
+      this.expandedDirs.add('');
+      queue.push({ dir: '', depth: 0 });
+    }
+
+    let expandedCount = 0;
+    while (queue.length > 0 && expandedCount < maxDirs) {
+      const batch = queue.splice(0, 8);
+      await Promise.all(
+        batch.map(async ({ dir, depth }) => {
+          let entries = this.dirCache.get(dir);
+          if (!entries) {
+            try {
+              const res = await api.listTree(dir);
+              entries = res.entries;
+              this.dirCache.set(dir, entries);
+            } catch {
+              return;
+            }
+          }
+          for (const entry of entries) {
+            if (entry.isDirectory && expandedCount < maxDirs) {
+              this.expandedDirs.add(entry.path);
+              expandedCount++;
+              if (depth + 1 < maxDepth) {
+                queue.push({ dir: entry.path, depth: depth + 1 });
+              }
+            }
+          }
+        }),
+      );
+    }
+
+    this.scheduleRender();
+    if (expandedCount >= maxDirs) {
+      this.callbacks.onNotify(`Expanded ${expandedCount} folders (limit reached for large workspace).`);
+    }
+  }
+
   public async promptCreate(type: 'file' | 'dir', baseDir = '') {
     const label = type === 'dir' ? 'New folder path' : 'New file path';
     const defaultVal = baseDir ? `${baseDir}/` : '';

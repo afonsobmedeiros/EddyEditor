@@ -35,7 +35,7 @@ const WATCHER_IGNORED_SEGMENTS = new Set([
 ]);
 
 const MAX_READ_BYTES = 8 * 1024 * 1024; // 8MB safety limit for editor reading
-const MAX_RAW_ASSET_BYTES = 25 * 1024 * 1024; // 25MB limit for raw preview assets (images/media)
+const MAX_RAW_ASSET_BYTES = 500 * 1024 * 1024; // 500MB limit for raw preview assets (images/video streaming)
 const MAX_SEARCH_FILE_BYTES = 1 * 1024 * 1024; // 1MB per file during global search
 const MAX_QUICK_OPEN_FILES = 6000;
 
@@ -51,6 +51,10 @@ const RAW_MIME_TYPES: Record<string, string> = {
   '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.m4v': 'video/mp4',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.pdf': 'application/pdf',
@@ -88,6 +92,7 @@ export class FsService {
   private broadcast: ((msg: WsServerMessage) => void) | null = null;
   private pendingEvents = new Map<string, 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'>();
   private flushEventsTimer: NodeJS.Timeout | null = null;
+  private externalFiles = new Set<string>();
 
   constructor(workspaceRoot: string, config: EddyConfig, watchRoots?: string[]) {
     this.root = path.resolve(workspaceRoot);
@@ -148,7 +153,24 @@ export class FsService {
     return ig;
   }
 
+  public allowExternalFile(absPath: string): string {
+    const resolved = path.resolve(absPath);
+    const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    this.externalFiles.add(norm);
+    return `ext:${resolved}`;
+  }
+
   public resolveSafePath(relPath = ''): string {
+    if (relPath.startsWith('ext:')) {
+      const rawAbs = relPath.slice(4);
+      const resolved = path.resolve(rawAbs);
+      const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (!this.externalFiles.has(norm)) {
+        throw new Error(`External file not authorized: ${rawAbs}`);
+      }
+      return resolved;
+    }
+
     const cleaned = relPath.replace(/^[/\\]+/, '');
     const resolved = path.resolve(this.root, cleaned);
     const resolvedNorm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
@@ -162,6 +184,9 @@ export class FsService {
         resolvedNorm.startsWith(this.gitRootNormalized + path.sep));
 
     if (!inWorkspace && !inGitRepo) {
+      if (this.externalFiles.has(resolvedNorm)) {
+        return resolved;
+      }
       throw new Error(`Access denied outside workspace: ${relPath}`);
     }
     return resolved;
@@ -631,22 +656,75 @@ export class FsService {
               return true;
             }
             if (stat.size > MAX_RAW_ASSET_BYTES) {
-              sendJson(res, 413, { error: 'Asset exceeds 25MB limit' });
+              sendJson(res, 413, { error: 'Asset exceeds 500MB limit' });
               return true;
             }
             const ext = path.extname(absPath).toLowerCase();
             const mime = RAW_MIME_TYPES[ext] || 'application/octet-stream';
-            const headers: Record<string, string | number> = {
+            const rangeHeader = req.headers.range;
+            const baseHeaders: Record<string, string | number> = {
               'Content-Type': mime,
-              'Content-Length': stat.size,
+              'Accept-Ranges': 'bytes',
               'Cache-Control': 'no-cache',
               'X-Content-Type-Options': 'nosniff',
             };
             if (ext === '.svg') {
-              headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+              baseHeaders['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
             }
-            res.writeHead(200, headers);
+            if (rangeHeader && stat.size > 0) {
+              const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+              if (match) {
+                const start = match[1] ? parseInt(match[1], 10) : 0;
+                const end = match[2] ? Math.min(parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+                if (start >= 0 && start <= end && end < stat.size) {
+                  res.writeHead(206, {
+                    ...baseHeaders,
+                    'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+                    'Content-Length': end - start + 1,
+                  });
+                  fs.createReadStream(absPath, { start, end }).pipe(res);
+                  return true;
+                }
+              }
+            }
+            res.writeHead(200, {
+              ...baseHeaders,
+              'Content-Length': stat.size,
+            });
             fs.createReadStream(absPath).pipe(res);
+            return true;
+          }
+
+          if (pathname === '/api/fs/open-external' && req.method === 'POST') {
+            const body = await readBody();
+            const absPath = typeof body.path === 'string' ? body.path.trim() : '';
+            if (!absPath) {
+              sendJson(res, 400, { error: 'Missing "path"' });
+              return true;
+            }
+            const resolved = path.resolve(absPath);
+            if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+              sendJson(res, 404, { error: `File not found: ${absPath}` });
+              return true;
+            }
+            const extKey = this.allowExternalFile(resolved);
+            sendJson(res, 200, { path: extKey, name: path.basename(resolved), absPath: resolved });
+            return true;
+          }
+
+          if (pathname === '/api/fs/browse-file' && req.method === 'POST') {
+            const chosen = await this.pickExternalFileDialog();
+            if (!chosen) {
+              sendJson(res, 200, { path: null });
+              return true;
+            }
+            const resolved = path.resolve(chosen);
+            if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+              sendJson(res, 200, { path: null });
+              return true;
+            }
+            const extKey = this.allowExternalFile(resolved);
+            sendJson(res, 200, { path: extKey, name: path.basename(resolved), absPath: resolved });
             return true;
           }
 
@@ -728,5 +806,41 @@ export class FsService {
         }
       },
     };
+  }
+
+  private pickExternalFileDialog(): Promise<string | null> {
+    return new Promise((resolve) => {
+      let cmd = '';
+      let args: string[] = [];
+      if (process.platform === 'win32') {
+        cmd = 'powershell.exe';
+        args = [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Title = 'Open File in Eddy'; $f.Filter = 'All files (*.*)|*.*'; if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.FileName) }",
+        ];
+      } else if (process.platform === 'darwin') {
+        cmd = 'osascript';
+        args = ['-e', 'POSIX path of (choose file with prompt "Open File in Eddy")'];
+      } else {
+        cmd = 'zenity';
+        args = ['--file-selection', '--title=Open File in Eddy'];
+      }
+      try {
+        const child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+        let out = '';
+        child.stdout.on('data', (chunk: Buffer) => {
+          out += chunk.toString('utf8');
+        });
+        child.on('error', () => resolve(null));
+        child.on('close', (code) => {
+          const picked = out.trim();
+          resolve(code === 0 && picked ? picked : null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
   }
 }

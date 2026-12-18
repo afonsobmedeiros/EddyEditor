@@ -57,10 +57,12 @@ function parseMacroParams(paramStr: string): Record<string, string> {
   return out;
 }
 
+let activeAttachmentUrlMap: Map<string, string> | undefined;
+
 /**
  * Render inline Jira Wiki Markup on a single line/segment (raw unescaped text).
  */
-function renderInline(raw: string): string {
+function renderInline(raw: string, attachmentUrlMap: Map<string, string> | undefined = activeAttachmentUrlMap): string {
   if (!raw) return '';
 
   const tokens: string[] = [];
@@ -85,15 +87,16 @@ function renderInline(raw: string): string {
     const [targetRaw, ...rest] = inner.split('|');
     const target = targetRaw.trim();
     const params = parseMacroParams(rest.join('|'));
-    const safeUrl = sanitizeUrl(target);
+    const label = target.replace(/^\^/, '');
+    const mappedUrl = attachmentUrlMap?.get(label.toLowerCase());
+    const safeUrl = sanitizeUrl(target) || mappedUrl || null;
     if (safeUrl) {
       const width = params.width && /^\d{2,4}(px|%)?$/.test(params.width)
         ? ` style="max-width:100%;width:${escapeAttr(/^\d+$/.test(params.width) ? `${params.width}px` : params.width)}"`
         : '';
-      const alt = escapeAttr(params.alt || target.split('/').pop() || 'image');
+      const alt = escapeAttr(params.alt || label.split('/').pop() || 'image');
       return hold(`<img class="jira-wiki-img" src="${escapeAttr(safeUrl)}" alt="${alt}" loading="lazy"${width} />`);
     }
-    const label = target.replace(/^\^/, '');
     const suffix = params._default === 'thumbnail' ? ' (thumbnail)' : '';
     return hold(
       `<span class="jira-wiki-attachment" title="Jira attachment: ${escapeAttr(label)}">&#128444; ${escapeHtml(label)}${escapeHtml(suffix)}</span>`,
@@ -116,6 +119,10 @@ function renderInline(raw: string): string {
     // Attachment link: [^file.pdf]
     if (inner.startsWith('^')) {
       const fname = inner.slice(1).trim();
+      const mappedUrl = attachmentUrlMap?.get(fname.toLowerCase());
+      if (mappedUrl) {
+        return hold(`<a class="jira-wiki-attachment" href="${escapeAttr(mappedUrl)}" target="_blank" rel="noopener noreferrer">&#128206; ${escapeHtml(fname)}</a>`);
+      }
       return hold(`<span class="jira-wiki-attachment">&#128206; ${escapeHtml(fname)}</span>`);
     }
 
@@ -561,9 +568,18 @@ function renderBlocks(raw: string): string {
 /**
  * Renders a Jira Issue Description or Comment using full Jira Wiki Markup rules.
  */
-export function renderJiraDescription(raw: string, emptyFallback = 'No description provided.'): string {
+export function renderJiraDescription(
+  raw: string,
+  emptyFallback = 'No description provided.',
+  attachmentUrlMap?: Map<string, string>,
+): string {
   if (!raw || !raw.trim()) {
     return `<p style="color:var(--fg-dim);font-style:italic">${escapeHtml(emptyFallback)}</p>`;
   }
-  return renderBlocks(raw);
+  activeAttachmentUrlMap = attachmentUrlMap;
+  try {
+    return renderBlocks(raw);
+  } finally {
+    activeAttachmentUrlMap = undefined;
+  }
 }

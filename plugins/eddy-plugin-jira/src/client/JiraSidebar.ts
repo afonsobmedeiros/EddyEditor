@@ -24,13 +24,49 @@ function priorityTier(name?: string): { cls: 'high' | 'medium' | 'low'; symbol: 
   return { cls: 'medium', symbol: '=', label: name || 'Medium' };
 }
 
+const DEFAULT_STATUS_ORDER = ['BACKLOG', 'TO DO', 'IN PROGRESS', 'WAITING', 'DONE'];
+
+function getConfiguredStatusOrder(): string[] {
+  try {
+    const raw = localStorage.getItem('eddy.jira.statusOrder');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_STATUS_ORDER;
+}
+
 function statusCategoryOrder(catKey: string, statusName: string): number {
-  const lower = statusName.toLowerCase();
-  if (lower.includes('progress') || lower.includes('dev')) return 1;
-  if (catKey === 'new' || lower.includes('to do') || lower.includes('backlog') || lower.includes('open')) return 2;
-  if (lower.includes('review') || lower.includes('qa') || lower.includes('uat') || catKey === 'indeterminate') return 3;
+  const upper = statusName.trim().toUpperCase();
+  const order = getConfiguredStatusOrder();
+  const exactIdx = order.indexOf(upper);
+  if (exactIdx >= 0) return exactIdx;
+
+  const fuzzyIdx = order.findIndex((item) => upper.includes(item) || item.includes(upper));
+  if (fuzzyIdx >= 0) return fuzzyIdx;
+
+  const lower = upper.toLowerCase();
+  if (lower.includes('backlog')) return 0;
+  if (lower.includes('to do') || lower.includes('todo') || lower.includes('open') || catKey === 'new') return 1;
+  if (lower.includes('progress') || lower.includes('dev') || lower.includes('doing')) return 2;
+  if (
+    lower.includes('wait') ||
+    lower.includes('review') ||
+    lower.includes('qa') ||
+    lower.includes('uat') ||
+    lower.includes('block') ||
+    lower.includes('hold') ||
+    catKey === 'indeterminate'
+  ) {
+    return 3;
+  }
   if (catKey === 'done' || lower.includes('done') || lower.includes('closed') || lower.includes('resolved')) return 4;
-  return 3;
+  return order.length + 1;
 }
 
 export class JiraSidebar {

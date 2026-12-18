@@ -4,6 +4,27 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [Unreleased]
+
+### Adicionado (Added)
+- **Indicador de privilégios elevados (`Admin` / `Root`):** detecção automática de execução como Administrador (Windows) ou `root` (Linux/macOS) em `environmentCapabilities.ts`, exposta via `/api/bootstrap` e exibida como badge na barra superior.
+- **Terminal integrado dockável:** o painel do terminal agora pode ser arrastado pelo cabeçalho e encaixado em qualquer lado do editor (**topo**, **base**, **esquerda** ou **direita**), com persistência da posição e redimensionamento adaptativo (`TerminalPanel.ts`).
+- **Abertura de arquivos externos ao projeto/solution e Drag & Drop:** suporte a abrir arquivos fora do workspace via seletor nativo (`POST /api/fs/browse-file` + allowlist explícita em `fsService.ts`) e arrastar arquivos diretamente sobre a janela do Eddy.
+- **Visualizador de Imagens e Player de Vídeo (`MediaViewer.ts`):** suporte nativo a visualização de imagens (zoom, fit, 1:1, grade de transparência e dimensões) e reprodução de vídeos com controle de velocidade e streaming HTTP `Range` (`206 Partial Content`) em `/api/fs/raw`.
+- **Expandir Todos / Colapsar Todos no Explorer:** adicionado botão `Expand All Folders` ao lado de `Collapse All Folders` na árvore de arquivos (`FileTree.ts`).
+- **Ferramenta visual de Merge (`MergeConflictModal.ts`):** detecção automática de marcadores de conflito Git (`<<<<<<< / ======= / >>>>>>>`), comparação lado a lado com checkboxes que preservam a ordem de seleção, preview consolidado e ações rápidas (*Aceitar alteração da branch X (local)*, *Aceitar alteração da branch Y* e *Aceitar Merge*).
+- **Suporte a arquivos `.http` / `.rest` (`HttpRunnerBar.ts`):** parser de variáveis (`@var`) e blocos `###`, proxy de execução no servidor (`POST /api/http/execute`), inserção rápida de templates e painel de resposta com status, tempo, tamanho e JSON formatado.
+- **Plugin Jira — Upload de imagens nos comentários e ordem elástica de status:** botão `📷` no compositor de comentários (`POST /issue/:key/attachments` + inserção automática `!arquivo|thumbnail!`) e ordenação elástica na árvore de status (`BACKLOG → TO DO → IN PROGRESS → WAITING → DONE`).
+
+### Correções (Fixed)
+- **Quebra de linha com `Shift + Enter` no terminal integrado:** interceptado `Shift + Enter` no `xterm.js` enviando `\n` (`LF` / `Ctrl+J`) para quebrar linha corretamente no Claude Code CLI e demais TUIs no Windows ConPTY.
+- **Overflow / Collapse de abas abertas (`TabBar.ts`):** quando muitas abas estão abertas, a barra mantém rolagem horizontal (incluindo roda do mouse) e exibe um botão dropdown fixo com contagem, seleção e fechamento direto de qualquer aba.
+- **Plugin Jira — Imagens na descrição/comentários, anexos e status compartilhado dos Insights:**
+  - Proxy autenticado `GET /attachment` para exibir imagens embutidas (`!arquivo|thumbnail!`) na descrição e nos comentários, além de novo card **Attachments** com thumbnails e links diretos.
+  - Gravação automática de `.insights/<KEY>/status.json` e endpoint `GET /issue/:key/insights/status` para que agentes de IA identifiquem se a task já está aprovada para desenvolvimento.
+
+---
+
 ## [v0.6.0-beta.2] — 2026-12-16
 
 > **Full Changelog / Diff:** [`v0.6.0-beta.1...v0.6.0-beta.2`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.6.0-beta.1...v0.6.0-beta.2)

@@ -407,7 +407,19 @@ export function setInsightsApproval(
     approvedAt: approved ? new Date().toISOString() : undefined,
   };
   fs.writeFileSync(metaPath, JSON.stringify(nextMeta, null, 2) + '\n', 'utf8');
-  return getInsightsState(workspaceRoot, safeKey);
+  const updated = getInsightsState(workspaceRoot, safeKey);
+  const statusFilePath = path.join(path.dirname(metaPath), 'status.json');
+  const sharedStatus = {
+    issueKey: safeKey,
+    status: updated.approved ? 'approved_for_dev' : 'pending_review',
+    canStartDevelopment: updated.approved,
+    approved: updated.approved,
+    approvedAt: updated.approvedAt || null,
+    files: updated.files.map((f) => f.relPath),
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(statusFilePath, JSON.stringify(sharedStatus, null, 2) + '\n', 'utf8');
+  return updated;
 }
 
 export function writeTaskSnapshot(workspaceRoot: string, issue: JiraIssueDetail): string {

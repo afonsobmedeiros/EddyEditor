@@ -18,15 +18,19 @@ interface MountedTerminal {
   hostEl: HTMLElement;
 }
 
+export type TerminalDockPosition = 'bottom' | 'top' | 'left' | 'right';
+
 export class TerminalPanel {
   private panelEl: HTMLElement;
   private resizerEl: HTMLElement;
   private onToggleVisibility: (visible: boolean) => void;
   private onNotify: (msg: string) => void;
 
+  private headerEl!: HTMLElement;
   private tabsEl!: HTMLElement;
   private shellSelectEl!: HTMLSelectElement;
   private bodyEl!: HTMLElement;
+  private dockPosition: TerminalDockPosition = 'bottom';
 
   private mounted = new Map<string, MountedTerminal>();
   private sessions: TerminalSessionInfo[] = [];
@@ -54,6 +58,13 @@ export class TerminalPanel {
 
     this.buildChrome();
     this.setupResizer();
+    this.setupDockDrag();
+    const savedDock = localStorage.getItem('eddy.terminal.dock') as TerminalDockPosition | null;
+    if (savedDock && ['bottom', 'top', 'left', 'right'].includes(savedDock)) {
+      this.setDockPosition(savedDock);
+    } else {
+      this.setDockPosition('bottom');
+    }
 
     this.resizeObserver = new ResizeObserver(() => {
       if (this.visible) {
@@ -65,12 +76,14 @@ export class TerminalPanel {
 
   private buildChrome() {
     this.panelEl.innerHTML = `
-      <div class="terminal-header">
+      <div class="terminal-header" title="Drag header to dock terminal (top, bottom, left, right)">
+        <span class="terminal-drag-grip" title="Drag to dock terminal">⠿</span>
         <div class="terminal-tabs" id="terminal-tabs"></div>
         <div class="terminal-controls">
           <select class="shell-select" id="terminal-shell-select" title="Select shell for new terminal"></select>
           <button class="icon-btn" id="btn-term-new" title="New Terminal Instance">+ New</button>
           <button class="icon-btn" id="btn-term-clear" title="Clear Active Terminal">Clear</button>
+          <button class="icon-btn" id="btn-term-dock" title="Cycle Dock Position (Bottom / Right / Left / Top)">◫</button>
           <button class="icon-btn" id="btn-term-max" title="Maximize / Restore Terminal">⤢</button>
           <button class="icon-btn" id="btn-term-close" title="Hide Terminal Panel (Ctrl+')">✕</button>
         </div>
@@ -78,9 +91,16 @@ export class TerminalPanel {
       <div class="terminal-body" id="terminal-body"></div>
     `;
 
+    this.headerEl = this.panelEl.querySelector('.terminal-header') as HTMLElement;
     this.tabsEl = this.panelEl.querySelector('#terminal-tabs') as HTMLElement;
     this.shellSelectEl = this.panelEl.querySelector('#terminal-shell-select') as HTMLSelectElement;
     this.bodyEl = this.panelEl.querySelector('#terminal-body') as HTMLElement;
+
+    this.panelEl.querySelector('#btn-term-dock')!.addEventListener('click', () => {
+      const order: TerminalDockPosition[] = ['bottom', 'right', 'left', 'top'];
+      const next = order[(order.indexOf(this.dockPosition) + 1) % order.length];
+      this.setDockPosition(next);
+    });
 
     this.panelEl.querySelector('#btn-term-new')!.addEventListener('click', () => {
       this.createTerminal(this.shellSelectEl.value || undefined);
@@ -103,16 +123,113 @@ export class TerminalPanel {
     });
   }
 
+  public setDockPosition(pos: TerminalDockPosition) {
+    this.dockPosition = pos;
+    localStorage.setItem('eddy.terminal.dock', pos);
+    const parent = this.panelEl.parentElement;
+    if (parent) {
+      parent.dataset.terminalDock = pos;
+    }
+    this.panelEl.dataset.dock = pos;
+    this.resizerEl.dataset.dock = pos;
+    // Reset inline dimension from the opposite axis
+    if (pos === 'left' || pos === 'right') {
+      this.panelEl.style.height = '';
+      if (!this.panelEl.style.width) this.panelEl.style.width = '380px';
+    } else {
+      this.panelEl.style.width = '';
+      if (!this.panelEl.style.height) this.panelEl.style.height = '260px';
+    }
+    requestAnimationFrame(() => this.fitActive());
+  }
+
+  private setupDockDrag() {
+    let pointerDown = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let overlay: HTMLElement | null = null;
+    let hoveredZone: TerminalDockPosition | null = null;
+
+    const cleanup = () => {
+      pointerDown = false;
+      dragging = false;
+      hoveredZone = null;
+      if (overlay) {
+        overlay.remove();
+        overlay = null;
+      }
+      document.body.classList.remove('terminal-dock-dragging');
+    };
+
+    const showOverlay = () => {
+      const parent = this.panelEl.parentElement;
+      if (!parent || overlay) return;
+      overlay = document.createElement('div');
+      overlay.className = 'terminal-dock-overlay';
+      overlay.innerHTML = `
+        <div class="terminal-dock-zone zone-top" data-zone="top">Dock Top</div>
+        <div class="terminal-dock-zone zone-bottom" data-zone="bottom">Dock Bottom</div>
+        <div class="terminal-dock-zone zone-left" data-zone="left">Dock Left</div>
+        <div class="terminal-dock-zone zone-right" data-zone="right">Dock Right</div>
+      `;
+      parent.appendChild(overlay);
+      document.body.classList.add('terminal-dock-dragging');
+    };
+
+    this.headerEl.addEventListener('mousedown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, select, input, .terminal-tab-close')) return;
+      pointerDown = true;
+      dragging = false;
+      startX = e.clientX;
+      startY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!pointerDown) return;
+      if (!dragging && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+        dragging = true;
+        showOverlay();
+      }
+      if (!dragging || !overlay) return;
+      const rect = overlay.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+      let zone: TerminalDockPosition = 'bottom';
+      if (relY < 0.25) zone = 'top';
+      else if (relY > 0.75) zone = 'bottom';
+      else if (relX < 0.35) zone = 'left';
+      else if (relX > 0.65) zone = 'right';
+      else zone = this.dockPosition;
+      hoveredZone = zone;
+      overlay.querySelectorAll<HTMLElement>('.terminal-dock-zone').forEach((el) => {
+        el.classList.toggle('active', el.dataset.zone === zone);
+      });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!pointerDown) return;
+      if (dragging && hoveredZone) {
+        this.setDockPosition(hoveredZone);
+      }
+      cleanup();
+    });
+  }
+
   private setupResizer() {
     let dragging = false;
+    let startX = 0;
     let startY = 0;
-    let startHeight = 260;
+    let startSize = 260;
 
     this.resizerEl.addEventListener('mousedown', (e) => {
       e.preventDefault();
       dragging = true;
+      startX = e.clientX;
       startY = e.clientY;
-      startHeight = this.panelEl.getBoundingClientRect().height;
+      const rect = this.panelEl.getBoundingClientRect();
+      startSize = this.dockPosition === 'left' || this.dockPosition === 'right' ? rect.width : rect.height;
       this.maximized = false;
       this.panelEl.classList.remove('maximized');
       this.resizerEl.classList.add('dragging');
@@ -120,9 +237,19 @@ export class TerminalPanel {
 
     window.addEventListener('mousemove', (e) => {
       if (!dragging) return;
-      const delta = startY - e.clientY;
-      const nextHeight = Math.max(120, Math.min(window.innerHeight * 0.75, startHeight + delta));
-      this.panelEl.style.height = `${nextHeight}px`;
+      if (this.dockPosition === 'bottom') {
+        const next = Math.max(120, Math.min(window.innerHeight * 0.75, startSize + (startY - e.clientY)));
+        this.panelEl.style.height = `${next}px`;
+      } else if (this.dockPosition === 'top') {
+        const next = Math.max(120, Math.min(window.innerHeight * 0.75, startSize + (e.clientY - startY)));
+        this.panelEl.style.height = `${next}px`;
+      } else if (this.dockPosition === 'right') {
+        const next = Math.max(220, Math.min(window.innerWidth * 0.7, startSize + (startX - e.clientX)));
+        this.panelEl.style.width = `${next}px`;
+      } else if (this.dockPosition === 'left') {
+        const next = Math.max(220, Math.min(window.innerWidth * 0.7, startSize + (e.clientX - startX)));
+        this.panelEl.style.width = `${next}px`;
+      }
       this.fitActive();
     });
 
@@ -317,8 +444,15 @@ export class TerminalPanel {
     term.loadAddon(new WebLinksAddon());
     term.open(hostEl);
 
-    // Native-like copy/paste ergonomics on Windows/Linux + allow Ctrl+' toggle shortcut
+    // Native-like copy/paste ergonomics on Windows/Linux + Shift+Enter newline (Claude CLI / TUIs) + allow Ctrl+' toggle shortcut
     term.attachCustomKeyEventHandler((ev) => {
+      if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+        if (ev.type === 'keydown') {
+          // Send LF (\n / Ctrl+J), which inserts a newline in Claude Code CLI & TUIs over Windows ConPTY
+          api.sendWs({ type: 'terminal:input', id, data: '\n' });
+        }
+        return false;
+      }
       if (ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey)) {
         if (ev.key === "'" || ev.code === 'Backquote') {
           return false;

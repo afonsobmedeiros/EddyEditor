@@ -10,9 +10,12 @@ import type {
 export interface OpenTab {
   path: string;
   name: string;
-  kind?: 'file' | 'jira' | 'plugin' | 'settings' | 'git-diff';
+  kind?: 'file' | 'jira' | 'plugin' | 'settings' | 'git-diff' | 'media' | 'merge';
   jiraKey?: string;
   gitDiffPath?: string;
+  mediaKind?: 'image' | 'video';
+  mediaUrl?: string;
+  externalPath?: string;
   pluginId?: string;
   pluginViewId?: string;
   pluginIcon?: string;
