@@ -183,6 +183,12 @@ function findMicrosoftRoslynServer(): string | null {
     path.join(home, '.vscode-insiders', 'extensions'),
     path.join(home, '.cursor', 'extensions'),
     path.join(home, '.antigravity', 'extensions'),
+    ...(process.platform !== 'win32'
+      ? [
+          path.join(home, '.vscode-oss', 'extensions'),
+          path.join(home, '.vscode-server', 'extensions'),
+        ]
+      : []),
   ];
 
   const candidates: string[] = [];
@@ -192,11 +198,17 @@ function findMicrosoftRoslynServer(): string | null {
       const dirs = fs.readdirSync(extRoot, { withFileTypes: true });
       for (const d of dirs) {
         if (!d.isDirectory() || !/^ms-dotnettools\.csharp-/i.test(d.name)) continue;
-        const binPaths = [
-          path.join(extRoot, d.name, '.roslyn', exeName),
-          path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server.exe'),
-          path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server'),
-        ];
+        const binPaths =
+          process.platform === 'win32'
+            ? [
+                path.join(extRoot, d.name, '.roslyn', exeName),
+                path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server.exe'),
+                path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server'),
+              ]
+            : [
+                path.join(extRoot, d.name, '.roslyn', exeName),
+                path.join(extRoot, d.name, '.roslyn', 'roslyn-language-server'),
+              ];
         for (const p of binPaths) {
           if (fs.existsSync(p) && fs.statSync(p).isFile()) {
             candidates.push(p);
@@ -241,18 +253,30 @@ function resolveCommandInPath(cmd: string): string | null {
 
   const pathEnv = process.env.PATH || process.env.Path || '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const hasDir = (target: string) =>
+    process.platform === 'win32'
+      ? dirs.some((d) => d.toLowerCase() === target.toLowerCase())
+      : dirs.includes(target);
 
   // Probe Eddy-managed isolated LSP installations (~/.eddy/tools/lsp/*) first so guided installs activate automatically
   for (const managedDir of getManagedLspToolDirs()) {
-    if (!dirs.some((d) => d.toLowerCase() === managedDir.toLowerCase())) {
+    if (!hasDir(managedDir)) {
       dirs.unshift(managedDir);
     }
   }
 
   // Also probe standard .NET global tools folder on Windows/Unix
   const dotnetTools = path.join(os.homedir(), '.dotnet', 'tools');
-  if (!dirs.some((d) => d.toLowerCase() === dotnetTools.toLowerCase())) {
+  if (!hasDir(dotnetTools)) {
     dirs.push(dotnetTools);
+  }
+
+  // On Linux/macOS, also probe ~/.local/bin (standard pip --user / pipx location)
+  if (process.platform !== 'win32') {
+    const localBin = path.join(os.homedir(), '.local', 'bin');
+    if (!hasDir(localBin)) {
+      dirs.push(localBin);
+    }
   }
 
   const probeNames =

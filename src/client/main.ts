@@ -23,6 +23,7 @@ import { lspClient } from './editor/lspClient.js';
 import { mountGitFeature, type GitFeatureHandle } from './git/index.js';
 import { mountPluginsFeature, type PluginsFeatureHandle } from './plugins/index.js';
 import { iconSvg } from './icons.js';
+import { setUiLanguage } from './i18n.js';
 import { loadWorkspaceSession, saveWorkspaceSession } from './session.js';
 import { store, type MarkdownViewMode, type OpenTab, type SidebarTab } from './state.js';
 
@@ -920,6 +921,7 @@ async function bootstrapApp() {
     const config = state.config;
 
     if (config) {
+      setUiLanguage(config.editor.language || 'en');
       document.documentElement.setAttribute('data-theme', config.editor.theme);
       statusIndentEl.textContent = config.editor.insertSpaces
         ? `Spaces: ${config.editor.tabSize}`

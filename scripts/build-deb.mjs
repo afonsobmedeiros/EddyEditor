@@ -82,6 +82,44 @@ function computeDirSizeKb(dir) {
   return Math.max(1, Math.ceil(total / 1024));
 }
 
+function isDynamicallyLinkedLibnode(nodeBin) {
+  try {
+    const out = execFileSync('ldd', [nodeBin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return /libnode\.so/i.test(out);
+  } catch {
+    return false;
+  }
+}
+
+function resolveStandaloneNodeBinary() {
+  if (!isDynamicallyLinkedLibnode(process.execPath)) {
+    return process.execPath;
+  }
+
+  // Distro-packaged /usr/bin/node links dynamically against libnode.so.*, which would break on other machines.
+  // Download and cache the official standalone Linux Node.js binary matching process.version and process.arch.
+  const nodeArch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const ver = process.version;
+  const cacheDir = path.join(ROOT, '.cache', 'node-linux', `${ver}-${nodeArch}`);
+  const cachedBin = path.join(cacheDir, 'node');
+  if (fs.existsSync(cachedBin)) {
+    return cachedBin;
+  }
+
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const tarballName = `node-${ver}-linux-${nodeArch}.tar.xz`;
+  const tarballPath = path.join(cacheDir, tarballName);
+  const url = `https://nodejs.org/dist/${ver}/${tarballName}`;
+  console.log(`[build-deb] Host node (${process.execPath}) links dynamically to libnode.so; downloading standalone ${url} ...`);
+  execFileSync('curl', ['-fsSL', '-o', tarballPath, url], { stdio: 'inherit' });
+  execFileSync('tar', ['-xJf', tarballPath, '-C', cacheDir, '--strip-components=2', `node-${ver}-linux-${nodeArch}/bin/node`], {
+    stdio: 'inherit',
+  });
+  fs.rmSync(tarballPath, { force: true });
+  fs.chmodSync(cachedBin, 0o755);
+  return cachedBin;
+}
+
 function main() {
   if (process.platform !== 'linux') {
     throw new Error(
@@ -151,7 +189,8 @@ function main() {
   const runtimeDir = path.join(appDir, 'runtime');
   fs.mkdirSync(runtimeDir, { recursive: true });
   const targetNode = path.join(runtimeDir, 'node');
-  fs.copyFileSync(process.execPath, targetNode);
+  const standaloneNode = resolveStandaloneNodeBinary();
+  fs.copyFileSync(standaloneNode, targetNode);
   fs.chmodSync(targetNode, 0o755);
 
   // 5. Copy minimal server runtime node_modules (skipping Windows-only optional binaries)
@@ -210,7 +249,7 @@ function main() {
       `Installed-Size: ${installedSize}`,
       'Maintainer: Afonso B. Medeiros <afonsobmedeiros@users.noreply.github.com>',
       'Homepage: https://afonsobmedeiros.github.io/EddyEditor/',
-      'Recommends: git, xdg-utils, libsecret-tools',
+      'Recommends: git, xdg-utils, libsecret-tools, unzip',
       'Suggests: zenity | kdialog',
       'Description: Eddy — Lightweight code editor',
       ' Fast, lightweight, zero-telemetry code editor with integrated terminal,',

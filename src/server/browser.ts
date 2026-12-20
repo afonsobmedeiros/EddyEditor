@@ -94,11 +94,36 @@ export function detectInstalledBrowsers(): DetectedBrowser[] {
     }
   } else {
     const linuxCandidates: Array<{ id: string; name: string; supportsAppMode: boolean; bins: string[] }> = [
-      { id: 'chrome', name: 'Google Chrome', supportsAppMode: true, bins: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'] },
-      { id: 'chromium', name: 'Chromium', supportsAppMode: true, bins: ['/usr/bin/chromium', '/usr/bin/chromium-browser'] },
-      { id: 'edge', name: 'Microsoft Edge', supportsAppMode: true, bins: ['/usr/bin/microsoft-edge'] },
-      { id: 'brave', name: 'Brave', supportsAppMode: true, bins: ['/usr/bin/brave-browser'] },
-      { id: 'firefox', name: 'Mozilla Firefox', supportsAppMode: false, bins: ['/usr/bin/firefox'] },
+      {
+        id: 'chrome',
+        name: 'Google Chrome',
+        supportsAppMode: true,
+        bins: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/local/bin/google-chrome'],
+      },
+      {
+        id: 'chromium',
+        name: 'Chromium',
+        supportsAppMode: true,
+        bins: ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium', '/var/lib/flatpak/exports/bin/org.chromium.Chromium'],
+      },
+      {
+        id: 'edge',
+        name: 'Microsoft Edge',
+        supportsAppMode: true,
+        bins: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable', '/var/lib/flatpak/exports/bin/com.microsoft.Edge'],
+      },
+      {
+        id: 'brave',
+        name: 'Brave',
+        supportsAppMode: true,
+        bins: ['/usr/bin/brave-browser', '/snap/bin/brave', '/var/lib/flatpak/exports/bin/com.brave.Browser'],
+      },
+      {
+        id: 'firefox',
+        name: 'Mozilla Firefox',
+        supportsAppMode: false,
+        bins: ['/usr/bin/firefox', '/snap/bin/firefox', '/var/lib/flatpak/exports/bin/org.mozilla.firefox'],
+      },
     ];
     for (const c of linuxCandidates) {
       for (const b of c.bins) {

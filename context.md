@@ -329,6 +329,23 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - [ ] **Windows Explorer Context Menu Integration ("Adicionar Eddy no menu de contexto do Windows Explorer"):** Optional `[Tasks]` checkbox writing `HKA\Software\Classes\*\shell\OpenWithEddy`, `Directory\shell\OpenWithEddy`, and `Directory\Background\shell\OpenWithEddy` (with `assets\eddy.ico` icon and clean `uninsdeletekey` removal on uninstall).
 - [ ] **Automated `.exe` Setup Release Build:** Produce `Eddy-<version>-Setup.exe` (via Inno Setup / `ISCC.exe` locally or GitHub Actions `windows-latest`) alongside the portable ZIP.
 
+### Próximas Implementações — Linux, i18n & Ecossistema de Plugins (Game Dev)
+- [ ] **Finalizar Hardening Linux (coexistência 100% isolada do Windows):**
+  - Adicionar handler `.on('error')` em todas as chamadas `spawn('xdg-open')` (`browser.ts`, `fsService.ts`, `workspaceRegistry.ts`) para evitar crash `ENOENT` em ambientes sem `xdg-utils`.
+  - Corrigir/otimizar File Watcher no Linux (`fsService.ts` — `chokidar` / `fs.watch({ recursive: true })` no Node 22+) garantindo disparo imediato de `fs:change`.
+  - Unificar seletores nativos Linux (`zenity` + fallback `kdialog`) em helper compartilhado e ocultar templates exclusivos do Windows (`+ .NET IIS Express` / `+ .NET IIS (w3wp)`) na UI quando `platform !== 'win32'`.
+- [ ] **Internacionalização (i18n) Completa (`src/client/i18n.ts`):**
+  - Expandir dicionários `en` (padrão) e `pt-BR` para 100% dos modais, painéis (Git, Debug, AI Chat, Terminal, Welcome Screen, MergeConflictModal) e plugins oficiais.
+- [ ] **Extensão da API de Plugins — `ctx.registerCompletionSource(languageIds, provider)`:**
+  - Expor hook no `pluginHost.ts` + `autocomplete.ts` para que plugins externos injetem provedores de autocomplete contextual no CodeMirror 6.
+- [ ] **Plugin `eddy-plugin-pygame-preview` (Live Output em Aba):**
+  - Executar scripts Pygame com `SDL_VIDEODRIVER=dummy` + shim Python (sem alterar o código do jogo) capturando `pygame.display.flip()`/`update()`.
+  - Abrir aba dedicada via `openViewTab` com `<canvas>` HTML5 (30–60 FPS via localhost `127.0.0.1`), controles Run/Stop/FPS e captura interativa de teclado/mouse injetada via `pygame.event.post(...)` (100% multiplataforma Linux/Windows).
+- [ ] **Plugin `eddy-plugin-rpgmaker` (RPG Maker MV / MZ — Autocomplete & Live Preview):**
+  - Plugin único genérico com detecção automática (`auto`: `Game.rpgproject` + `js/rpg_*.js` para **MV** vs. `game.rmmzproject` + `js/rmmz_*.js` para **MZ**) + seletor manual (`auto` | `MV` | `MZ`) em Configurações.
+  - Autocomplete contextual via `registerCompletionSource` (globais `$game*`/`$data*`, diferenças de API MV vs. MZ, snippets de cabeçalho `@param`/`@command`/`@arg` e leitura dinâmica de `data/System.json` / `data/Items.json` para sugerir IDs e nomes reais de switches, variáveis e itens).
+  - **Live Preview nativo em aba** via `openViewTab` servindo o projeto HTML5/PixiJS em `<iframe>` (60 FPS, WebGL, áudio e input nativos no Chromium) com hot-reload ao salvar plugins `.js`.
+
 ### Backlog / Ideas
 - **Minimap (Opt-in):** Lightweight Canvas minimap toggleable in Editor settings.
 - **Keyboard Shortcut Customizer:** Remap shortcuts declaratively via `config.keybindings`.

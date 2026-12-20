@@ -130,7 +130,7 @@ export function renderAiSettingsTab(
             <span class="ai-key-pill ${keyBadgeClass}" data-key-pill title="Uses the CLI's own authenticated session (Eddy never touches OAuth tokens)">${keyBadgeLabel}</span>
             ${
               (p.cliPreset || 'antigravity') === 'antigravity'
-                ? `<button type="button" class="ai-mini-btn" data-cli-login="${escapeHtml(p.cliCommand || 'agy')}" title="Sign in with Google via agy acp --login">Login</button>`
+                ? `<button type="button" class="ai-mini-btn" data-cli-login="${escapeHtml(p.cliCommand || 'agy')}" title="Sign in with Google via agy login">Login</button>`
                 : ''
             }
           </div>`
@@ -467,7 +467,7 @@ export function renderAiSettingsTab(
 
   const launchCliLogin = (cmdOrExe: string) => {
     const clean = cmdOrExe.trim() || 'agy';
-    const loginCmd = clean.includes(' ') && !clean.startsWith('"') ? `"${clean}" acp --login` : `${clean} acp --login`;
+    const loginCmd = clean.includes(' ') && !clean.startsWith('"') ? `"${clean}" login` : `${clean} login`;
     if (onRunInTerminal) {
       onRunInTerminal(loginCmd, 'Antigravity Login');
       onNotify('Opened integrated terminal to sign in with Antigravity. After login, click Auto-Import again!');

@@ -218,9 +218,17 @@ export function discoverExecutableCsproj(workspaceRoot: string, activeFileAbs?: 
 
   // 1. Walk upward from active .cs file first
   if (activeFileAbs) {
-    let cur = path.dirname(activeFileAbs);
-    const rootNorm = path.resolve(workspaceRoot).toLowerCase();
-    while (cur.toLowerCase().startsWith(rootNorm)) {
+    let cur = path.resolve(path.dirname(activeFileAbs));
+    const rootAbs = path.resolve(workspaceRoot);
+    const isWithinRoot = (p: string): boolean => {
+      if (process.platform === 'win32') {
+        const pl = p.toLowerCase();
+        const rl = rootAbs.toLowerCase();
+        return pl === rl || pl.startsWith(rl.endsWith(path.sep) ? rl : rl + path.sep);
+      }
+      return p === rootAbs || p.startsWith(rootAbs.endsWith(path.sep) ? rootAbs : rootAbs + path.sep);
+    };
+    while (isWithinRoot(cur)) {
       try {
         const files = fs.readdirSync(cur).filter((f) => f.toLowerCase().endsWith('.csproj'));
         if (files.length > 0) {
@@ -274,6 +282,7 @@ export function resolveBuiltDotnetDll(csprojPath: string): string | null {
   const candidateRoots = [
     path.join(projDir, 'bin', 'Debug'),
     path.join(projDir, 'bin', 'x64', 'Debug'),
+    path.join(projDir, 'bin', 'arm64', 'Debug'),
     path.join(projDir, 'bin', 'AnyCPU', 'Debug'),
   ];
 

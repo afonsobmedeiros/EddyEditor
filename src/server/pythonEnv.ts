@@ -217,8 +217,15 @@ export function discoverPythonEnvironments(
           path.join(home, '.cache', 'pypoetry', 'virtualenvs'),
         ]
       : process.platform === 'darwin'
-        ? [path.join(home, 'Library', 'Caches', 'pypoetry', 'virtualenvs')]
-        : [path.join(home, '.cache', 'pypoetry', 'virtualenvs')];
+        ? [
+            process.env.POETRY_VIRTUALENVS_PATH || '',
+            path.join(home, 'Library', 'Caches', 'pypoetry', 'virtualenvs'),
+          ].filter(Boolean)
+        : [
+            process.env.POETRY_VIRTUALENVS_PATH || '',
+            process.env.XDG_CACHE_HOME ? path.join(process.env.XDG_CACHE_HOME, 'pypoetry', 'virtualenvs') : '',
+            path.join(home, '.cache', 'pypoetry', 'virtualenvs'),
+          ].filter(Boolean);
 
   for (const pDir of poetryDirs) {
     if (!pDir || !fs.existsSync(pDir)) continue;
@@ -257,10 +264,14 @@ export function discoverPythonEnvironments(
     path.join(home, 'anaconda3'),
     path.join(home, 'miniforge3'),
     path.join(home, 'mambaforge'),
-    localAppData ? path.join(localAppData, 'miniconda3') : '',
-    localAppData ? path.join(localAppData, 'anaconda3') : '',
-    'C:\\ProgramData\\miniconda3',
-    'C:\\ProgramData\\anaconda3',
+    ...(process.platform === 'win32'
+      ? [
+          localAppData ? path.join(localAppData, 'miniconda3') : '',
+          localAppData ? path.join(localAppData, 'anaconda3') : '',
+          'C:\\ProgramData\\miniconda3',
+          'C:\\ProgramData\\anaconda3',
+        ]
+      : ['/opt/conda', '/opt/miniconda3', '/opt/anaconda3', '/opt/miniforge3']),
   ].filter(Boolean);
 
   for (const cRoot of condaRoots) {
@@ -287,7 +298,10 @@ export function discoverPythonEnvironments(
   const pyenvDirs =
     process.platform === 'win32'
       ? [path.join(home, '.pyenv', 'pyenv-win', 'versions')]
-      : [path.join(home, '.pyenv', 'versions')];
+      : [
+          process.env.PYENV_ROOT ? path.join(process.env.PYENV_ROOT, 'versions') : '',
+          path.join(home, '.pyenv', 'versions'),
+        ].filter(Boolean);
   for (const peDir of pyenvDirs) {
     if (!fs.existsSync(peDir)) continue;
     try {
@@ -412,10 +426,30 @@ $form.Dispose()
     }
 
     const args = kind === 'folder' ? ['--file-selection', '--directory'] : ['--file-selection'];
+    if (initialDir) {
+      args.push(`--filename=${initialDir.endsWith('/') ? initialDir : initialDir + '/'}`);
+    }
     const child = spawn('zenity', args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     child.stdout.on('data', (c) => (out += c.toString('utf8')));
-    child.on('exit', () => resolve(out.trim() || null));
-    child.on('error', () => resolve(null));
+    child.on('exit', (code) => {
+      if (code === 0 && out.trim()) {
+        resolve(out.trim());
+        return;
+      }
+      resolve(null);
+    });
+    child.on('error', () => {
+      // Fallback to kdialog on KDE Plasma desktops
+      const kArgs =
+        kind === 'folder'
+          ? ['--getexistingdirectory', initialDir || os.homedir()]
+          : ['--getopenfilename', initialDir || os.homedir()];
+      const kChild = spawn('kdialog', kArgs, { stdio: ['ignore', 'pipe', 'ignore'] });
+      let kOut = '';
+      kChild.stdout.on('data', (c) => (kOut += c.toString('utf8')));
+      kChild.on('exit', () => resolve(kOut.trim() || null));
+      kChild.on('error', () => resolve(null));
+    });
   });
 }

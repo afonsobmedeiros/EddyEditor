@@ -15,6 +15,42 @@ import { EditorView, keymap } from '@codemirror/view';
 import type { EddyConfig, LspCompletionItem, SnippetItem } from '../../shared/types.js';
 import { lspClient, lspEditToChangeSpec } from './lspClient.js';
 
+export interface PluginCompletionItem {
+  label: string;
+  detail?: string;
+  info?: string;
+  apply?: string;
+  type?: string;
+  boost?: number;
+}
+
+export type PluginCompletionProvider = (ctx: {
+  languageId: string;
+  filePath: string;
+  lineBeforeCursor: string;
+  prefix: string;
+  explicit: boolean;
+}) => PluginCompletionItem[] | Promise<PluginCompletionItem[]>;
+
+const pluginCompletionProviders = new Map<
+  string,
+  { languageIds: Set<string>; provider: PluginCompletionProvider }
+>();
+
+export function registerPluginCompletionProvider(
+  id: string,
+  languageIds: string[],
+  provider: PluginCompletionProvider,
+): () => void {
+  pluginCompletionProviders.set(id, {
+    languageIds: new Set(languageIds.map((l) => l.toLowerCase())),
+    provider,
+  });
+  return () => {
+    pluginCompletionProviders.delete(id);
+  };
+}
+
 interface KindMeta {
   cmType: string;
   label: string;
@@ -661,9 +697,59 @@ export function createAutocompleteExtension(
       })
     : [];
 
+  const pluginSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
+    if (pluginCompletionProviders.size === 0) return null;
+    const langLower = languageId.toLowerCase();
+    const matching = [...pluginCompletionProviders.values()].filter(
+      (p) => p.languageIds.has('*') || p.languageIds.has(langLower),
+    );
+    if (matching.length === 0) return null;
+
+    const line = context.state.doc.lineAt(context.pos);
+    const lineBeforeCursor = line.text.slice(0, context.pos - line.from);
+    const word = context.matchBefore(/[\w$@.-]+/);
+    const prefix = word ? word.text : '';
+    if (!context.explicit && prefix.length < 1 && !lineBeforeCursor.endsWith('.')) {
+      return null;
+    }
+
+    const collected: EddyCompletion[] = [];
+    for (const entry of matching) {
+      try {
+        const items = await entry.provider({
+          languageId,
+          filePath: filePath || '',
+          lineBeforeCursor,
+          prefix,
+          explicit: context.explicit,
+        });
+        if (!Array.isArray(items)) continue;
+        for (const item of items) {
+          if (!item?.label) continue;
+          const meta = getKindMeta(undefined, item.type || 'keyword');
+          collected.push({
+            label: item.label,
+            detail: item.detail,
+            info: item.info,
+            type: item.type || 'keyword',
+            boost: item.boost ?? 5,
+            apply: item.apply,
+            _kindMeta: meta,
+          });
+        }
+      } catch {
+        // isolate plugin completion errors
+      }
+    }
+
+    if (collected.length === 0) return null;
+    const from = word ? word.from : context.pos;
+    return { from, options: collected, validFor: /^[\w$@.-]*$/ };
+  };
+
   return [
     autocompletion({
-      override: [smartSource],
+      override: [smartSource, pluginSource],
       activateOnTyping,
       activateOnTypingDelay: 120,
       defaultKeymap: false, // Registered explicitly at Prec.highest below so Ctrl+Space & Enter always win

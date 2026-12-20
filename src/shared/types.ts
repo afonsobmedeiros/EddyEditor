@@ -24,6 +24,8 @@ export type BrowserMode = 'default' | 'custom' | 'none';
 
 export type ThemeId = 'eddy-dark' | 'monokai' | 'vscode-dark' | 'gloom' | 'magic-python' | 'eddy-light';
 
+export type UiLanguage = 'en' | 'pt-BR';
+
 export type LspActivationMode = 'auto' | 'on' | 'off';
 
 export interface BrowserConfig {
@@ -40,6 +42,7 @@ export interface BrowserConfig {
 }
 
 export interface EditorConfig {
+  language?: UiLanguage;
   theme: ThemeId;
   fontFamily: string;
   fontSize: number;

@@ -9,6 +9,10 @@ import type {
 } from '../../shared/types.js';
 import type { AiWorkflowLaunchOptions } from '../ai/index.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
+import {
+  registerPluginCompletionProvider,
+  type PluginCompletionProvider,
+} from '../editor/autocomplete.js';
 import { iconSvg, renderIconOrGlyph, type IconName } from '../icons.js';
 import { store } from '../state.js';
 import { pluginClient } from './pluginClient.js';
@@ -115,6 +119,7 @@ export interface EddyClientPluginContext {
     getSelection: () => string;
     openFile: (relPath: string) => Promise<void>;
     insertText: (text: string) => void;
+    registerCompletionProvider: (languageIds: string[], provider: PluginCompletionProvider) => () => void;
   };
   terminal: {
     runCommand: (command: string, title?: string, cwd?: string) => void;
@@ -678,6 +683,12 @@ export class PluginHost {
         getSelection: () => this.bridge.getSelection(),
         openFile: (relPath: string) => this.bridge.openFile(relPath),
         insertText: (text: string) => this.bridge.insertText(text),
+        registerCompletionProvider: (languageIds: string[], provider: PluginCompletionProvider) => {
+          const regId = `${pluginId}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
+          const dispose = registerPluginCompletionProvider(regId, languageIds, provider);
+          disposables.push(dispose);
+          return dispose;
+        },
       },
       terminal: {
         runCommand: (command: string, title?: string, cwd?: string) => this.bridge.runTerminalCommand(command, title, cwd),

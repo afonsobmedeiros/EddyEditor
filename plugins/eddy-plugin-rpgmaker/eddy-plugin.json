@@ -1,0 +1,21 @@
+{
+  "id": "rpgmaker",
+  "name": "RPG Maker MV / MZ Studio",
+  "version": "1.0.0",
+  "description": "Autocomplete contextual (MV/MZ + switches/variáveis do projeto) e Live Preview HTML5/PixiJS em aba dedicada no EddyEditor.",
+  "icon": "sparkles",
+  "main": {
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "settings": [
+    {
+      "key": "engineVersion",
+      "label": "Versão do RPG Maker",
+      "type": "select",
+      "default": "auto",
+      "options": ["auto", "mv", "mz"],
+      "description": "auto detecta automaticamente pela estrutura do projeto (Game.rpgproject = MV, game.rmmzproject = MZ)."
+    }
+  ]
+}

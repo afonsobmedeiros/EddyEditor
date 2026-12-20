@@ -322,8 +322,16 @@ async function extractArchive(archivePath: string, extractDir: string): Promise<
   await execFileAsync('tar', ['-xzf', archivePath, '-C', extractDir]);
 }
 
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function findExtractedBinaryDir(extractDir: string, binName: string): string | null {
-  if (fs.existsSync(path.join(extractDir, binName))) {
+  if (isRegularFile(path.join(extractDir, binName))) {
     return extractDir;
   }
   try {
@@ -331,7 +339,7 @@ function findExtractedBinaryDir(extractDir: string, binName: string): string | n
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       const candidateDir = path.join(extractDir, e.name);
-      if (fs.existsSync(path.join(candidateDir, binName))) {
+      if (isRegularFile(path.join(candidateDir, binName))) {
         return candidateDir;
       }
     }
@@ -361,11 +369,22 @@ async function runInstallNetcoredbg(): Promise<NetcoredbgInstallResult> {
     const installDir = getNetcoredbgInstallDir();
     fs.mkdirSync(installDir, { recursive: true });
 
+    // On Linux/macOS, clean up any stale nested directory named "netcoredbg" left by older installs
+    const installedPath = path.join(installDir, binName);
+    if (process.platform !== 'win32') {
+      try {
+        if (fs.existsSync(installedPath) && fs.statSync(installedPath).isDirectory()) {
+          fs.rmSync(installedPath, { recursive: true, force: true });
+        }
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+
     // Copy all extracted binaries/DLLs into ~/.eddy/tools/netcoredbg/
     fs.cpSync(sourceDir, installDir, { recursive: true, force: true });
 
-    const installedPath = path.join(installDir, binName);
-    if (!fs.existsSync(installedPath)) {
+    if (!isRegularFile(installedPath)) {
       throw new Error(`Installation finished but "${installedPath}" was not found.`);
     }
 

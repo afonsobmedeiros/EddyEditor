@@ -1,0 +1,27 @@
+{
+  "id": "pygame-preview",
+  "name": "Pygame Live Preview",
+  "version": "1.0.0",
+  "description": "Executa jogos Pygame em modo headless (SDL_VIDEODRIVER=dummy) e renderiza o output interativo dentro de uma aba do EddyEditor.",
+  "icon": "play",
+  "main": {
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "settings": [
+    {
+      "key": "pythonPath",
+      "label": "Executável Python",
+      "type": "string",
+      "default": "auto",
+      "description": "Caminho do Python com pygame instalado ('auto' usa python3 no Linux/macOS ou python no Windows)."
+    },
+    {
+      "key": "maxFps",
+      "label": "FPS Máximo de Captura",
+      "type": "number",
+      "default": 30,
+      "description": "Taxa máxima de quadros enviados para a aba do editor (10–60)."
+    }
+  ]
+}

@@ -40,6 +40,8 @@ export function getLspInstallPlans(): LspInstallPlan[] {
   const isWin = process.platform === 'win32';
   const venvBin = isWin ? 'Scripts' : 'bin';
 
+  const pyBin = isWin ? 'python' : 'python3';
+
   // 1. Python — Pyright (open-source engine behind Visual Studio Code's Pylance)
   const pyrightDir = path.join(base, 'pyright');
   const pyrightViaNpm = Boolean(caps.node.npmAvailable);
@@ -47,12 +49,12 @@ export function getLspInstallPlans(): LspInstallPlan[] {
   const pyrightPrereqMet = pyrightViaNpm || pyrightViaPip;
   const pyrightCmd = pyrightViaNpm
     ? `npm install --prefix "${pyrightDir}" pyright`
-    : `python -m venv "${path.join(pyrightDir, 'venv')}" && "${path.join(pyrightDir, 'venv', venvBin, isWin ? 'python.exe' : 'python')}" -m pip install pyright`;
+    : `${pyBin} -m venv "${path.join(pyrightDir, 'venv')}" && "${path.join(pyrightDir, 'venv', venvBin, isWin ? 'python.exe' : 'python3')}" -m pip install pyright`;
 
   // 2. Python — pylsp (Python LSP Server)
   const pylspDir = path.join(base, 'pylsp');
   const pylspPrereqMet = Boolean(caps.python.available && caps.python.pipAvailable);
-  const pylspCmd = `python -m venv "${path.join(pylspDir, 'venv')}" && "${path.join(pylspDir, 'venv', venvBin, isWin ? 'python.exe' : 'python')}" -m pip install python-lsp-server`;
+  const pylspCmd = `${pyBin} -m venv "${path.join(pylspDir, 'venv')}" && "${path.join(pylspDir, 'venv', venvBin, isWin ? 'python.exe' : 'python3')}" -m pip install python-lsp-server`;
 
   // 3. C# / .NET — Microsoft Roslyn LSP (Visual Studio 2026 engine)
   const roslynDir = path.join(base, 'roslyn');
@@ -81,7 +83,9 @@ export function getLspInstallPlans(): LspInstallPlan[] {
         ? `Using npm (${caps.node.npmPath || 'PATH'})`
         : pyrightViaPip
           ? `Using Python + pip (${caps.python.version || caps.python.path})`
-          : 'Requires npm (Node.js) or Python 3 with pip installed on your system.',
+          : !isWin && caps.python.available
+            ? `Python (${caps.python.version || caps.python.path}) found, but pip/venv is missing. On Ubuntu/Debian run: sudo apt install python3-pip python3-venv`
+            : 'Requires npm (Node.js) or Python 3 with pip installed on your system.',
       installDir: pyrightDir,
       packages: ['pyright'],
       commandPreview: pyrightCmd,
@@ -102,7 +106,9 @@ export function getLspInstallPlans(): LspInstallPlan[] {
       prerequisiteMet: pylspPrereqMet,
       prerequisiteDetail: pylspPrereqMet
         ? `Using Python + pip (${caps.python.version || caps.python.path})`
-        : 'Requires Python 3 with pip installed on your system.',
+        : !isWin && caps.python.available
+          ? `Python (${caps.python.version || caps.python.path}) found, but pip/venv is missing. On Ubuntu/Debian run: sudo apt install python3-pip python3-venv`
+          : 'Requires Python 3 with pip installed on your system.',
       installDir: pylspDir,
       packages: ['python-lsp-server'],
       commandPreview: pylspCmd,

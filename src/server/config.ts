@@ -22,6 +22,7 @@ export const DEFAULT_CONFIG: EddyConfig = {
     extraArgs: [],
   },
   editor: {
+    language: 'en',
     theme: 'eddy-dark',
     fontFamily: "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
     fontSize: 14,

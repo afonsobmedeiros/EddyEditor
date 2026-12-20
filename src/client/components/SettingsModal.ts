@@ -11,7 +11,9 @@ import type {
   LspServerDefinition,
   ThemeId,
   ToolInstallFailure,
+  UiLanguage,
 } from '../../shared/types.js';
+import { setUiLanguage, t } from '../i18n.js';
 import { api, type DetectedBrowserInfo } from '../api.js';
 import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { iconSvg, renderIconOrGlyph, type IconName } from '../icons.js';
@@ -495,6 +497,24 @@ export class SettingsModal {
           <div>
             <h2>Editor &amp; Reading</h2>
             <p>Visual changes preview live immediately. Save when you are happy with the result.</p>
+          </div>
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">${t('settings.language.label')}</div>
+          <div class="stv-card-body">
+            <div class="stv-row">
+              <div class="stv-row-info">
+                <label class="stv-row-label" for="cfg-language">${t('settings.language.label')}</label>
+                <div class="stv-row-desc">${t('settings.language.desc')}</div>
+              </div>
+              <div class="stv-row-control">
+                <select id="cfg-language">
+                  <option value="en" ${(d.editor.language || 'en') === 'en' ? 'selected' : ''}>${t('settings.language.en')}</option>
+                  <option value="pt-BR" ${d.editor.language === 'pt-BR' ? 'selected' : ''}>${t('settings.language.ptBR')}</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1300,6 +1320,9 @@ export class SettingsModal {
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector(sel) as T | null;
 
     if (this.activeTab === 'editor') {
+      const langVal = (q<HTMLSelectElement>('#cfg-language')?.value || d.editor.language || 'en') as UiLanguage;
+      d.editor.language = langVal;
+      setUiLanguage(langVal);
       d.editor.theme = (q<HTMLInputElement>('#cfg-theme')?.value || d.editor.theme) as ThemeId;
       d.editor.fontSize = Number(q<HTMLInputElement>('#cfg-fontsize')?.value) || d.editor.fontSize;
       d.editor.fontFamily = q<HTMLInputElement>('#cfg-fontfamily')?.value || d.editor.fontFamily;

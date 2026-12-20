@@ -165,7 +165,7 @@ export async function probeCliExecutable(
       detected: true,
       executablePath: resolved,
       authenticated: profiles.length > 0,
-      loginCommand: `"${resolved}" acp --login`,
+      loginCommand: `"${resolved}" login`,
       detail:
         profiles.length > 0
           ? `Authenticated · ${profiles.length} models discovered from your Antigravity account`
@@ -618,6 +618,37 @@ export function browseAiFileOnHost(
       });
       child.on('error', () => resolve(null));
       child.on('close', () => resolve(out.trim() || null));
+      return;
+    }
+
+    if (process.platform === 'linux') {
+      const title = kind === 'json' ? 'Select AI Config JSON' : 'Select AI CLI Executable';
+      const zArgs = ['--file-selection', `--title=${title}`];
+      if (kind === 'json') {
+        zArgs.push('--file-filter=JSON files (*.json) | *.json');
+      }
+      const child = spawn('zenity', zArgs, { stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout.on('data', (d: Buffer) => {
+        out += d.toString('utf8');
+      });
+      child.on('close', (code) => {
+        if (code === 0 && out.trim()) {
+          resolve(out.trim());
+          return;
+        }
+        resolve(null);
+      });
+      child.on('error', () => {
+        const kArgs = ['--getopenfilename', os.homedir(), ...(kind === 'json' ? ['*.json|JSON files'] : [])];
+        const kChild = spawn('kdialog', kArgs, { stdio: ['ignore', 'pipe', 'ignore'] });
+        let kOut = '';
+        kChild.stdout.on('data', (d: Buffer) => {
+          kOut += d.toString('utf8');
+        });
+        kChild.on('close', () => resolve(kOut.trim() || null));
+        kChild.on('error', () => resolve(null));
+      });
       return;
     }
 

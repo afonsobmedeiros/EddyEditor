@@ -7,6 +7,10 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 ## [Unreleased]
 
 ### Adicionado (Added)
+- **Plugin oficial `eddy-plugin-rpgmaker` (`rpgmaker`):** suporte a projetos **RPG Maker MV e MZ** com detecção automática de versão (`Game.rpgproject` / `game.rmmzproject`), autocomplete contextual (globais do engine + leitura dinâmica de Switches e Variáveis de `data/System.json`) e **Live Preview HTML5/PixiJS** em aba dedicada do editor (com servidor estático local em `127.0.0.1`).
+- **Plugin oficial `eddy-plugin-pygame-preview` (`pygame-preview`):** executa jogos **Pygame** em modo headless (`SDL_VIDEODRIVER=dummy`) com auto-detecção de `.venv`, captura de frames PNG em aba dedicada do editor, envio interativo de teclado (incluindo setas, Space, Enter, Escape, WASD) e cliques do mouse, e isolamento de sessão para evitar flickering ao reiniciar.
+- **API de Autocomplete para Plugins (`ctx.editor.registerCompletionProvider`):** permite que plugins externos registrem provedores contextuais de autocomplete por linguagem diretamente no CodeMirror 6 (`pluginHost.ts`, `autocomplete.ts`).
+- **Internacionalização da interface (`src/client/i18n.ts`):** seletor de idioma (**Português (Brasil)** / **English**) em **Configurações** com persistência em `config.json`.
 - **Indicador de privilégios elevados (`Admin` / `Root`):** detecção automática de execução como Administrador (Windows) ou `root` (Linux/macOS) em `environmentCapabilities.ts`, exposta via `/api/bootstrap` e exibida como badge na barra superior.
 - **Terminal integrado dockável:** o painel do terminal agora pode ser arrastado pelo cabeçalho e encaixado em qualquer lado do editor (**topo**, **base**, **esquerda** ou **direita**), com persistência da posição e redimensionamento adaptativo (`TerminalPanel.ts`).
 - **Abertura de arquivos externos ao projeto/solution e Drag & Drop:** suporte a abrir arquivos fora do workspace via seletor nativo (`POST /api/fs/browse-file` + allowlist explícita em `fsService.ts`) e arrastar arquivos diretamente sobre a janela do Eddy.

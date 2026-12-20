@@ -861,6 +861,9 @@ export class DebugManager {
 
       // 3a. Local IIS / IIS Express Attach (w3wp.exe or running iisexpress.exe)
       if (iisCfg?.mode === 'attach-w3wp') {
+        if (process.platform !== 'win32') {
+          throw new Error('Local IIS (w3wp.exe) attach debugging is only supported on Windows.');
+        }
         let targetPid = profile.processId;
         if (!targetPid) {
           const workers = listIisWorkerProcesses();
@@ -945,7 +948,9 @@ export class DebugManager {
           }
           const builtDll = resolveBuiltDotnetDll(csprojAbs);
           if (!builtDll) {
-            throw new Error(`Build succeeded but output .dll was not found under ${path.dirname(csprojAbs)}\\bin\\Debug`);
+            throw new Error(
+              `Build succeeded but output .dll was not found under ${path.join(path.dirname(csprojAbs), 'bin', 'Debug')}`,
+            );
           }
           dllPath = builtDll;
           this.emitOutput('console', `[IIS Express] Resolved .NET binary: ${dllPath}\n`);
@@ -1125,7 +1130,9 @@ export class DebugManager {
           }
           const builtDll = resolveBuiltDotnetDll(csprojAbs);
           if (!builtDll) {
-            throw new Error(`Build succeeded but output .dll was not found under ${path.dirname(csprojAbs)}\\bin\\Debug`);
+            throw new Error(
+              `Build succeeded but output .dll was not found under ${path.join(path.dirname(csprojAbs), 'bin', 'Debug')}`,
+            );
           }
           dllPath = builtDll;
           this.emitOutput('console', `Resolved .NET binary: ${dllPath}\n`);

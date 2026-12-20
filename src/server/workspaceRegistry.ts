@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -509,7 +509,15 @@ Write-Output $shortcutPath
     }
 
     if (process.platform === 'linux') {
-      const desktopDir = path.join(os.homedir(), 'Desktop');
+      let desktopDir = path.join(os.homedir(), 'Desktop');
+      try {
+        const xdgOut = execFileSync('xdg-user-dir', ['DESKTOP'], { encoding: 'utf8', timeout: 2000 }).trim();
+        if (xdgOut && path.isAbsolute(xdgOut)) {
+          desktopDir = xdgOut;
+        }
+      } catch {
+        // fallback to ~/Desktop
+      }
       fs.mkdirSync(desktopDir, { recursive: true });
       const shortcutPath = path.join(desktopDir, 'Eddy.desktop');
       const iconSvg = path.join(appRoot, 'assets', 'eddy-256.png');

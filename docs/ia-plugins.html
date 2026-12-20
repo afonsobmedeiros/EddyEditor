@@ -108,7 +108,7 @@
             </p>
             <ul>
               <li><strong>Escopos Global e Workspace:</strong> <code>~/.eddy/plugins/&lt;id&gt;</code> ou <code>&lt;projeto&gt;/.eddy/plugins/&lt;id&gt;</code>.</li>
-              <li><strong>Dependências, Serviços &amp; Extension Slots:</strong> ordenação topológica (<code>dependencies</code>), compartilhamento de APIs entre plugins (<code>provideService</code> / <code>getPluginService</code>) e injeção de UI via <code>contributeToSlot</code>.</li>
+              <li><strong>Dependências, Serviços &amp; Extension Slots:</strong> ordenação topológica (<code>dependencies</code>), compartilhamento de APIs entre plugins (<code>provideService</code> / <code>getPluginService</code>), injeção de UI via <code>contributeToSlot</code> e provedores de autocomplete contextual via <code>ctx.editor.registerCompletionProvider</code>.</li>
               <li><strong>Segredos Isolados:</strong> cada plugin tem namespace próprio com allowlist no cofre criptografado (<code>ctx.secrets.*Scoped</code>).</li>
             </ul>
 
@@ -120,12 +120,14 @@
               <pre><code>eddy plugin list
 eddy plugin install ./plugins/eddy-plugin-jira --scope global
 eddy plugin install ./plugins/eddy-plugin-jira-github --scope global
+eddy plugin install ./plugins/eddy-plugin-rpgmaker --scope global
+eddy plugin install ./plugins/eddy-plugin-pygame-preview --scope global
 eddy plugin create meu-plugin --template full --scope global</code></pre>
             </div>
           </section>
 
           <section class="doc-section" id="jira">
-            <h2>4. Plugins Oficiais: Jira &amp; GitHub Intelligence</h2>
+            <h2>4. Plugins Oficiais: Jira, GitHub, RPG Maker &amp; Pygame</h2>
             <ul>
               <li>
                 <strong><code>eddy-plugin-jira</code> (ID: <code>jira</code> — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> / <code>eddy jira</code>):</strong>
@@ -139,6 +141,16 @@ eddy plugin create meu-plugin --template full --scope global</code></pre>
                 plugin dependente de <code>jira</code> que injeta o card <strong>Git &amp; GitHub Intelligence</strong> no detalhe
                 das tasks — listando branches da task e Sub-Jiras (checkout 1-clique), contagem exata de merges Git, PRs pendentes,
                 <strong>PR Viewer inline em aba do editor</strong> e modal <strong>+ Create PR</strong>.
+              </li>
+              <li>
+                <strong><code>eddy-plugin-rpgmaker</code> (ID: <code>rpgmaker</code>):</strong>
+                detecção automática de projetos <strong>RPG Maker MV e MZ</strong>, autocomplete contextual (globais do engine +
+                Switches e Variáveis lidos de <code>data/System.json</code>) e <strong>Live Preview HTML5/PixiJS</strong> em aba dedicada do editor.
+              </li>
+              <li>
+                <strong><code>eddy-plugin-pygame-preview</code> (ID: <code>pygame-preview</code>):</strong>
+                execução de jogos <strong>Pygame</strong> em modo headless (<code>SDL_VIDEODRIVER=dummy</code>) com auto-detecção de <code>.venv</code>,
+                streaming de frames PNG em aba do editor e envio interativo de teclado e mouse.
               </li>
             </ul>
 
