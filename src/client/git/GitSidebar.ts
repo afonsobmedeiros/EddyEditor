@@ -56,6 +56,8 @@ function statusMeta(f: GitChangedFile, stagedView: boolean): { code: string; lab
 export interface GitSidebarCallbacks {
   onOpenFile: (path: string) => void;
   onOpenDiff: (filePath: string, staged: boolean, workspacePath?: string) => void;
+  onOpenMerge?: (filePath: string) => void;
+  onQuickAcceptMerge?: (filePath: string, side: 'x' | 'y') => void;
   onNotify: (msg: string) => void;
   onWorkspaceMutated: () => void;
 }
@@ -176,11 +178,12 @@ export class GitSidebar {
 
     const isDeleted = (stagedView ? f.indexStatus : f.worktreeStatus) === 'D';
     return `
-      <div class="git-file-row git-st-${sm.cls}${outsideClass}" data-git-repo-path="${esc(f.repoPath)}" data-git-ws-path="${esc(f.workspacePath || '')}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" data-git-deleted="${isDeleted ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(tooltip)}">
+      <div class="git-file-row git-st-${sm.cls}${outsideClass}" data-git-repo-path="${esc(f.repoPath)}" data-git-ws-path="${esc(f.workspacePath || '')}" data-git-staged="${stagedView ? '1' : '0'}" data-git-untracked="${f.untracked ? '1' : '0'}" data-git-deleted="${isDeleted ? '1' : '0'}" data-git-conflicted="${f.conflicted ? '1' : '0'}" style="padding-left:${indent}px" title="${esc(tooltip)}">
         <span class="tree-badge" style="color:${fi.color}">${fi.html}</span>
         <span class="git-file-name">${esc(fileName)}</span>
         ${showDirHint && dirPart ? `<span class="git-file-dir">${esc(dirPart)}</span>` : ''}
         <span class="git-file-actions">
+          ${f.conflicted ? `<button type="button" class="git-mini-icon-btn" data-act="merge" title="Resolver Merge (Lado a Lado)" style="color:#fbbf24">⚡</button>` : ''}
           <button type="button" class="git-mini-icon-btn" data-act="diff" title="View Diff">${iconSvg('fileDiff', 12)}</button>
           ${
             stagedView
@@ -613,13 +616,16 @@ export class GitSidebar {
       const staged = row.dataset.gitStaged === '1';
       const untracked = row.dataset.gitUntracked === '1';
       const deleted = row.dataset.gitDeleted === '1';
+      const conflicted = row.dataset.gitConflicted === '1';
 
       row.addEventListener('click', (e) => {
         const actBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
         if (actBtn) {
           e.stopPropagation();
           const act = actBtn.dataset.act;
-          if (act === 'diff') {
+          if (act === 'merge' && wsPath && this.cb.onOpenMerge) {
+            this.cb.onOpenMerge(wsPath);
+          } else if (act === 'diff') {
             this.cb.onOpenDiff(repoPath, staged, wsPath || undefined);
           } else if (act === 'stage') {
             this.stageFiles([repoPath]);
@@ -630,7 +636,9 @@ export class GitSidebar {
           }
           return;
         }
-        if (wsPath) {
+        if (conflicted && wsPath && this.cb.onOpenMerge) {
+          this.cb.onOpenMerge(wsPath);
+        } else if (wsPath) {
           this.cb.onOpenFile(wsPath);
         } else {
           this.cb.onOpenDiff(repoPath, staged, undefined);
@@ -640,7 +648,7 @@ export class GitSidebar {
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.showFileContextMenu(e.clientX, e.clientY, { repoPath, wsPath, staged, untracked, deleted });
+        this.showFileContextMenu(e.clientX, e.clientY, { repoPath, wsPath, staged, untracked, deleted, conflicted });
       });
     });
 
@@ -700,12 +708,27 @@ export class GitSidebar {
   private showFileContextMenu(
     x: number,
     y: number,
-    info: { repoPath: string; wsPath: string; staged: boolean; untracked: boolean; deleted: boolean },
+    info: { repoPath: string; wsPath: string; staged: boolean; untracked: boolean; deleted: boolean; conflicted?: boolean },
   ) {
-    const { repoPath, wsPath, staged, untracked, deleted } = info;
+    const { repoPath, wsPath, staged, untracked, deleted, conflicted } = info;
     const displayPath = wsPath || repoPath;
 
     this.openContextMenu(x, y, (addItem, addSep) => {
+      if (conflicted && wsPath) {
+        const localBranch = gitClient.get().status?.branch || 'HEAD';
+        if (this.cb.onOpenMerge) {
+          addItem('gitMerge', 'Resolver Merge (Lado a Lado)', () => this.cb.onOpenMerge!(wsPath));
+        }
+        if (this.cb.onQuickAcceptMerge) {
+          addItem('check', `Aceitar alteração da branch ${localBranch} (local)`, () =>
+            this.cb.onQuickAcceptMerge!(wsPath, 'x'),
+          );
+          addItem('check', 'Aceitar alteração da branch incoming (remota)', () =>
+            this.cb.onQuickAcceptMerge!(wsPath, 'y'),
+          );
+        }
+        addSep();
+      }
       addItem('fileDiff', 'Open Diff', () => {
         this.cb.onOpenDiff(repoPath, staged, wsPath || undefined);
       });

@@ -1,5 +1,11 @@
 import type { Extension } from '@codemirror/state';
 import type { GitChangedFile, GitOperationKind, GitStatusSnapshot } from '../../shared/gitTypes.js';
+import { api } from '../api.js';
+import {
+  acceptMergeSide,
+  hasMergeConflicts,
+  openMergeConflictModal,
+} from '../components/MergeConflictModal.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
 import { iconSvg } from '../icons.js';
 import { store } from '../state.js';
@@ -144,6 +150,50 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
   const sidebar = new GitSidebar(gitMount, modals, {
     onOpenFile: host.openFile,
     onOpenDiff: (repoPath, staged, wsPath) => openDiffTab(repoPath, staged, wsPath),
+    onOpenMerge: async (wsPath) => {
+      try {
+        const file = await api.readFile(wsPath);
+        if (!hasMergeConflicts(file.content)) {
+          host.notify(`No conflict markers found in ${wsPath}.`);
+          host.openFile(wsPath);
+          return;
+        }
+        openMergeConflictModal({
+          filePath: wsPath,
+          content: file.content,
+          onAcceptMerge: async (merged) => {
+            await api.writeFile(wsPath, merged);
+            await gitClient.runOperation('add', { mode: 'files', paths: [wsPath] }).catch(() => {});
+            host.notify(`Merge aceito, salvo e marcado como resolvido (staged) em ${wsPath}.`);
+            host.onWorkspaceMutated();
+            void gitClient.refreshAll();
+          },
+        });
+      } catch (err) {
+        host.notify(`Failed to open Merge Resolver: ${(err as Error).message}`);
+      }
+    },
+    onQuickAcceptMerge: async (wsPath, side) => {
+      try {
+        const file = await api.readFile(wsPath);
+        if (!hasMergeConflicts(file.content)) {
+          host.notify(`No conflict markers found in ${wsPath}.`);
+          return;
+        }
+        const merged = acceptMergeSide(file.content, side);
+        await api.writeFile(wsPath, merged);
+        await gitClient.runOperation('add', { mode: 'files', paths: [wsPath] }).catch(() => {});
+        host.notify(
+          side === 'x'
+            ? `Alteração da branch local aceita e marcada como resolvida em ${wsPath}.`
+            : `Alteração da branch incoming aceita e marcada como resolvida em ${wsPath}.`,
+        );
+        host.onWorkspaceMutated();
+        void gitClient.refreshAll();
+      } catch (err) {
+        host.notify(`Merge accept failed: ${(err as Error).message}`);
+      }
+    },
     onNotify: host.notify,
     onWorkspaceMutated: host.onWorkspaceMutated,
   });

@@ -20,6 +20,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "check:security": "node scripts/check-sensitive-data.mjs --all",
     "check:staged": "node scripts/check-sensitive-data.mjs --staged",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "demo:react": "node tests/e2e/demo-eddy-react.mjs --headed",
     "hooks:install": "git config core.hooksPath .githooks",
     "start": "node dist/server/cli.js ."
   },
@@ -60,6 +62,7 @@
     "@types/katex": "^0.16.8",
     "@types/node": "^22.13.0",
     "@types/ws": "^8.5.14",
+    "playwright": "^1.66.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vite": "^6.2.0"

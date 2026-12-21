@@ -453,7 +453,7 @@ export class JiraIssueView {
         : '');
     // Build authenticated proxy URL map for Jira attachments (images in description/comments + attachments card)
     const tokenParam = encodeURIComponent(
-      (window as unknown as { __EDDY_TOKEN__?: string }).__EDDY_TOKEN__ ||
+      sessionStorage.getItem('eddy_token') ||
         new URLSearchParams(window.location.search).get('token') ||
         '',
     );
@@ -461,7 +461,7 @@ export class JiraIssueView {
     const attachments = issue.attachments || [];
     for (const att of attachments) {
       if (att.filename && att.content) {
-        const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
+        const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
         attachmentUrlMap.set(att.filename.toLowerCase(), proxyUrl);
       }
     }
@@ -477,7 +477,7 @@ export class JiraIssueView {
               <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
                 ${attachments
                   .map((att) => {
-                    const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
+                    const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
                     const isImg = att.mimeType.startsWith('image/');
                     const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
                     return `
@@ -934,10 +934,10 @@ export class JiraIssueView {
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         const base64 = btoa(bin);
         const token =
-          (window as unknown as { __EDDY_TOKEN__?: string }).__EDDY_TOKEN__ ||
+          sessionStorage.getItem('eddy_token') ||
           new URLSearchParams(window.location.search).get('token') ||
           '';
-        const resp = await fetch(`/api/plugins/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
+        const resp = await fetch(`/api/plugins/run/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

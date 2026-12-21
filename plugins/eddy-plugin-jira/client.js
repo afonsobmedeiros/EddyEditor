@@ -1392,13 +1392,13 @@ var JiraIssueView = class {
     const exceedsLimit = sortedComments.length > COMMENT_MAX && !hasMoreToLoad;
     const commentsFooterHtml = (hasMoreToLoad ? `<button type="button" class="jira-btn" id="jira-v-load-more-comments" style="margin-bottom:10px">Load more comments (${Math.min(COMMENT_PAGE, cappedComments.length - shownCount)})</button>` : "") + (exceedsLimit ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos coment\xE1rios dever\xE1 ser visualizado no site.</div>` : "");
     const tokenParam = encodeURIComponent(
-      window.__EDDY_TOKEN__ || new URLSearchParams(window.location.search).get("token") || ""
+      sessionStorage.getItem("eddy_token") || new URLSearchParams(window.location.search).get("token") || ""
     );
     const attachmentUrlMap = /* @__PURE__ */ new Map();
     const attachments = issue.attachments || [];
     for (const att of attachments) {
       if (att.filename && att.content) {
-        const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
+        const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
         attachmentUrlMap.set(att.filename.toLowerCase(), proxyUrl);
       }
     }
@@ -1410,7 +1410,7 @@ var JiraIssueView = class {
             <div class="jira-card-body">
               <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
                 ${attachments.map((att) => {
-      const proxyUrl = `/api/plugins/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
+      const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
       const isImg = att.mimeType.startsWith("image/");
       const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
       return `
@@ -1810,8 +1810,8 @@ ${sel}
         let bin = "";
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         const base64 = btoa(bin);
-        const token = window.__EDDY_TOKEN__ || new URLSearchParams(window.location.search).get("token") || "";
-        const resp = await fetch(`/api/plugins/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
+        const token = sessionStorage.getItem("eddy_token") || new URLSearchParams(window.location.search).get("token") || "";
+        const resp = await fetch(`/api/plugins/run/jira/issue/${encodeURIComponent(issue.key)}/attachments`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

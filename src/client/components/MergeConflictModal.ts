@@ -91,6 +91,14 @@ export function parseMergeConflicts(content: string): ParsedConflictFile {
   return { segments, hunks };
 }
 
+export function acceptMergeSide(content: string, side: 'x' | 'y'): string {
+  const parsed = parseMergeConflicts(content);
+  for (const h of parsed.hunks) {
+    h.selectionOrder = [side];
+  }
+  return buildMergedContent(parsed);
+}
+
 export function buildMergedContent(parsed: ParsedConflictFile): string {
   const out: string[] = [];
   for (const seg of parsed.segments) {
@@ -127,9 +135,13 @@ export function openMergeConflictModal(opts: {
 
   const modal = document.createElement('div');
   modal.className = 'merge-modal';
+  let currentMergedText = buildMergedContent(parsed);
 
-  const render = () => {
-    const mergedText = buildMergedContent(parsed);
+  const render = (resetManual = true) => {
+    if (resetManual) {
+      currentMergedText = buildMergedContent(parsed);
+    }
+    const mergedText = currentMergedText;
     modal.innerHTML = `
       <div class="merge-modal-header">
         <div>
@@ -181,10 +193,15 @@ export function openMergeConflictModal(opts: {
           .join('')}
       </div>
       <div class="merge-preview-section">
-        <div class="merge-preview-header">Resultado do Merge (preview)</div>
-        <pre class="merge-preview-code">${esc(mergedText)}</pre>
+        <div class="merge-preview-header">Resultado do Merge (editável)</div>
+        <textarea class="merge-preview-code merge-preview-editable" id="merge-preview-editor" spellcheck="false">${esc(mergedText)}</textarea>
       </div>
     `;
+
+    const previewEditor = modal.querySelector('#merge-preview-editor') as HTMLTextAreaElement | null;
+    previewEditor?.addEventListener('input', () => {
+      currentMergedText = previewEditor.value;
+    });
 
     modal.querySelector('#merge-close')?.addEventListener('click', () => backdrop.remove());
     modal.querySelector('#merge-all-x')?.addEventListener('click', () => {
@@ -196,7 +213,7 @@ export function openMergeConflictModal(opts: {
       render();
     });
     modal.querySelector('#merge-accept')?.addEventListener('click', () => {
-      opts.onAcceptMerge(buildMergedContent(parsed));
+      opts.onAcceptMerge(currentMergedText);
       backdrop.remove();
     });
 

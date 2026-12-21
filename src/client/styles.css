@@ -3312,3 +3312,15 @@ body.terminal-dock-dragging {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.merge-preview-editable {
+  width: 100%;
+  min-height: 120px;
+  max-height: 220px;
+  resize: vertical;
+  border: none;
+  outline: none;
+  background: var(--bg);
+  color: var(--fg);
+  box-sizing: border-box;
+}

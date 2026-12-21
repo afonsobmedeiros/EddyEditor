@@ -351,3 +351,14 @@ Use `git checkout <tag>` to inspect or `git reset --hard <tag>` to roll back to 
 - **Keyboard Shortcut Customizer:** Remap shortcuts declaratively via `config.keybindings`.
 - **Multi-Tab Split Groups:** Independent tab bars per split pane.
 - **Markdown External Image Blocker (Opt-in):** Setting to block remote `https://` images inside Markdown Preview for strict air-gapped reading.
+
+---
+
+## Checkpoint — 2026-12-18 (Merge Integrado + Esteira de Testes/Playwright + Jira Imagens)
+
+- **Merge Conflict Resolver integrado ao Git (`src/client/components/MergeConflictModal.ts`, `src/client/git/GitSidebar.ts`, `src/client/git/index.ts`):**
+  - Clique em arquivos em conflito (`!`) no painel Git abre direto o Merge lado a lado com checkboxes ordenados (`[#1]`, `[#2]`), preview editável, auto-stage (`git add`) ao aceitar e menu de contexto com o nome real da branch local.
+- **Esteira de Testes & Demonstração:**
+  - Demonstrações automatizadas com Playwright (`playwright` + Chromium; `tests/e2e/demo-merge.mjs`).
+- **Plugin Jira (`plugins/eddy-plugin-jira/`):**
+  - Corrigidos dois pontos que impediam renderização de imagens/anexos: leitura do token em `sessionStorage.getItem('eddy_token')` e prefixo correto `/api/plugins/run/jira/...`.
