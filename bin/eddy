@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # EddyEditor POSIX CLI shim — enables running `eddy .` natively inside WSL
-# by sharing the Windows Eddy installation via /mnt/<drive>/...
+# with an automatic first-run dependency check & installer wizard.
 set -e
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -12,11 +12,167 @@ if [ ! -f "$CLI_JS" ]; then
   exit 1
 fi
 
-if command -v node >/dev/null 2>&1; then
-  exec node "$CLI_JS" "$@"
-elif [ -x "$HOME/.eddy/runtime/node/bin/node" ]; then
-  exec "$HOME/.eddy/runtime/node/bin/node" "$CLI_JS" "$@"
-else
-  echo "[eddy] Node.js not found inside WSL. Install Node.js in your Linux distro (e.g. 'sudo apt install nodejs' or nvm)." >&2
+is_wsl() {
+  [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${WSL_INTEROP:-}" ] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null
+}
+
+find_node() {
+  if command -v node >/dev/null 2>&1; then
+    command -v node
+    return 0
+  fi
+  if [ -x "$HOME/.eddy/runtime/node/bin/node" ]; then
+    echo "$HOME/.eddy/runtime/node/bin/node"
+    return 0
+  fi
+  return 1
+}
+
+print_eddy_banner() {
+  cat <<'EOF'
+
+  ███████╗██████╗ ██████╗ ██╗   ██╗
+  ██╔════╝██╔══██╗██╔══██╗╚██╗ ██╔╝
+  █████╗  ██║  ██║██║  ██║ ╚████╔╝ 
+  ██╔══╝  ██║  ██║██║  ██║  ╚██╔╝  
+  ███████╗██████╔╝██████╔╝   ██║   
+  ╚══════╝╚═════╝ ╚═════╝    ╚═╝   
+       EddY Editor — WSL Setup
+
+EOF
+}
+
+run_wsl_first_time_setup() {
+  DISTRO="${WSL_DISTRO_NAME:-WSL}"
+  FLAG_DIR="$HOME/.eddy"
+  FLAG_FILE="$FLAG_DIR/.wsl-initialized"
+
+  print_eddy_banner
+  echo "  Primeira execução detectada no WSL ($DISTRO)."
+  echo "  Validando dependências necessárias para rodar o EddY nativamente no Linux..."
+  echo ""
+
+  MISSING_PKGS=""
+  MISSING_COUNT=0
+
+  check_dep() {
+    DEP_CMD="$1"
+    DEP_LABEL="$2"
+    DEP_PKG="$3"
+    DEP_REQ="$4"
+    if command -v "$DEP_CMD" >/dev/null 2>&1; then
+      VER="$("$DEP_CMD" --version 2>/dev/null | head -n 1 || true)"
+      printf "  [ OK ] %-12s %s\n" "$DEP_LABEL" "$VER"
+    elif [ "$DEP_CMD" = "node" ] && [ -x "$HOME/.eddy/runtime/node/bin/node" ]; then
+      VER="$("$HOME/.eddy/runtime/node/bin/node" --version 2>/dev/null | head -n 1 || true)"
+      printf "  [ OK ] %-12s %s (local runtime)\n" "$DEP_LABEL" "$VER"
+    else
+      printf "  [ !! ] %-12s AUSENTE (%s)\n" "$DEP_LABEL" "$DEP_REQ"
+      MISSING_PKGS="$MISSING_PKGS $DEP_PKG"
+      MISSING_COUNT=$((MISSING_COUNT + 1))
+    fi
+  }
+
+  check_dep "node" "Node.js" "nodejs" "Obrigatório"
+  check_dep "npm" "npm" "npm" "Recomendado"
+  check_dep "git" "Git" "git" "Recomendado"
+  check_dep "curl" "curl" "curl" "Recomendado"
+  check_dep "python3" "Python 3" "python3" "Opcional"
+
+  echo ""
+
+  if [ "$MISSING_COUNT" -gt 0 ]; then
+    printf "  Deseja instalar automaticamente as dependências ausentes (%s)? [S/n]: " "$(echo "$MISSING_PKGS" | sed 's/^ //')"
+    read -r ANSWER || ANSWER="n"
+    case "$ANSWER" in
+      ""|s|S|sim|SIM|y|Y|yes|YES)
+        echo ""
+        echo "  [eddy:wsl] Instalando dependências..."
+        if command -v apt-get >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y $MISSING_PKGS || true
+        elif command -v dnf >/dev/null 2>&1; then
+          sudo dnf install -y $MISSING_PKGS || true
+        elif command -v pacman >/dev/null 2>&1; then
+          sudo pacman -Sy --noconfirm $MISSING_PKGS || true
+        elif command -v apk >/dev/null 2>&1; then
+          sudo apk add --no-cache $MISSING_PKGS || true
+        else
+          echo "  [eddy:wsl] Gerenciador de pacotes não reconhecido. Instale manualmente:$MISSING_PKGS" >&2
+        fi
+        echo ""
+        ;;
+      *)
+        echo "  [eddy:wsl] Instalação automática pulada pelo usuário."
+        echo ""
+        ;;
+    esac
+  else
+    echo "  Todas as dependências já estão instaladas!"
+    echo ""
+  fi
+
+  if find_node >/dev/null 2>&1; then
+    mkdir -p "$FLAG_DIR"
+    printf "initialized_at=%s\ndistro=%s\n" "$(date -Iseconds 2>/dev/null || date)" "$DISTRO" > "$FLAG_FILE"
+  fi
+}
+
+ensure_wsl_native_pty() {
+  ARCH="$(uname -m 2>/dev/null || echo x86_64)"
+  case "$ARCH" in
+    aarch64|arm64)
+      PTY_PKG="@lydell/node-pty-linux-arm64"
+      PTY_TAR="node-pty-linux-arm64"
+      ;;
+    *)
+      PTY_PKG="@lydell/node-pty-linux-x64"
+      PTY_TAR="node-pty-linux-x64"
+      ;;
+  esac
+  PTY_VER="1.2.0-beta.18"
+  WSL_NATIVE_DIR="$HOME/.eddy/wsl-native"
+  TARGET_DIR="$WSL_NATIVE_DIR/node_modules/$PTY_PKG"
+  export NODE_PATH="$WSL_NATIVE_DIR/node_modules${NODE_PATH:+:$NODE_PATH}"
+
+  if [ -d "$EDDY_ROOT/node_modules/$PTY_PKG" ] || [ -f "$TARGET_DIR/package.json" ]; then
+    return 0
+  fi
+
+  echo "  [eddy:wsl] Baixando binário nativo Linux do terminal ($PTY_PKG@$PTY_VER)..."
+  mkdir -p "$TARGET_DIR"
+  TAR_URL="https://registry.npmjs.org/${PTY_PKG}/-/${PTY_TAR}-${PTY_VER}.tgz"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$TAR_URL" | tar -xz -C "$TARGET_DIR" --strip-components=1 || {
+      rm -rf "$TARGET_DIR"
+      echo "  [eddy:wsl] Falha ao baixar $PTY_PKG de $TAR_URL" >&2
+      return 1
+    }
+  else
+    echo "  [eddy:wsl] curl não encontrado para baixar $PTY_PKG." >&2
+    return 1
+  fi
+}
+
+# Only run the first-time dependency wizard inside WSL (never on native Linux)
+if is_wsl; then
+  FORCE_WSL_SETUP=0
+  for arg in "$@"; do
+    if [ "$arg" = "--wsl-setup" ]; then
+      FORCE_WSL_SETUP=1
+    fi
+  done
+
+  if [ "$FORCE_WSL_SETUP" -eq 1 ] || [ ! -f "$HOME/.eddy/.wsl-initialized" ] || ! find_node >/dev/null 2>&1; then
+    run_wsl_first_time_setup
+  fi
+
+  ensure_wsl_native_pty
+fi
+
+NODE_BIN="$(find_node || true)"
+if [ -z "$NODE_BIN" ]; then
+  echo "[eddy] Node.js não encontrado. Instale o Node.js no WSL e execute 'eddy .' novamente." >&2
   exit 1
 fi
+
+exec "$NODE_BIN" "$CLI_JS" "$@"
