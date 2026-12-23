@@ -9,6 +9,7 @@ import {
   listDocumentationSections,
   searchDocumentations,
 } from '../docsService.js';
+import { GitService } from '../git/gitService.js';
 import { getChatSecretEnvMap, redactChatSecrets } from './secrets.js';
 
 export interface AgentToolSchema {
@@ -151,6 +152,31 @@ export const AGENT_TOOL_SCHEMAS: AgentToolSchema[] = [
         action: { type: 'string', description: '"list" | "search" | "show" (default "list").' },
         query: { type: 'string', description: 'Search query (for "search") or doc ID like "editor:README.md" (for "show").' },
       },
+    },
+  },
+  {
+    name: 'git_status',
+    description: 'Return compact Git repository status (branch, ahead/behind, staged/unstaged/untracked files) without spawning a generic shell.',
+    kind: 'read',
+    requiresApprovalByDefault: false,
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'git_diff',
+    description: 'Return a bounded unified Git diff for a specific file (token-efficient, capped by maxLines).',
+    kind: 'read',
+    requiresApprovalByDefault: false,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path of the file to diff.' },
+        staged: { type: 'boolean', description: 'Diff staged changes instead of working tree (default false).' },
+        maxLines: { type: 'number', description: 'Maximum diff lines to return (default 150, max 400).' },
+      },
+      required: ['path'],
     },
   },
 ];
@@ -397,6 +423,10 @@ export class WorkspaceToolRegistry {
           return await this.execRunCommand(args, signal);
         case 'eddy_docs':
           return this.execEddyDocs(args);
+        case 'git_status':
+          return await this.execGitStatus();
+        case 'git_diff':
+          return await this.execGitDiff(args);
         default:
           return { ok: false, output: '', error: `Unknown tool: ${name}` };
       }
@@ -811,5 +841,30 @@ export class WorkspaceToolRegistry {
       (s) => `## ${s.title} (${s.kind})\n` + s.docs.map((d) => `- ${d.id}: ${d.title}`).join('\n'),
     );
     return { ok: true, output: lines.join('\n\n') };
+  }
+
+  private async execGitStatus(): Promise<ToolExecutionResult> {
+    const git = new GitService(this.root);
+    const st = await git.getStatus();
+    if (!st.isRepo) return { ok: true, output: 'Not a Git repository.' };
+    const header = `Branch: ${st.branch}${st.upstream ? ` (${st.upstream})` : ''} | ahead=${st.ahead} behind=${st.behind} | staged=${st.stagedCount} unstaged=${st.unstagedCount} untracked=${st.untrackedCount} conflicted=${st.conflictedCount}`;
+    const files = st.files.slice(0, 80).map((f) => `  ${f.displayCode} ${f.path}${f.staged ? ' [staged]' : ''}`);
+    if (st.files.length > 80) files.push(`  ... (+${st.files.length - 80} more files)`);
+    return { ok: true, output: [header, ...files].join('\n') };
+  }
+
+  private async execGitDiff(args: Record<string, unknown>): Promise<ToolExecutionResult> {
+    const filePath = typeof args.path === 'string' ? args.path.trim() : '';
+    if (!filePath) return { ok: false, output: '', error: 'Missing required parameter: path' };
+    const staged = args.staged === true;
+    const maxLines = Math.min(400, Math.max(20, Number(args.maxLines) || 150));
+    const git = new GitService(this.root);
+    const res = await git.getDiff(filePath, staged);
+    const lines = res.diff.split(/\r?\n/);
+    const out =
+      lines.length > maxLines
+        ? [...lines.slice(0, maxLines), `... (${lines.length - maxLines} more lines truncated)`].join('\n')
+        : res.diff;
+    return { ok: true, output: redactChatSecrets(out || '(no diff)') };
   }
 }

@@ -344,6 +344,26 @@ export class AiPanel {
         return;
       }
 
+      const applyBtn = target.closest<HTMLButtonElement>('[data-apply-id]');
+      if (applyBtn) {
+        const id = applyBtn.getAttribute('data-apply-id') || '';
+        const text = this.copyPayloads.get(id) ?? '';
+        const active = this.host.getActiveFileInfo();
+        if (text) {
+          if (!active) {
+            this.host.notify('Open an editable file first to apply code');
+            return;
+          }
+          if (!window.confirm(`Apply this code block to "${active.path}"? (You can still review or undo before saving)`)) {
+            return;
+          }
+          if (this.host.insertTextAtCursor(text)) {
+            this.host.notify(`Applied snippet to ${active.path}`);
+          }
+        }
+        return;
+      }
+
       const insertBtn = target.closest<HTMLButtonElement>('.ai-insert-btn');
       if (insertBtn) {
         const id = insertBtn.getAttribute('data-insert-id') || '';
@@ -1755,11 +1775,15 @@ export class AiPanel {
     };
 
     let usageText = '';
+    let highUsage = false;
     if (st.usage && st.usage.usedTokens > 0) {
       const prefix = st.usage.estimated ? '~' : '';
       usageText = st.usage.contextLimit
         ? `${prefix}${formatTokens(st.usage.usedTokens)} / ${formatTokens(st.usage.contextLimit)}`
         : `${prefix}${formatTokens(st.usage.usedTokens)} tok`;
+      if (st.usage.contextLimit && st.usage.usedTokens / st.usage.contextLimit >= 0.8) {
+        highUsage = true;
+      }
     }
 
     const canCompact = Boolean(st.activeChat && st.activeChat.messages.length > 2 && !st.streaming);
@@ -1773,10 +1797,10 @@ export class AiPanel {
         <button type="button" class="ai-footer-btn ${this.secretPopoverOpen ? 'active' : ''}" id="ai-btn-secret" title="${pt ? 'Enviar segredo de forma segura para o cofre criptografado (nunca salvo no chat ou enviado ao modelo)' : 'Securely add a secret to the encrypted vault (never saved in chat history or sent to the AI model)'}">${iconSvg('lock', 12)}<span>${escapeHtml(secretLabel)}</span></button>
       </div>
       <div class="ai-footer-right">
-        ${usageText ? `<span class="ai-usage-pill" title="Context window usage (tokens)">${escapeHtml(usageText)}</span>` : ''}
+        ${usageText ? `<span class="ai-usage-pill" style="${highUsage ? 'color:#f59e0b;border-color:#f59e0b' : ''}" title="Context window usage (tokens)${highUsage ? ' — >80%, consider compacting!' : ''}">${escapeHtml(usageText)}</span>` : ''}
         ${
           canCompact
-            ? `<button type="button" class="ai-footer-btn" id="ai-btn-compact" ${st.compacting ? 'disabled' : ''} title="Summarize older messages to free context window">${st.compacting ? 'Compacting…' : 'Compact'}</button>`
+            ? `<button type="button" class="ai-footer-btn" id="ai-btn-compact" style="${highUsage ? 'border-color:#f59e0b;color:#f59e0b' : ''}" ${st.compacting ? 'disabled' : ''} title="Summarize older messages to free context window">${st.compacting ? 'Compacting…' : highUsage ? 'Compact (!)' : 'Compact'}</button>`
             : ''
         }
       </div>
@@ -2061,7 +2085,15 @@ export class AiPanel {
       insertBtn.title = 'Insert snippet at cursor in active editor';
       insertBtn.textContent = 'Insert';
 
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'ai-insert-btn';
+      applyBtn.setAttribute('data-apply-id', uniqueId);
+      applyBtn.title = 'Apply snippet to active editor file';
+      applyBtn.textContent = 'Apply';
+
       copyBtn.parentElement?.insertBefore(actions, copyBtn);
+      actions.appendChild(applyBtn);
       actions.appendChild(insertBtn);
       actions.appendChild(copyBtn);
     });

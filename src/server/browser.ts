@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { BrowserConfig } from '../shared/types.js';
+import { getCurrentWslDistro, isRunningInsideWsl } from './wslService.js';
 
 export interface DetectedBrowser {
   id: string;
@@ -162,6 +163,20 @@ function resolveBrowserExecutable(input: string): { executable: string; isFirefo
 export function openInBrowser(url: string, config: BrowserConfig): { launched: boolean; detail: string } {
   if (config.mode === 'none') {
     return { launched: false, detail: 'Browser launch disabled (mode=none)' };
+  }
+
+  // Inside WSL: open the Windows host browser (WSL2 forwards 127.0.0.1 automatically!)
+  if (isRunningInsideWsl()) {
+    const distro = getCurrentWslDistro() || 'WSL';
+    const child = spawn('cmd.exe', ['/c', 'start', '', url], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+    return {
+      launched: true,
+      detail: `Opened Windows host browser from ${distro} (localhost forwarded)`,
+    };
   }
 
   // Custom browser mode: ignores OS default browser and launches configured executable directly

@@ -249,6 +249,10 @@ export function renderAiSettingsTab(
           <input type="checkbox" id="cfg-ai-auto-mcp" ${Boolean(draft.ai.autoApproveMcpTools) ? 'checked' : ''} />
           <span>Auto-approve MCP server tool calls</span>
         </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="cfg-ai-prefer-eddy" ${draft.ai.preferEddyToolsOverMcp !== false ? 'checked' : ''} />
+          <span>Prefer Eddy native tools &amp; CLI over external MCPs (save tokens)</span>
+        </label>
 
         <div class="form-field full" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <label class="checkbox-row" style="margin:0">
@@ -366,6 +370,7 @@ export function renderAiSettingsTab(
           <thead>
             <tr>
               <th style="width:46px">On</th>
+              <th style="width:84px" title="When checked, MCP schemas are NOT injected on every turn to save tokens">On-Demand</th>
               <th>Name</th>
               <th>Command</th>
               <th>Args</th>
@@ -375,12 +380,13 @@ export function renderAiSettingsTab(
           <tbody>
             ${
               draft.ai.mcpServers.length === 0
-                ? '<tr><td colspan="5" class="settings-hint" style="text-align:center;padding:10px">No MCP servers configured. Click "+ Add MCP Server" to add one.</td></tr>'
+                ? '<tr><td colspan="6" class="settings-hint" style="text-align:center;padding:10px">No MCP servers configured. Click "+ Add MCP Server" to add one.</td></tr>'
                 : draft.ai.mcpServers
                     .map(
                       (m) => `
                       <tr data-mcp-id="${escapeHtml(m.id)}">
                         <td><input type="checkbox" data-mcp-field="enabled" ${m.enabled !== false ? 'checked' : ''} /></td>
+                        <td style="text-align:center"><input type="checkbox" data-mcp-field="onDemand" ${m.onDemand ? 'checked' : ''} title="Skip automatic schema injection to save tokens" /></td>
                         <td><input type="text" class="ai-tbl-input" data-mcp-field="name" value="${escapeHtml(m.name)}" placeholder="my-mcp" /></td>
                         <td><input type="text" class="ai-tbl-input" data-mcp-field="command" value="${escapeHtml(m.command)}" placeholder="npx" /></td>
                         <td><input type="text" class="ai-tbl-input" data-mcp-field="args" value="${escapeHtml((m.args || []).join(' '))}" placeholder="-y @modelcontextprotocol/server-memory" /></td>
@@ -770,6 +776,11 @@ export function renderAiSettingsTab(
     onDraftMutated();
   });
 
+  container.querySelector<HTMLInputElement>('#cfg-ai-prefer-eddy')?.addEventListener('change', (e) => {
+    draft.ai.preferEddyToolsOverMcp = (e.target as HTMLInputElement).checked;
+    onDraftMutated();
+  });
+
   const permStatusEl = container.querySelector<HTMLElement>('#cfg-ai-notif-perm-status');
   const reqPermBtn = container.querySelector<HTMLButtonElement>('#cfg-ai-req-notif-perm');
   const refreshNotifPermUi = () => {
@@ -822,6 +833,7 @@ export function renderAiSettingsTab(
   const readMcpRow = (tr: HTMLTableRowElement): AiMcpServerConfig => {
     const id = tr.dataset.mcpId || `mcp-${Date.now().toString(36)}`;
     const enabled = Boolean(tr.querySelector<HTMLInputElement>('[data-mcp-field="enabled"]')?.checked);
+    const onDemand = Boolean(tr.querySelector<HTMLInputElement>('[data-mcp-field="onDemand"]')?.checked);
     const name = (tr.querySelector<HTMLInputElement>('[data-mcp-field="name"]')?.value || '').trim() || id;
     const command = (tr.querySelector<HTMLInputElement>('[data-mcp-field="command"]')?.value || '').trim();
     const argsRaw = (tr.querySelector<HTMLInputElement>('[data-mcp-field="args"]')?.value || '').trim();
@@ -831,6 +843,7 @@ export function renderAiSettingsTab(
       command,
       args: argsRaw ? argsRaw.split(/\s+/).filter(Boolean) : [],
       enabled,
+      onDemand,
     };
   };
 
@@ -860,6 +873,7 @@ export function renderAiSettingsTab(
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-memory'],
       enabled: true,
+      onDemand: true,
     });
     onDraftMutated();
     renderAiSettingsTab(container, draft, callbacks);

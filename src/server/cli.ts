@@ -21,6 +21,7 @@ import { startEddyServer, type WorkspaceRuntime, type WorkspaceSwitchOptions } f
 import { TerminalManager } from './terminalManager.js';
 import { startTrayIcon } from './tray.js';
 import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
+import { launchEddyInWsl, parseWslUncPath } from './wslService.js';
 import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
 
 const EDDY_VERSION = '0.6.0-beta.2';
@@ -119,6 +120,7 @@ Usage:
   eddy fs <tree|read|search> [args]   Token-efficient workspace inspection (--lines, --json)
   eddy git <status|diff|branches|ghost> [args] Structured Git & Ghost Repo CLI (--json)
   eddy http <file.http> [--block N]   Execute .http/.rest request blocks from CLI (--json)
+  eddy --wsl [distro] <linux-path>    Launch Eddy natively inside WSL (Windows -> WSL bridge)
   eddy plugin <list|create|install|remove|enable|disable|info> [args]
   eddy jira <action> [args] [options]
   eddy <plugin-command> [args]
@@ -183,6 +185,33 @@ async function main() {
   if (rawArgs[0] && rawArgs[0].toLowerCase() === 'http') {
     const code = await runHttpCli(rawArgs.slice(1), process.cwd());
     process.exit(code);
+  }
+  if (rawArgs[0] === '--wsl' || rawArgs[0] === 'wsl') {
+    const rest = rawArgs.slice(1);
+    let distro: string | undefined;
+    let linuxPath = '~';
+    let extraArgs: string[] = [];
+    if (rest.length >= 2 && !rest[0].startsWith('-') && !rest[0].startsWith('/')) {
+      distro = rest[0];
+      linuxPath = rest[1];
+      extraArgs = rest.slice(2);
+    } else if (rest.length >= 1 && !rest[0].startsWith('-')) {
+      linuxPath = rest[0];
+      extraArgs = rest.slice(1);
+    }
+    const code = await launchEddyInWsl({ distro, linuxPath, extraArgs });
+    process.exit(code);
+  }
+  if (process.platform === 'win32' && rawArgs[0]) {
+    const wslUnc = parseWslUncPath(rawArgs[0]);
+    if (wslUnc) {
+      const code = await launchEddyInWsl({
+        distro: wslUnc.distro,
+        linuxPath: wslUnc.linuxPath,
+        extraArgs: rawArgs.slice(1),
+      });
+      process.exit(code);
+    }
   }
   if (rawArgs[0] && (rawArgs[0].toLowerCase() === 'doc' || rawArgs[0].toLowerCase() === 'docs' || rawArgs[0].toLowerCase() === 'eddydoc')) {
     const subArgs = rawArgs.slice(1);

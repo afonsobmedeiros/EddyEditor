@@ -174,6 +174,10 @@ export interface EddyConfig {
   python: PythonConfig;
   debug: DebugConfig;
   ai: AiConfig;
+  git?: {
+    ghostRepoEnabled?: boolean;
+    showUntrackedWorktree?: boolean;
+  };
   jira?: JiraConfig;
   plugins: PluginsConfig;
   terminal: TerminalConfig;
@@ -441,6 +445,8 @@ export interface WorkspaceBootstrap {
   initialFile?: string;
   platform: string;
   isElevated?: boolean;
+  /** Present when Eddy server is running natively inside a WSL Linux distribution (e.g. "Ubuntu") */
+  wslDistro?: string;
   capabilities?: EnvironmentCapabilities;
   recentWorkspaces?: RecentWorkspaceEntry[];
   defaultCloneDir?: string;

@@ -1,6 +1,7 @@
 import type { GhostFileInfo, GhostTrackedFileStatus } from '../../shared/gitTypes.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg } from '../icons.js';
+import { store } from '../state.js';
 import { gitClient, type GitStoreState } from './gitClient.js';
 
 function esc(s: string): string {
@@ -75,8 +76,15 @@ export class UntrackedWorktree {
   }
 
   private render(st: GitStoreState) {
+    const cfgGit = store.get().config?.git;
+    const enabled = cfgGit?.ghostRepoEnabled !== false && cfgGit?.showUntrackedWorktree !== false;
     const ghost = st.ghost;
     const files = ghost?.files || [];
+    if (!enabled || files.length === 0) {
+      this.root.style.display = 'none';
+      return;
+    }
+    this.root.style.display = '';
     const pendingCount = files.filter((f) => f.status === 'new' || f.status === 'modified').length;
 
     const treeHtml =

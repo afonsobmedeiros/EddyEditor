@@ -2,6 +2,7 @@ import type { GitChangedFile, GitOperationKind } from '../../shared/gitTypes.js'
 import { api } from '../api.js';
 import { detectLanguage } from '../editor/languages.js';
 import { fileTypeIcon, iconSvg, type IconName } from '../icons.js';
+import { store } from '../state.js';
 import { gitClient, type GitStoreState } from './gitClient.js';
 import type { GitModals } from './GitOperationModal.js';
 import { GIT_OPERATION_GROUPS } from './gitOperationsMeta.js';
@@ -913,6 +914,7 @@ export class GitSidebar {
   }
 
   private renderGhostSection(st: GitStoreState): string {
+    if (store.get().config?.git?.ghostRepoEnabled === false) return '';
     const ghost = st.ghost;
     const files = ghost?.files || [];
     const commits = ghost?.commits || [];

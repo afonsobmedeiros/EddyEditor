@@ -1892,6 +1892,18 @@ async function bootstrapApp() {
         : 'Eddy is running with root (elevated) privileges';
       adminBadgeEl.classList.remove('hidden');
     }
+    if (boot.wslDistro && adminBadgeEl?.parentElement) {
+      let wslBadge = document.getElementById('wsl-badge');
+      if (!wslBadge) {
+        wslBadge = document.createElement('span');
+        wslBadge.id = 'wsl-badge';
+        wslBadge.style.cssText =
+          'font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);margin-left:4px';
+        adminBadgeEl.insertAdjacentElement('afterend', wslBadge);
+      }
+      wslBadge.textContent = `WSL: ${boot.wslDistro}`;
+      wslBadge.title = `Eddy server running natively inside WSL (${boot.wslDistro})`;
+    }
     const welcomeRootEl = document.getElementById('welcome-root')!;
 
     if (!boot.hasWorkspace) {

@@ -77,10 +77,15 @@ export const DEFAULT_CONFIG: EddyConfig = {
     autoApproveCommands: false,
     autoApproveMcpTools: false,
     notifyWhenUnfocused: true,
+    preferEddyToolsOverMcp: true,
     mcpServers: [],
     systemPrompt:
       'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be concise, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
     profiles: [],
+  },
+  git: {
+    ghostRepoEnabled: true,
+    showUntrackedWorktree: true,
   },
   plugins: {
     enabled: true,

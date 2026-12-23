@@ -1,0 +1,22 @@
+#!/usr/bin/env sh
+# EddyEditor POSIX CLI shim — enables running `eddy .` natively inside WSL
+# by sharing the Windows Eddy installation via /mnt/<drive>/...
+set -e
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+EDDY_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+CLI_JS="$EDDY_ROOT/dist/server/cli.js"
+
+if [ ! -f "$CLI_JS" ]; then
+  echo "[eddy] dist/server/cli.js not found at $CLI_JS. Run 'npm run build' first." >&2
+  exit 1
+fi
+
+if command -v node >/dev/null 2>&1; then
+  exec node "$CLI_JS" "$@"
+elif [ -x "$HOME/.eddy/runtime/node/bin/node" ]; then
+  exec "$HOME/.eddy/runtime/node/bin/node" "$CLI_JS" "$@"
+else
+  echo "[eddy] Node.js not found inside WSL. Install Node.js in your Linux distro (e.g. 'sudo apt install nodejs' or nvm)." >&2
+  exit 1
+fi

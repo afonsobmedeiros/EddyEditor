@@ -31,6 +31,7 @@ import {
 import { detectEnvironmentCapabilities, isProcessElevated } from './environmentCapabilities.js';
 import { getLspInstallPlans, installManagedLsp } from './lspInstaller.js';
 import { detectInstalledShells } from './shells.js';
+import { getCurrentWslDistro, listWslDistros } from './wslService.js';
 import {
   discoverMonorepoProjects,
   findEnclosingGitRoot,
@@ -391,6 +392,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
             initialFile: runtime.initialFile,
             platform: process.platform,
             isElevated: isProcessElevated(),
+            wslDistro: getCurrentWslDistro(),
             capabilities: detectEnvironmentCapabilities(),
             recentWorkspaces: listRecentWorkspaces(),
             defaultCloneDir: getDefaultCloneDir(),
@@ -414,6 +416,12 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
         if (pathname === '/api/capabilities' && req.method === 'GET') {
           const refresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
           sendJson(res, 200, { capabilities: detectEnvironmentCapabilities(refresh) });
+          return;
+        }
+
+        if (pathname === '/api/wsl/distros' && req.method === 'GET') {
+          const wsl = await listWslDistros();
+          sendJson(res, 200, wsl);
           return;
         }
 

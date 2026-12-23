@@ -7,6 +7,12 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 ## [Unreleased]
 
 ### Adicionado (Added)
+- **Integração Nativa com WSL (`wslService.ts`, `bin/eddy`, `eddy --wsl`):** suporte a execução nativa do servidor Eddy dentro de distribuições WSL (ext4, Git, LSP, Debug e Terminal nativos no Linux) com abertura automática da janela no navegador do Windows via localhost forwarding, wrapper POSIX `bin/eddy` para rodar `eddy .` direto do terminal WSL, detecção automática de caminhos `\\wsl$\` / `\\wsl.localhost\`, endpoint `GET /api/wsl/distros` e badge `WSL: <distro>` na barra superior.
+- **IA — Economia de Tokens, Tools Nativas & CLI para IAs (`cliTools.ts`, `toolRegistry.ts`, `mcpClient.ts`):**
+  - **MCP Sob Demanda (`onDemand`):** servidores MCP podem omitir seus schemas por padrão para economizar tokens, com checkbox na tabela de MCP Servers em Settings.
+  - **Diretiva Eddy-First (`ai.preferEddyToolsOverMcp`):** orienta a IA a priorizar tools nativas (`eddy_docs`, `git_status`, `git_diff`, `read_file` por range) e o CLI local antes de MCPs externos.
+  - **Novos comandos CLI estruturados (`--json`):** `eddy doctor`, `eddy fs <tree|read|search>`, `eddy git <status|diff|branches|ghost>` e `eddy http <file.http>`.
+  - **UX no Chat de IA:** alerta preventivo de contexto (≥80%) no botão **Compact**, botão **Apply** nos blocos de código e correção do layout horizontal da tabela `Configured AI Models & Providers`.
 - **Plugin oficial `eddy-plugin-react` (`eddy-react`):** preview isolado de componentes React (painel embutido + popup destacável com `esbuild`, reload ao salvar, editor de props e toggles de viewport) e runner de mockup em navegador externo com servidor Fake API configurável (`tests/unit/eddy-react.test.mjs` + `npm run demo:react`).
 - **Central de Documentações (`Settings → Documentations`, `/eddydoc` e `eddy doc`):** novo serviço `docsService.ts` + endpoints `GET /api/docs`, `/api/docs/content` e `/api/docs/search` listando todas as documentações do núcleo (**Editor**) e de cada **Plugin** instalado, acessível na aba **Documentations** em Configurações, no chat de IA via `/eddydoc` e pelo CLI `eddy doc [list|show|search] [--json]`.
 - **Git Ghost Repo ("Not Tracked Files") & Untracked Worktree (`ghostRepoService.ts`, `UntrackedWorktree.ts`):** versionamento isolado de arquivos não rastreados em `~/.eddy/ghost-repos/<hash>/` (sem interferir no repositório Git principal) com seção **Not Tracked Files (Ghost Repo)** no painel Git e painel hierárquico **Untracked Worktree** no Explorer.
