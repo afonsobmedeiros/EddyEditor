@@ -1793,3 +1793,20 @@
     min-width: 160px;
   }
 }
+
+/* Prevent Configured AI Models table columns from squishing/clipping on narrower viewports */
+#cfg-ai-profiles-table {
+  min-width: 960px;
+  table-layout: auto;
+}
+#cfg-ai-profiles-table th,
+#cfg-ai-profiles-table td {
+  white-space: nowrap;
+}
+#cfg-ai-profiles-table td:nth-child(1) { min-width: 150px; }
+#cfg-ai-profiles-table td:nth-child(2) { min-width: 130px; }
+#cfg-ai-profiles-table td:nth-child(3) { min-width: 150px; }
+#cfg-ai-profiles-table td:nth-child(4) { min-width: 160px; }
+#cfg-ai-profiles-table td:nth-child(5) { min-width: 120px; }
+#cfg-ai-profiles-table td:nth-child(6) { min-width: 130px; }
+#cfg-ai-profiles-table td:nth-child(7) { min-width: 110px; }

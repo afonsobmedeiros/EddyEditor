@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ignore, { type Ignore } from 'ignore';
 import type { AiToolKind, EddyConfig } from '../../shared/types.js';
+import {
+  getDocumentationContent,
+  listDocumentationSections,
+  searchDocumentations,
+} from '../docsService.js';
 import { getChatSecretEnvMap, redactChatSecrets } from './secrets.js';
 
 export interface AgentToolSchema {
@@ -132,6 +137,20 @@ export const AGENT_TOOL_SCHEMAS: AgentToolSchema[] = [
         timeoutSeconds: { type: 'number', description: 'Command timeout in seconds (default 30, max 120).' },
       },
       required: ['command'],
+    },
+  },
+  {
+    name: 'eddy_docs',
+    description:
+      'List, search, or read Eddy Editor and Plugin documentation (token-efficient native tool). Actions: "list", "search", or "show".',
+    kind: 'read',
+    requiresApprovalByDefault: false,
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: '"list" | "search" | "show" (default "list").' },
+        query: { type: 'string', description: 'Search query (for "search") or doc ID like "editor:README.md" (for "show").' },
+      },
     },
   },
 ];
@@ -376,6 +395,8 @@ export class WorkspaceToolRegistry {
           return this.execWriteFile(args);
         case 'run_command':
           return await this.execRunCommand(args, signal);
+        case 'eddy_docs':
+          return this.execEddyDocs(args);
         default:
           return { ok: false, output: '', error: `Unknown tool: ${name}` };
       }
@@ -763,5 +784,32 @@ export class WorkspaceToolRegistry {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  private execEddyDocs(args: Record<string, unknown>): ToolExecutionResult {
+    const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list';
+    const query = typeof args.query === 'string' ? args.query.trim() : '';
+
+    if (action === 'show' || action === 'get') {
+      if (!query) return { ok: false, output: '', error: 'Missing doc ID in query.' };
+      const found = getDocumentationContent(query, this.root);
+      if (!found) return { ok: false, output: '', error: `Documentation not found: ${query}` };
+      const body = found.content.length > 18000 ? `${found.content.slice(0, 18000)}\n...[truncated]` : found.content;
+      return { ok: true, output: `# ${found.doc.title} (${found.doc.id})\n\n${body}` };
+    }
+
+    if (action === 'search') {
+      if (!query) return { ok: false, output: '', error: 'Missing search query.' };
+      const results = searchDocumentations(query, this.root);
+      if (results.length === 0) return { ok: true, output: `No Eddy docs matched "${query}".` };
+      const lines = results.slice(0, 10).map((r) => `[${r.doc.sectionTitle}] ${r.doc.id} — ${r.doc.title}\n  ${r.matches.slice(0, 2).join('\n  ')}`);
+      return { ok: true, output: lines.join('\n') };
+    }
+
+    const sections = listDocumentationSections(this.root);
+    const lines = sections.map(
+      (s) => `## ${s.title} (${s.kind})\n` + s.docs.map((d) => `- ${d.id}: ${d.title}`).join('\n'),
+    );
+    return { ok: true, output: lines.join('\n\n') };
   }
 }

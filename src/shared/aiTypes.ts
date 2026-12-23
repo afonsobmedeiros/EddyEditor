@@ -90,6 +90,8 @@ export interface AiMcpServerConfig {
   args: string[];
   env?: Record<string, string>;
   enabled: boolean;
+  /** When true, schemas are NOT injected on every turn to save tokens; only used when explicitly requested */
+  onDemand?: boolean;
 }
 
 export interface AiMcpServerStatus extends AiMcpServerConfig {

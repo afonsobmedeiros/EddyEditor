@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { BrowserMode, WsServerMessage } from '../shared/types.js';
 import { createAiPlugin } from './ai/index.js';
 import { openInBrowser } from './browser.js';
+import { runDoctorCli, runFsCli, runGitCli, runHttpCli } from './cliTools.js';
 import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
 import {
@@ -114,6 +115,10 @@ Usage:
   eddy [directory|file] [mode=app|mode=browser] [options]
   eddy shortcut                       Create a Desktop shortcut opening the Welcome Screen
   eddy doc [list|show|search] [args]  Browse & search Editor + Plugin docs (--json)
+  eddy doctor [--json]                Diagnose environment (Node, Git, LSPs, shells, capabilities)
+  eddy fs <tree|read|search> [args]   Token-efficient workspace inspection (--lines, --json)
+  eddy git <status|diff|branches|ghost> [args] Structured Git & Ghost Repo CLI (--json)
+  eddy http <file.http> [--block N]   Execute .http/.rest request blocks from CLI (--json)
   eddy plugin <list|create|install|remove|enable|disable|info> [args]
   eddy jira <action> [args] [options]
   eddy <plugin-command> [args]
@@ -162,6 +167,22 @@ async function main() {
     const created = await createDesktopShortcut();
     console.log(`[eddy] Desktop shortcut created: ${created.shortcutPath}`);
     process.exit(0);
+  }
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'doctor') {
+    const code = await runDoctorCli(rawArgs.slice(1), process.cwd());
+    process.exit(code);
+  }
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'fs') {
+    const code = await runFsCli(rawArgs.slice(1), process.cwd());
+    process.exit(code);
+  }
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'git') {
+    const code = await runGitCli(rawArgs.slice(1), process.cwd());
+    process.exit(code);
+  }
+  if (rawArgs[0] && rawArgs[0].toLowerCase() === 'http') {
+    const code = await runHttpCli(rawArgs.slice(1), process.cwd());
+    process.exit(code);
   }
   if (rawArgs[0] && (rawArgs[0].toLowerCase() === 'doc' || rawArgs[0].toLowerCase() === 'docs' || rawArgs[0].toLowerCase() === 'eddydoc')) {
     const subArgs = rawArgs.slice(1);

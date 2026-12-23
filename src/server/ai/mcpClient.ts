@@ -334,7 +334,7 @@ export class AiMcpManager {
     env: Array<{ name: string; value: string }>;
   }> {
     return this.configs
-      .filter((c) => c.enabled && c.command.trim())
+      .filter((c) => c.enabled && !c.onDemand && c.command.trim())
       .map((c) => ({
         name: c.name || c.id,
         command: resolveExecutableOnPath(c.command) || c.command.trim(),
@@ -362,7 +362,7 @@ export class AiMcpManager {
   }
 
   public async collectActiveTools(autoApproveMcp: boolean): Promise<ExposedMcpTool[]> {
-    const enabled = this.configs.filter((c) => c.enabled && c.command.trim());
+    const enabled = this.configs.filter((c) => c.enabled && !c.onDemand && c.command.trim());
     const exposed: ExposedMcpTool[] = [];
 
     for (const cfg of enabled) {

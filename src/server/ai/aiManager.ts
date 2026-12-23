@@ -724,9 +724,12 @@ export class AiManager {
     let reportedRealUsage = false;
     const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
     const secretsHint = buildChatSecretsPromptHint();
+    const eddyFirstHint =
+      '\nToken-efficiency directive: Prefer Eddy native tools (read_file with startLine/endLine, search_workspace, eddy_docs) and local Eddy CLI commands (eddy fs, eddy git, eddy doc, eddy doctor, eddy http --json) over external MCP tools whenever equivalent functionality exists.';
     const baseSystemPrompt =
       (this.config.ai?.systemPrompt ||
         'You are an expert software engineering assistant integrated into Eddy.') +
+      eddyFirstHint +
       rules.combinedPrompt +
       secretsHint;
     const workspaceHint = `\nWorkspace root: ${this.workspaceRoot}`;
