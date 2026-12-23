@@ -505,23 +505,23 @@ export class JiraIssueView {
             .map((cm) => {
               const isEditingThis = this.editingCommentId === cm.id;
               const actionsHtml =
-                canWrite && !isEditingThis
+                canComment && !isEditingThis
                   ? `<span style="margin-left:auto;display:inline-flex;gap:4px">
-                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px" data-edit-comment="${escapeAttr(cm.id)}" title="Edit comment">✏️</button>
-                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px;color:#f87171" data-delete-comment="${escapeAttr(cm.id)}" title="Delete comment">🗑️</button>
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px" data-edit-comment="${escapeHtml(cm.id)}" title="Edit comment">✏️</button>
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px;color:#f87171" data-delete-comment="${escapeHtml(cm.id)}" title="Delete comment">🗑️</button>
                     </span>`
                   : '';
               const bodyHtml = isEditingThis
                 ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
                     <textarea class="jira-comment-input" id="jira-v-edit-comment-input" rows="3">${escapeHtml(this.editingCommentDraft)}</textarea>
                     <div style="display:flex;gap:6px">
-                      <button type="button" class="jira-btn jira-btn-primary" id="jira-v-edit-comment-save" data-comment-id="${escapeAttr(cm.id)}">Save</button>
+                      <button type="button" class="jira-btn jira-btn-primary" id="jira-v-edit-comment-save" data-comment-id="${escapeHtml(cm.id)}">Save</button>
                       <button type="button" class="jira-btn" id="jira-v-edit-comment-cancel">Cancel</button>
                     </div>
                   </div>`
                 : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, 'Empty comment.', attachmentUrlMap)}</div>`;
               return `
-                <div class="jira-comment-item" data-comment-item="${escapeAttr(cm.id)}">
+                <div class="jira-comment-item" data-comment-item="${escapeHtml(cm.id)}">
                   <div class="jira-avatar">${escapeHtml(initials(cm.author.displayName))}</div>
                   <div class="jira-comment-content">
                     <div class="jira-comment-meta" style="display:flex;align-items:center;gap:6px">
@@ -942,6 +942,12 @@ export class JiraIssueView {
     });
 
     // Open attachment preview modal (image zoom / video player / code highlight / download Save-As)
+    const attachments = issue.attachments || [];
+    const tokenParam = encodeURIComponent(
+      sessionStorage.getItem('eddy_token') ||
+        new URLSearchParams(window.location.search).get('token') ||
+        '',
+    );
     this.container.querySelectorAll<HTMLButtonElement>('.jira-att-card').forEach((card) => {
       card.addEventListener('click', () => {
         const idx = Number(card.dataset.attIdx);

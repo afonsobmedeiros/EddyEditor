@@ -151,8 +151,14 @@ export interface AiConfig {
   includeActiveFileByDefault: boolean;
   /** Automatically load workspace/global rules files (AGENTS.md, .eddy/rules.md, ~/.eddy/rules.md) */
   loadRulesFiles: boolean;
-  /** Maximum tool-calling iterations per Agent turn (HTTP API providers) */
+  /** Maximum tool-calling iterations per Agent turn (0 = unlimited, default: 0) */
   maxAgentIterations: number;
+  /** Timeout in seconds for agent run_command tool (0 = unlimited, default: 0) */
+  commandTimeoutSeconds?: number;
+  /** Timeout in seconds for MCP server requests (0 = unlimited, default: 0) */
+  mcpTimeoutSeconds?: number;
+  /** Timeout in seconds for auxiliary AI requests like inline edit/compact (0 = unlimited, default: 0) */
+  requestTimeoutSeconds?: number;
   /** Automatically approve file write/edit tools without prompting */
   autoApproveEdits: boolean;
   /** Automatically approve shell command execution without prompting */

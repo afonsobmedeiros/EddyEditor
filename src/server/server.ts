@@ -847,6 +847,19 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   });
 
   const wss = new WebSocketServer({ noServer: true });
+  // Keep long-running AI/ACP/Debug WebSocket streams alive with a lightweight 25s ping
+  const wsHeartbeat = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.readyState === client.OPEN) {
+        try {
+          client.ping();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, 25_000);
+  wsHeartbeat.unref();
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');

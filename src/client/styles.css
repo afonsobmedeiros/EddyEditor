@@ -3324,3 +3324,22 @@ body.terminal-dock-dragging {
   color: var(--fg);
   box-sizing: border-box;
 }
+
+/* VS Code-style bottom-left Remote / WSL environment indicator */
+.status-remote-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  margin-left: -10px;
+  height: 100%;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  user-select: none;
+}
+.status-remote-pill.hidden {
+  display: none;
+}

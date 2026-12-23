@@ -222,7 +222,8 @@ export class AiManager {
     ].join('\n');
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), isCli ? 60_000 : 45_000);
+    const reqTimeoutSec = this.config.ai?.requestTimeoutSeconds ?? 0;
+    const timer = reqTimeoutSec > 0 ? setTimeout(() => controller.abort(), reqTimeoutSec * 1000) : null;
     let rawOutput = '';
 
     try {
@@ -255,7 +256,7 @@ export class AiManager {
         rawOutput = res.content;
       }
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     }
 
     const replacement = stripOuterCodeFences(rawOutput);
@@ -327,7 +328,8 @@ export class AiManager {
       const isLocal = chosen.provider === 'openai-compatible' && isLocalBaseUrl(chosen.baseUrl);
       if (resolvedKey.key || isLocal) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25_000);
+        const reqTimeoutSec = this.config.ai?.requestTimeoutSeconds ?? 0;
+        const timer = reqTimeoutSec > 0 ? setTimeout(() => controller.abort(), reqTimeoutSec * 1000) : null;
         try {
           const res = await this.runProviderStream({
             profile: chosen,
@@ -346,7 +348,7 @@ export class AiManager {
         } catch {
           // fall back to deterministic compaction
         } finally {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
         }
       }
     }
@@ -502,7 +504,8 @@ export class AiManager {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), isCli ? 45_000 : 20_000);
+    const reqTimeoutSec = this.config.ai?.requestTimeoutSeconds ?? 0;
+    const timeout = reqTimeoutSec > 0 ? setTimeout(() => controller.abort(), reqTimeoutSec * 1000) : null;
     try {
       const testProfile: AiModelProfile = {
         ...profile,
@@ -529,7 +532,7 @@ export class AiManager {
         latencyMs: Date.now() - start,
       };
     } finally {
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
     }
   }
 
@@ -845,7 +848,7 @@ export class AiManager {
           systemPrompt: `${baseSystemPrompt}${workspaceHint}`,
           initialMessages: providerMessages,
           workspaceRoot: this.workspaceRoot,
-          maxIterations: this.config.ai?.maxAgentIterations || 12,
+          maxIterations: this.config.ai?.maxAgentIterations ?? 0,
           toolRegistry: this.toolRegistry,
           mcpManager: this.mcpManager,
           mcpTools,

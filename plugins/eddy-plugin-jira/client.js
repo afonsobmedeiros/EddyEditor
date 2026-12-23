@@ -930,7 +930,7 @@ function openJiraAttachmentModal(opts) {
 function escapeHtml2(raw) {
   return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function escapeAttr2(raw) {
+function escapeAttr(raw) {
   return escapeHtml2(raw).replace(/'/g, "&#39;");
 }
 function sanitizeColor(raw) {
@@ -974,7 +974,7 @@ function renderInline(raw, attachmentUrlMap = activeAttachmentUrlMap) {
   s = s.replace(/\{\{([^}\n]+)\}\}/g, (_m, code) => hold(`<code>${escapeHtml2(code)}</code>`));
   s = s.replace(
     /\{anchor:([a-zA-Z0-9_-]+)\}/g,
-    (_m, name) => hold(`<span class="jira-wiki-anchor" id="jira-anchor-${escapeAttr2(name)}"></span>`)
+    (_m, name) => hold(`<span class="jira-wiki-anchor" id="jira-anchor-${escapeAttr(name)}"></span>`)
   );
   s = s.replace(/!([^!\s][^!\n]*?)!/g, (_m, inner) => {
     const [targetRaw, ...rest] = inner.split("|");
@@ -984,13 +984,13 @@ function renderInline(raw, attachmentUrlMap = activeAttachmentUrlMap) {
     const mappedUrl = attachmentUrlMap?.get(label.toLowerCase());
     const safeUrl = sanitizeUrl(target) || mappedUrl || null;
     if (safeUrl) {
-      const width = params.width && /^\d{2,4}(px|%)?$/.test(params.width) ? ` style="max-width:100%;width:${escapeAttr2(/^\d+$/.test(params.width) ? `${params.width}px` : params.width)}"` : "";
-      const alt = escapeAttr2(params.alt || label.split("/").pop() || "image");
-      return hold(`<img class="jira-wiki-img" src="${escapeAttr2(safeUrl)}" alt="${alt}" loading="lazy"${width} />`);
+      const width = params.width && /^\d{2,4}(px|%)?$/.test(params.width) ? ` style="max-width:100%;width:${escapeAttr(/^\d+$/.test(params.width) ? `${params.width}px` : params.width)}"` : "";
+      const alt = escapeAttr(params.alt || label.split("/").pop() || "image");
+      return hold(`<img class="jira-wiki-img" src="${escapeAttr(safeUrl)}" alt="${alt}" loading="lazy"${width} />`);
     }
     const suffix = params._default === "thumbnail" ? " (thumbnail)" : "";
     return hold(
-      `<span class="jira-wiki-attachment" title="Jira attachment: ${escapeAttr2(label)}">&#128444; ${escapeHtml2(label)}${escapeHtml2(suffix)}</span>`
+      `<span class="jira-wiki-attachment" title="Jira attachment: ${escapeAttr(label)}">&#128444; ${escapeHtml2(label)}${escapeHtml2(suffix)}</span>`
     );
   });
   s = s.replace(/\[([^\[\]\n]+)\]/g, (full, inner) => {
@@ -1005,7 +1005,7 @@ function renderInline(raw, attachmentUrlMap = activeAttachmentUrlMap) {
       const fname = inner.slice(1).trim();
       const mappedUrl = attachmentUrlMap?.get(fname.toLowerCase());
       if (mappedUrl) {
-        return hold(`<a class="jira-wiki-attachment" href="${escapeAttr2(mappedUrl)}" target="_blank" rel="noopener noreferrer">&#128206; ${escapeHtml2(fname)}</a>`);
+        return hold(`<a class="jira-wiki-attachment" href="${escapeAttr(mappedUrl)}" target="_blank" rel="noopener noreferrer">&#128206; ${escapeHtml2(fname)}</a>`);
       }
       return hold(`<span class="jira-wiki-attachment">&#128206; ${escapeHtml2(fname)}</span>`);
     }
@@ -1022,31 +1022,31 @@ function renderInline(raw, attachmentUrlMap = activeAttachmentUrlMap) {
       const safeUrl = sanitizeUrl(target);
       if (safeUrl) {
         return hold(
-          `<a href="${escapeAttr2(safeUrl)}" target="_blank" rel="noopener noreferrer">${renderInline(label || safeUrl)}</a>`
+          `<a href="${escapeAttr(safeUrl)}" target="_blank" rel="noopener noreferrer">${renderInline(label || safeUrl)}</a>`
         );
       }
       if (target.startsWith("#")) {
-        return hold(`<a href="#jira-anchor-${escapeAttr2(target.slice(1))}">${escapeHtml2(label || target)}</a>`);
+        return hold(`<a href="#jira-anchor-${escapeAttr(target.slice(1))}">${escapeHtml2(label || target)}</a>`);
       }
       return full;
     }
     const safeBare = sanitizeUrl(inner);
     if (safeBare) {
       const label = safeBare.replace(/^mailto:/i, "");
-      return hold(`<a href="${escapeAttr2(safeBare)}" target="_blank" rel="noopener noreferrer">${escapeHtml2(label)}</a>`);
+      return hold(`<a href="${escapeAttr(safeBare)}" target="_blank" rel="noopener noreferrer">${escapeHtml2(label)}</a>`);
     }
     return full;
   });
   s = s.replace(/(^|[\s(>])(https?:\/\/[^\s<>"')\]]+)/g, (_m, lead, url) => {
     const trimmed = url.replace(/[.,;:!?]+$/, "");
     const trail = url.slice(trimmed.length);
-    return `${lead}${hold(`<a href="${escapeAttr2(trimmed)}" target="_blank" rel="noopener noreferrer">${escapeHtml2(trimmed)}</a>`)}${trail}`;
+    return `${lead}${hold(`<a href="${escapeAttr(trimmed)}" target="_blank" rel="noopener noreferrer">${escapeHtml2(trimmed)}</a>`)}${trail}`;
   });
   s = s.replace(/\{color:([^}\n]+)\}([\s\S]*?)\{color\}/gi, (_m, colRaw, body) => {
     const col = sanitizeColor(colRaw);
     const innerHtml = renderInline(body);
     if (!col) return hold(innerHtml);
-    return hold(`<span class="jira-wiki-color" style="color:${escapeAttr2(col)}">${innerHtml}</span>`);
+    return hold(`<span class="jira-wiki-color" style="color:${escapeAttr(col)}">${innerHtml}</span>`);
   });
   s = escapeHtml2(s);
   s = s.replace(/\\\\/g, "<br />");
@@ -1244,7 +1244,7 @@ function renderBlocks(raw) {
     const params = parseMacroParams(paramStr);
     const title = params.title || "";
     const borderCol = params.bordercolor ? sanitizeColor(params.bordercolor) : null;
-    const styleAttr = borderCol ? ` style="border-left-color:${escapeAttr2(borderCol)}"` : "";
+    const styleAttr = borderCol ? ` style="border-left-color:${escapeAttr(borderCol)}"` : "";
     const titleHtml = title ? `<div class="jira-wiki-panel-title">${renderInline(title)}</div>` : "";
     const innerHtml = renderBlocks(String(body).trim());
     return holdBlock(`<div class="jira-wiki-panel"${styleAttr}>${titleHtml}<div class="jira-wiki-panel-body">${innerHtml}</div></div>`);
@@ -1676,26 +1676,26 @@ var JiraIssueView = class {
     const hasMoreToLoad = shownCount < cappedComments.length;
     const exceedsLimit = sortedComments.length > COMMENT_MAX && !hasMoreToLoad;
     const commentsFooterHtml = (hasMoreToLoad ? `<button type="button" class="jira-btn" id="jira-v-load-more-comments" style="margin-bottom:10px">Load more comments (${Math.min(COMMENT_PAGE, cappedComments.length - shownCount)})</button>` : "") + (exceedsLimit ? `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">O Restante dos coment\xE1rios dever\xE1 ser visualizado no site.</div>` : "");
-    const tokenParam2 = encodeURIComponent(
+    const tokenParam = encodeURIComponent(
       sessionStorage.getItem("eddy_token") || new URLSearchParams(window.location.search).get("token") || ""
     );
     const attachmentUrlMap = /* @__PURE__ */ new Map();
-    const attachments2 = issue.attachments || [];
-    for (const att of attachments2) {
+    const attachments = issue.attachments || [];
+    for (const att of attachments) {
       if (att.filename && att.content) {
-        const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam2 ? `&token=${tokenParam2}` : ""}`;
+        const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
         attachmentUrlMap.set(att.filename.toLowerCase(), proxyUrl);
       }
     }
-    const attachmentsCardHtml = attachments2.length > 0 ? `
+    const attachmentsCardHtml = attachments.length > 0 ? `
           <div class="jira-card">
             <div class="jira-card-header">
-              <span>Attachments (${attachments2.length})</span>
+              <span>Attachments (${attachments.length})</span>
             </div>
             <div class="jira-card-body">
               <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
-                ${attachments2.map((att, idx) => {
-      const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam2 ? `&token=${tokenParam2}` : ""}`;
+                ${attachments.map((att, idx) => {
+      const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ""}`;
       const isImg = att.mimeType.startsWith("image/");
       const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
       return `
@@ -1712,19 +1712,19 @@ var JiraIssueView = class {
         ` : "";
     const commentsListHtml = issue.comments.length > 0 ? cappedComments.slice(0, shownCount).map((cm) => {
       const isEditingThis = this.editingCommentId === cm.id;
-      const actionsHtml = canWrite && !isEditingThis ? `<span style="margin-left:auto;display:inline-flex;gap:4px">
-                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px" data-edit-comment="${escapeAttr(cm.id)}" title="Edit comment">\u270F\uFE0F</button>
-                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px;color:#f87171" data-delete-comment="${escapeAttr(cm.id)}" title="Delete comment">\u{1F5D1}\uFE0F</button>
+      const actionsHtml = canComment && !isEditingThis ? `<span style="margin-left:auto;display:inline-flex;gap:4px">
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px" data-edit-comment="${escapeHtml3(cm.id)}" title="Edit comment">\u270F\uFE0F</button>
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px;color:#f87171" data-delete-comment="${escapeHtml3(cm.id)}" title="Delete comment">\u{1F5D1}\uFE0F</button>
                     </span>` : "";
       const bodyHtml = isEditingThis ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
                     <textarea class="jira-comment-input" id="jira-v-edit-comment-input" rows="3">${escapeHtml3(this.editingCommentDraft)}</textarea>
                     <div style="display:flex;gap:6px">
-                      <button type="button" class="jira-btn jira-btn-primary" id="jira-v-edit-comment-save" data-comment-id="${escapeAttr(cm.id)}">Save</button>
+                      <button type="button" class="jira-btn jira-btn-primary" id="jira-v-edit-comment-save" data-comment-id="${escapeHtml3(cm.id)}">Save</button>
                       <button type="button" class="jira-btn" id="jira-v-edit-comment-cancel">Cancel</button>
                     </div>
                   </div>` : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, "Empty comment.", attachmentUrlMap)}</div>`;
       return `
-                <div class="jira-comment-item" data-comment-item="${escapeAttr(cm.id)}">
+                <div class="jira-comment-item" data-comment-item="${escapeHtml3(cm.id)}">
                   <div class="jira-avatar">${escapeHtml3(initials(cm.author.displayName))}</div>
                   <div class="jira-comment-content">
                     <div class="jira-comment-meta" style="display:flex;align-items:center;gap:6px">
@@ -2095,6 +2095,10 @@ ${sel}
         commentInput.setSelectionRange(start, start + replacement.length);
       });
     });
+    const attachments = issue.attachments || [];
+    const tokenParam = encodeURIComponent(
+      sessionStorage.getItem("eddy_token") || new URLSearchParams(window.location.search).get("token") || ""
+    );
     this.container.querySelectorAll(".jira-att-card").forEach((card) => {
       card.addEventListener("click", () => {
         const idx = Number(card.dataset.attIdx);
@@ -2340,7 +2344,7 @@ ${sel}
 };
 
 // plugins/eddy-plugin-jira/src/client/JiraSettingsTab.ts
-function escapeAttr3(s) {
+function escapeAttr2(s) {
   return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function escapeHtml4(s) {
@@ -2390,7 +2394,7 @@ function renderJiraSettingsTab(container, draft, opts) {
     `<option value="" ${!wf.aiProfileId ? "selected" : ""}>Usar perfil/CLI ativo do AI Chat</option>`,
     ...aiProfiles.map((p) => {
       const tag = p.provider === "cli-agent" ? `[CLI: ${p.cliCommand || p.cliPreset || "cli"}]` : `[${p.provider}]`;
-      return `<option value="${escapeAttr3(p.id)}" ${wf.aiProfileId === p.id ? "selected" : ""}>${escapeHtml4(tag)} ${escapeHtml4(p.name)}</option>`;
+      return `<option value="${escapeAttr2(p.id)}" ${wf.aiProfileId === p.id ? "selected" : ""}>${escapeHtml4(tag)} ${escapeHtml4(p.name)}</option>`;
     })
   ].join("");
   const vaultBadgeHtml = status?.vault ? `<span class="jira-vault-badge">${iconSvg("shield", 13)} Encrypted Vault: ${escapeHtml4(status.vault.algorithm.toUpperCase())} (${escapeHtml4(status.vault.keyProtection)})</span>` : `<span class="jira-vault-badge">${iconSvg("shield", 13)} Encrypted Vault: AES-256-GCM (OS-Protected Master Key)</span>`;
@@ -2408,7 +2412,7 @@ function renderJiraSettingsTab(container, draft, opts) {
       <div class="form-grid">
         <div class="form-field full">
           <label>Jira Base URL</label>
-          <input type="text" id="jira-cfg-url" value="${escapeAttr3(j.baseUrl || "")}" placeholder="https://jira.company.com or https://company.atlassian.net" />
+          <input type="text" id="jira-cfg-url" value="${escapeAttr2(j.baseUrl || "")}" placeholder="https://jira.company.com or https://company.atlassian.net" />
         </div>
 
         <div class="form-field">
@@ -2430,12 +2434,12 @@ function renderJiraSettingsTab(container, draft, opts) {
 
         <div class="form-field">
           <label>Email / Username (required only for Basic Auth)</label>
-          <input type="text" id="jira-cfg-email" value="${escapeAttr3(j.email || "")}" placeholder="user@company.com" />
+          <input type="text" id="jira-cfg-email" value="${escapeAttr2(j.email || "")}" placeholder="user@company.com" />
         </div>
 
         <div class="form-field">
           <label>Fallback Environment Variable</label>
-          <input type="text" id="jira-cfg-token-env" value="${escapeAttr3(j.tokenEnv || "JIRA_TOKEN")}" placeholder="JIRA_TOKEN" />
+          <input type="text" id="jira-cfg-token-env" value="${escapeAttr2(j.tokenEnv || "JIRA_TOKEN")}" placeholder="JIRA_TOKEN" />
         </div>
 
         <div class="form-field full" style="background:var(--bg-editor);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
@@ -2455,17 +2459,17 @@ function renderJiraSettingsTab(container, draft, opts) {
 
         <div class="form-field">
           <label>Default Project Key (optional)</label>
-          <input type="text" id="jira-cfg-project" value="${escapeAttr3(j.defaultProject || "")}" placeholder="e.g. PROJ, APP" />
+          <input type="text" id="jira-cfg-project" value="${escapeAttr2(j.defaultProject || "")}" placeholder="e.g. PROJ, APP" />
         </div>
 
         <div class="form-field">
           <label>Git Branch Prefix</label>
-          <input type="text" id="jira-cfg-branch-prefix" value="${escapeAttr3(j.branchPrefix || "feature/")}" placeholder="feature/" />
+          <input type="text" id="jira-cfg-branch-prefix" value="${escapeAttr2(j.branchPrefix || "feature/")}" placeholder="feature/" />
         </div>
 
         <div class="form-field full">
           <label>Default JQL Filter</label>
-          <input type="text" id="jira-cfg-jql" value="${escapeAttr3(j.defaultJql || "assignee = currentUser() ORDER BY updated DESC")}" />
+          <input type="text" id="jira-cfg-jql" value="${escapeAttr2(j.defaultJql || "assignee = currentUser() ORDER BY updated DESC")}" />
         </div>
 
         <div class="form-field">
@@ -2495,11 +2499,11 @@ function renderJiraSettingsTab(container, draft, opts) {
         <div class="form-grid">
           <div class="form-field full">
             <label>Status monitorados para o Badge e Notifica\xE7\xF5es (separados por v\xEDrgula)</label>
-            <input type="text" id="jira-cfg-badge-statuses" value="${escapeAttr3((j.badgeStatuses && j.badgeStatuses.length ? j.badgeStatuses : ["Backlog", "To Do"]).join(", "))}" placeholder="ex: Backlog, To Do, Open, A Fazer" />
+            <input type="text" id="jira-cfg-badge-statuses" value="${escapeAttr2((j.badgeStatuses && j.badgeStatuses.length ? j.badgeStatuses : ["Backlog", "To Do"]).join(", "))}" placeholder="ex: Backlog, To Do, Open, A Fazer" />
           </div>
           <div class="form-field full">
             <label>Status que representam &ldquo;In Progress&rdquo; \u2014 expandidos por padr\xE3o na barra lateral (separados por v\xEDrgula)</label>
-            <input type="text" id="jira-cfg-inprogress-statuses" value="${escapeAttr3((j.inProgressStatuses && j.inProgressStatuses.length ? j.inProgressStatuses : ["In Progress"]).join(", "))}" placeholder="ex: In Progress, Em Andamento, Doing, In Dev" />
+            <input type="text" id="jira-cfg-inprogress-statuses" value="${escapeAttr2((j.inProgressStatuses && j.inProgressStatuses.length ? j.inProgressStatuses : ["In Progress"]).join(", "))}" placeholder="ex: In Progress, Em Andamento, Doing, In Dev" />
           </div>
           <label class="checkbox-row">
             <input type="checkbox" id="jira-cfg-poll-enabled" ${j.pollEnabled !== false ? "checked" : ""} />
@@ -2546,7 +2550,7 @@ function renderJiraSettingsTab(container, draft, opts) {
           </div>
           <div class="form-field">
             <label>Comando CLI no Terminal (ex: claude, agy, gemini, codex)</label>
-            <input type="text" id="jira-wf-cli" value="${escapeAttr3(wf.cliCommand || "")}" placeholder="claude ou agy ou C:\\path\\to\\cli.exe" />
+            <input type="text" id="jira-wf-cli" value="${escapeAttr2(wf.cliCommand || "")}" placeholder="claude ou agy ou C:\\path\\to\\cli.exe" />
           </div>
           <label class="checkbox-row" style="align-self:end;padding-bottom:6px">
             <input type="checkbox" id="jira-wf-autodiscover-md" ${wf.autoDiscoverMdFiles !== false ? "checked" : ""} />
@@ -2554,32 +2558,32 @@ function renderJiraSettingsTab(container, draft, opts) {
           </label>
           <div class="form-field full">
             <label>Arquivos <code>.md</code> de contexto adicionais do projeto (separados por v\xEDrgula)</label>
-            <input type="text" id="jira-wf-md-files" value="${escapeAttr3((wf.projectMdFiles || []).join(", "))}" placeholder="ex: docs/architecture.md, docs/conventions.md, .eddy/rules.md" />
+            <input type="text" id="jira-wf-md-files" value="${escapeAttr2((wf.projectMdFiles || []).join(", "))}" placeholder="ex: docs/architecture.md, docs/conventions.md, .eddy/rules.md" />
           </div>
 
           <div class="form-field">
             <label>Branch Base</label>
-            <input type="text" id="jira-wf-base-branch" value="${escapeAttr3(wf.baseBranch || "develop")}" placeholder="develop / main / release" />
+            <input type="text" id="jira-wf-base-branch" value="${escapeAttr2(wf.baseBranch || "develop")}" placeholder="develop / main / release" />
           </div>
           <div class="form-field">
             <label>Padr\xE3o de Nome de Branch</label>
-            <input type="text" id="jira-wf-branch-pattern" value="${escapeAttr3(wf.branchPattern || "feature/{ID-TASK}-{slug-curto}")}" placeholder="feature/{ID-TASK}-{slug-curto}" />
+            <input type="text" id="jira-wf-branch-pattern" value="${escapeAttr2(wf.branchPattern || "feature/{ID-TASK}-{slug-curto}")}" placeholder="feature/{ID-TASK}-{slug-curto}" />
           </div>
           <div class="form-field full">
             <label>Padr\xE3o de Commit</label>
-            <input type="text" id="jira-wf-commit-pattern" value="${escapeAttr3(wf.commitPattern || "Conventional Commits -> feat({ID-TASK}): descri\xE7\xE3o imperativa em min\xFAsculo")}" />
+            <input type="text" id="jira-wf-commit-pattern" value="${escapeAttr2(wf.commitPattern || "Conventional Commits -> feat({ID-TASK}): descri\xE7\xE3o imperativa em min\xFAsculo")}" />
           </div>
           <div class="form-field">
             <label>Comando de Testes Unit\xE1rios/Integra\xE7\xE3o</label>
-            <input type="text" id="jira-wf-test-cmd" value="${escapeAttr3(wf.testCommand || "")}" placeholder="ex: dotnet test / npm test / pytest" />
+            <input type="text" id="jira-wf-test-cmd" value="${escapeAttr2(wf.testCommand || "")}" placeholder="ex: dotnet test / npm test / pytest" />
           </div>
           <div class="form-field">
             <label>Revisores Padr\xE3o de PR (opcional)</label>
-            <input type="text" id="jira-wf-reviewers" value="${escapeAttr3(wf.defaultReviewers || "")}" placeholder="ex: @tech-lead, @qa-owner" />
+            <input type="text" id="jira-wf-reviewers" value="${escapeAttr2(wf.defaultReviewers || "")}" placeholder="ex: @tech-lead, @qa-owner" />
           </div>
           <div class="form-field full">
             <label>Template / Padr\xE3o de PR</label>
-            <input type="text" id="jira-wf-pr-template" value="${escapeAttr3(wf.prTemplate || "Resumo t\xE9cnico, motiva\xE7\xE3o, como testar e checklist de impacto")}" />
+            <input type="text" id="jira-wf-pr-template" value="${escapeAttr2(wf.prTemplate || "Resumo t\xE9cnico, motiva\xE7\xE3o, como testar e checklist de impacto")}" />
           </div>
 
           <div class="form-field full" style="margin-top:4px">

@@ -200,6 +200,7 @@ function createLayout(): HTMLElement {
 
       <footer class="statusbar">
         <div class="status-left">
+          <span class="status-remote-pill hidden" id="status-remote" title="Remote Environment"></span>
           <span><span class="status-dot" id="ws-dot"></span><span id="ws-label">Connecting...</span></span>
           <button class="status-git-btn hidden" id="status-git" title="Git Source Control (Ctrl+Shift+G)"></button>
           <span id="status-file">No file open</span>
@@ -1903,6 +1904,19 @@ async function bootstrapApp() {
       }
       wslBadge.textContent = `WSL: ${boot.wslDistro}`;
       wslBadge.title = `Eddy server running natively inside WSL (${boot.wslDistro})`;
+    }
+    const statusRemoteEl = document.getElementById('status-remote');
+    if (statusRemoteEl) {
+      const remoteText = boot.wslDistro
+        ? `WSL: ${boot.wslDistro}`
+        : boot.remoteLabel || '';
+      if (remoteText) {
+        statusRemoteEl.textContent = `>< ${remoteText}`;
+        statusRemoteEl.title = `Connected to ${remoteText}`;
+        statusRemoteEl.classList.remove('hidden');
+      } else {
+        statusRemoteEl.classList.add('hidden');
+      }
     }
     const welcomeRootEl = document.getElementById('welcome-root')!;
 

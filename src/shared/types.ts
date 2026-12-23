@@ -447,6 +447,8 @@ export interface WorkspaceBootstrap {
   isElevated?: boolean;
   /** Present when Eddy server is running natively inside a WSL Linux distribution (e.g. "Ubuntu") */
   wslDistro?: string;
+  /** Optional remote environment label (e.g. SSH host or container) for bottom-left status indicator */
+  remoteLabel?: string;
   capabilities?: EnvironmentCapabilities;
   recentWorkspaces?: RecentWorkspaceEntry[];
   defaultCloneDir?: string;

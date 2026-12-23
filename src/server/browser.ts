@@ -168,6 +168,28 @@ export function openInBrowser(url: string, config: BrowserConfig): { launched: b
   // Inside WSL: open the Windows host browser (WSL2 forwards 127.0.0.1 automatically!)
   if (isRunningInsideWsl()) {
     const distro = getCurrentWslDistro() || 'WSL';
+    if (config.appMode !== false) {
+      const winAppBrowsers = [
+        '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe',
+        '/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+        '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+        '/mnt/c/Program Files/Microsoft/Edge/Application/msedge.exe',
+        '/mnt/c/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe',
+      ];
+      const foundExe = winAppBrowsers.find((p) => fs.existsSync(p));
+      if (foundExe) {
+        const args = [`--app=${url}`, ...(config.extraArgs || [])];
+        const child = spawn(foundExe, args, {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        return {
+          launched: true,
+          detail: `Launched Windows app window (${path.basename(foundExe)}) from ${distro}`,
+        };
+      }
+    }
     const child = spawn('cmd.exe', ['/c', 'start', '', url], {
       detached: true,
       stdio: 'ignore',

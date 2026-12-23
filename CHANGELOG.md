@@ -6,11 +6,17 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ## [Unreleased]
 
+---
+
+## [v0.7.0-beta.1] — 2026-12-23
+
+> **Full Changelog / Diff:** [`v0.6.0-beta.2...v0.7.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.6.0-beta.2...v0.7.0-beta.1)
+
 ### Adicionado (Added)
-- **Integração Nativa com WSL (`wslService.ts`, `bin/eddy`, `eddy --wsl`):** suporte a execução nativa do servidor Eddy dentro de distribuições WSL (ext4, Git, LSP, Debug e Terminal nativos no Linux) com abertura automática da janela no navegador do Windows via localhost forwarding, wrapper POSIX `bin/eddy` para rodar `eddy .` direto do terminal WSL, detecção automática de caminhos `\\wsl$\` / `\\wsl.localhost\`, endpoint `GET /api/wsl/distros` e badge `WSL: <distro>` na barra superior.
-- **IA — Economia de Tokens, Tools Nativas & CLI para IAs (`cliTools.ts`, `toolRegistry.ts`, `mcpClient.ts`):**
-  - **MCP Sob Demanda (`onDemand`):** servidores MCP podem omitir seus schemas por padrão para economizar tokens, com checkbox na tabela de MCP Servers em Settings.
-  - **Diretiva Eddy-First (`ai.preferEddyToolsOverMcp`):** orienta a IA a priorizar tools nativas (`eddy_docs`, `git_status`, `git_diff`, `read_file` por range) e o CLI local antes de MCPs externos.
+- **Integração Nativa com WSL (`wslService.ts`, `bin/eddy`, `eddy --wsl`):** execução nativa do servidor Eddy dentro de distribuições WSL (ext4, Git, LSP, Debug e Terminal nativos no Linux) com wizard de primeira execução (`~/.eddy/.wsl-initialized` + banner `EddY`), download automático de `@lydell/node-pty-linux-x64` via `curl | tar`, abertura automática em **App mode** no navegador Windows, indicador **`>< WSL: <distro>`** no canto inferior esquerdo da barra de status (e badge na Topbar), detecção de caminhos `\\wsl$\` / `\\wsl.localhost\` e endpoint `GET /api/wsl/distros`.
+- **IA — Limites Desativados por Padrão (`0`), WebSocket Heartbeat & Economia de Tokens:**
+  - `maxAgentIterations`, `commandTimeoutSeconds`, `mcpTimeoutSeconds` e `requestTimeoutSeconds` agora configuráveis com padrão `0` (ilimitado) + heartbeat WebSocket a cada 25s em `server.ts` para streams longos.
+  - **MCP Sob Demanda (`onDemand`)** + **Diretiva Eddy-First (`ai.preferEddyToolsOverMcp`)** + tools nativas somente-leitura (`eddy_docs`, `git_status`, `git_diff`, `read_file` por range) sem pedir aprovação indevida.
   - **Novos comandos CLI estruturados (`--json`):** `eddy doctor`, `eddy fs <tree|read|search>`, `eddy git <status|diff|branches|ghost>` e `eddy http <file.http>`.
   - **UX no Chat de IA:** alerta preventivo de contexto (≥80%) no botão **Compact**, botão **Apply** nos blocos de código e correção do layout horizontal da tabela `Configured AI Models & Providers`.
 - **Plugin oficial `eddy-plugin-react` (`eddy-react`):** preview isolado de componentes React (painel embutido + popup destacável com `esbuild`, reload ao salvar, editor de props e toggles de viewport) e runner de mockup em navegador externo com servidor Fake API configurável (`tests/unit/eddy-react.test.mjs` + `npm run demo:react`).

@@ -184,20 +184,23 @@ class McpStdioConnection {
   private request(
     method: string,
     params: Record<string, unknown>,
-    timeoutMs = 15_000,
+    timeoutMs = 0,
   ): Promise<unknown> {
     const id = this.rpcSeq++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) {
-          reject(new Error(`MCP request "${method}" timed out after ${timeoutMs}ms`));
-        }
-      }, timeoutMs);
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              if (this.pending.delete(id)) {
+                reject(new Error(`MCP request "${method}" timed out after ${timeoutMs}ms`));
+              }
+            }, timeoutMs)
+          : (null as unknown as ReturnType<typeof setTimeout>);
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.sendRaw({ jsonrpc: '2.0', id, method, params });
       } catch (err) {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         this.pending.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }

@@ -24,7 +24,7 @@ import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
 import { launchEddyInWsl, parseWslUncPath } from './wslService.js';
 import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
 
-const EDDY_VERSION = '0.6.0-beta.2';
+const EDDY_VERSION = '0.7.0-beta.1';
 
 interface ParsedArgs {
   target: string | null;
@@ -494,6 +494,13 @@ async function main() {
   }
 
   console.log('[eddy] Press Ctrl+C to stop (or right-click tray icon -> Quit Eddy).');
+
+  process.on('uncaughtException', (err) => {
+    console.error('[eddy] Uncaught exception (server kept alive):', err);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[eddy] Unhandled promise rejection (server kept alive):', reason);
+  });
 
   process.on('SIGINT', () => {
     void shutdown();

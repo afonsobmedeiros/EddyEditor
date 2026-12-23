@@ -394,6 +394,34 @@ export class WorkspaceToolRegistry {
       };
     }
 
+    if (name === 'eddy_docs') {
+      const action = typeof args.action === 'string' ? args.action : 'list';
+      const query = typeof args.query === 'string' ? args.query : '';
+      return {
+        title: query ? `Eddy Docs (${action}: ${query.slice(0, 48)})` : `Eddy Docs (${action})`,
+        kind: 'read',
+        requiresApproval: false,
+      };
+    }
+
+    if (name === 'git_status') {
+      return {
+        title: 'Git Status',
+        kind: 'read',
+        requiresApproval: false,
+      };
+    }
+
+    if (name === 'git_diff') {
+      const target = typeof args.path === 'string' ? args.path : '';
+      return {
+        title: target ? `Git Diff: ${target}` : 'Git Diff',
+        kind: 'read',
+        filePath: target || undefined,
+        requiresApproval: false,
+      };
+    }
+
     return {
       title: name,
       kind,
@@ -674,7 +702,11 @@ export class WorkspaceToolRegistry {
 
     const cwdArg = typeof args.cwd === 'string' ? args.cwd : '';
     const { absPath: cwd } = this.resolveSafePath(cwdArg);
-    const timeoutSec = Math.min(120, Math.max(2, Number(args.timeoutSeconds) || 30));
+    const rawTimeout =
+      typeof args.timeoutSeconds === 'number'
+        ? args.timeoutSeconds
+        : (this.config?.ai?.commandTimeoutSeconds ?? 0);
+    const timeoutSec = rawTimeout > 0 ? Math.max(2, rawTimeout) : 0;
 
     return new Promise((resolve) => {
       const shellExe = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
@@ -717,7 +749,7 @@ export class WorkspaceToolRegistry {
       const finish = (res: ToolExecutionResult) => {
         if (done) return;
         done = true;
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);
         resolve(res);
       };
@@ -733,14 +765,17 @@ export class WorkspaceToolRegistry {
       }
       signal.addEventListener('abort', onAbort, { once: true });
 
-      const timer = setTimeout(() => {
-        killTree();
-        finish({
-          ok: false,
-          output: redactChatSecrets(`${stdout}\n${stderr}`.trim()),
-          error: `Command timed out after ${timeoutSec}s.`,
-        });
-      }, timeoutSec * 1000);
+      const timer =
+        timeoutSec > 0
+          ? setTimeout(() => {
+              killTree();
+              finish({
+                ok: false,
+                output: redactChatSecrets(`${stdout}\n${stderr}`.trim()),
+                error: `Command timed out after ${timeoutSec}s.`,
+              });
+            }, timeoutSec * 1000)
+          : null;
 
       child.stdout.on('data', (d: Buffer) => {
         if (stdout.length < MAX_OUT) stdout += d.toString('utf8');

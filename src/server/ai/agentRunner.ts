@@ -68,7 +68,7 @@ export async function runHttpAgentLoop(opts: AgentLoopOptions): Promise<AgentLoo
   const conversation: ProviderConversationMessage[] = [...opts.initialMessages];
   const recordedTools: AiToolCallRecord[] = [];
   const sessionAlwaysApprovedKinds = new Set<string>();
-  const maxIter = Math.max(1, Math.min(30, opts.maxIterations || 12));
+  const maxIter = opts.maxIterations > 0 ? opts.maxIterations : Number.POSITIVE_INFINITY;
   const mcpToolMap = new Map<string, ExposedMcpTool>((opts.mcpTools || []).map((t) => [t.namespacedName, t]));
   const allToolSchemas = [...AGENT_TOOL_SCHEMAS, ...(opts.mcpTools || []).map((t) => t.schema)];
 
