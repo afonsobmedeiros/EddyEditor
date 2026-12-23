@@ -8,6 +8,7 @@ import type {
   EddyConfig,
 } from '../../shared/types.js';
 import { api } from '../api.js';
+import { getUiLanguage } from '../i18n.js';
 import { iconSvg } from '../icons.js';
 import { aiClient } from './aiClient.js';
 import { aiStore, type AiState } from './aiStore.js';
@@ -81,11 +82,15 @@ export class AiPanel {
   private filePickerInputEl!: HTMLInputElement;
   private filePickerListEl!: HTMLElement;
   private slashMenuEl!: HTMLElement;
+  private secretPopoverEl!: HTMLElement;
   private composerWrapEl!: HTMLElement;
   private imageInputEl!: HTMLInputElement;
   private textareaEl!: HTMLTextAreaElement;
   private sendBtnEl!: HTMLButtonElement;
   private composerFooterEl!: HTMLElement;
+  private secretPopoverOpen = false;
+  private chatSecretNames: string[] = [];
+  private chatSecretsLoaded = false;
 
   private slashMenuMode: 'none' | 'commands' | 'models' = 'none';
   private slashSelectedIndex = 0;
@@ -172,6 +177,7 @@ export class AiPanel {
 
       <div class="ai-composer-wrap" id="ai-composer-wrap">
         <div class="ai-slash-menu hidden" id="ai-slash-menu"></div>
+        <div class="ai-secret-popover hidden" id="ai-secret-popover"></div>
         <input type="file" id="ai-image-input" accept="image/*" multiple class="hidden ai-file-input-hidden" hidden />
         <div class="ai-context-bar" id="ai-context-bar">
           <div class="ai-file-picker hidden" id="ai-file-picker">
@@ -208,6 +214,7 @@ export class AiPanel {
     this.filePickerInputEl = this.panelEl.querySelector('#ai-file-picker-input')!;
     this.filePickerListEl = this.panelEl.querySelector('#ai-file-picker-list')!;
     this.slashMenuEl = this.panelEl.querySelector('#ai-slash-menu')!;
+    this.secretPopoverEl = this.panelEl.querySelector('#ai-secret-popover')!;
     this.composerWrapEl = this.panelEl.querySelector('#ai-composer-wrap')!;
     this.imageInputEl = this.panelEl.querySelector('#ai-image-input')!;
     this.textareaEl = this.panelEl.querySelector('#ai-textarea')!;
@@ -608,6 +615,8 @@ export class AiPanel {
       { name: 'agent', description: 'Switch to Agent mode (tools, edits & commands)', source: 'eddy' },
       { name: 'ask', description: 'Switch to Ask mode (chat & read-only)', source: 'eddy' },
       { name: 'rules', description: 'Open or create .eddy/rules.md for project rules', source: 'eddy' },
+      { name: 'eddydoc', description: 'List or load Eddy & Plugin documentation (/eddydoc [id|query])', source: 'eddy' },
+      { name: 'secret', description: 'Securely store a secret in the encrypted vault and reference $NAME', source: 'eddy' },
       { name: 'settings', description: 'Open AI Chat settings (models, Auto-Import, MCP)', source: 'eddy' },
     ];
   }
@@ -856,6 +865,14 @@ export class AiPanel {
       await this.openOrCreateRules();
       return true;
     }
+    if (cmd === 'eddydoc' || cmd === 'eddy-doc') {
+      await this.handleEddyDocCommand(arg);
+      return true;
+    }
+    if (cmd === 'secret' || cmd === 'secrets') {
+      await this.openSecretPopover();
+      return true;
+    }
     if (cmd === 'settings') {
       this.host.openAiSettings();
       return true;
@@ -865,6 +882,73 @@ export class AiPanel {
       return true;
     }
     return false;
+  }
+
+  private async handleEddyDocCommand(arg: string) {
+    const query = arg.trim();
+    const token =
+      new URLSearchParams(window.location.search).get('token') ||
+      window.sessionStorage.getItem('eddy.sessionToken') ||
+      '';
+    const headers: Record<string, string> = token ? { 'X-Eddy-Token': token } : {};
+
+    try {
+      if (!query) {
+        const res = await fetch('/api/docs', { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          sections: Array<{ title: string; kind: string; docs: Array<{ id: string; title: string; relPath: string }> }>;
+        };
+        const lines: string[] = ['[Eddy Documentation Index] Use `/eddydoc <id>` to load a specific document:\n'];
+        for (const sec of data.sections) {
+          lines.push(`### ${sec.title} (${sec.kind})`);
+          for (const d of sec.docs) {
+            lines.push(`- \`${d.id}\` — ${d.title} (\`${d.relPath}\`)`);
+          }
+          lines.push('');
+        }
+        this.textareaEl.value = lines.join('\n');
+        this.textareaEl.dispatchEvent(new Event('input'));
+        this.textareaEl.focus();
+        this.host.notify('Loaded Eddy documentation index into composer.');
+        return;
+      }
+
+      if (query.startsWith('editor:') || query.startsWith('plugin:')) {
+        const res = await fetch(`/api/docs/content?id=${encodeURIComponent(query)}`, { headers });
+        if (!res.ok) throw new Error(`Doc not found: ${query}`);
+        const data = (await res.json()) as { doc: { id: string; title: string; relPath: string }; content: string };
+        const snippet = data.content.length > 16000 ? `${data.content.slice(0, 16000)}\n\n...[truncated]` : data.content;
+        this.textareaEl.value = `Use this Eddy documentation (${data.doc.title} — ${data.doc.relPath}):\n\n\`\`\`markdown\n${snippet}\n\`\`\`\n\nQuestion: `;
+        this.textareaEl.dispatchEvent(new Event('input'));
+        this.textareaEl.focus();
+        this.host.notify(`Loaded doc "${data.doc.title}" into composer.`);
+        return;
+      }
+
+      const res = await fetch(`/api/docs/search?q=${encodeURIComponent(query)}`, { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        results: Array<{ doc: { id: string; title: string; sectionTitle: string }; matches: string[] }>;
+      };
+      if (data.results.length === 0) {
+        this.host.notify(`No Eddy docs matched "${query}".`);
+        return;
+      }
+      const lines = [`[Eddy Docs matching "${query}"] (load full doc with \`/eddydoc <id>\`):\n`];
+      for (const r of data.results.slice(0, 8)) {
+        lines.push(`- **${r.doc.sectionTitle} / ${r.doc.title}** (\`${r.doc.id}\`)`);
+        for (const m of r.matches.slice(0, 2)) {
+          lines.push(`  - ${m}`);
+        }
+      }
+      this.textareaEl.value = lines.join('\n') + '\n';
+      this.textareaEl.dispatchEvent(new Event('input'));
+      this.textareaEl.focus();
+      this.host.notify(`Found ${data.results.length} matching doc(s).`);
+    } catch (err) {
+      this.host.notify(`/eddydoc failed: ${(err as Error).message}`);
+    }
   }
 
   private async openFilePicker() {
@@ -1028,6 +1112,10 @@ export class AiPanel {
         'ask',
         'agent',
         'rules',
+        'eddydoc',
+        'eddy-doc',
+        'secret',
+        'secrets',
         'settings',
         'help',
       ]);
@@ -1148,7 +1236,8 @@ export class AiPanel {
       : `${iconSvg('send', 13)}<span>Send</span>`;
     this.sendBtnEl.classList.toggle('stop', st.streaming);
 
-    // Context chips + footer (Rules, Token meter, Compact)
+    // Context chips + footer (Rules, Token meter, Compact, Secrets)
+    this.ensureChatSecretsLoaded();
     this.renderContextBar(st);
     this.renderComposerFooter(st);
 
@@ -1674,10 +1763,14 @@ export class AiPanel {
     }
 
     const canCompact = Boolean(st.activeChat && st.activeChat.messages.length > 2 && !st.streaming);
+    const pt = getUiLanguage() === 'pt-BR';
+    const secretCount = this.chatSecretNames.length;
+    const secretLabel = secretCount > 0 ? `${pt ? 'Segredo' : 'Secret'} (${secretCount})` : pt ? 'Segredo' : 'Secret';
 
     this.composerFooterEl.innerHTML = `
       <div class="ai-footer-left">
-        <button type="button" class="ai-footer-btn" id="ai-btn-slash" title="Browse slash commands (/model, /compact, /new, /rules...)">/ Commands</button>
+        <button type="button" class="ai-footer-btn" id="ai-btn-slash" title="Browse slash commands (/model, /compact, /secret, /new, /rules...)">/ Commands</button>
+        <button type="button" class="ai-footer-btn ${this.secretPopoverOpen ? 'active' : ''}" id="ai-btn-secret" title="${pt ? 'Enviar segredo de forma segura para o cofre criptografado (nunca salvo no chat ou enviado ao modelo)' : 'Securely add a secret to the encrypted vault (never saved in chat history or sent to the AI model)'}">${iconSvg('lock', 12)}<span>${escapeHtml(secretLabel)}</span></button>
       </div>
       <div class="ai-footer-right">
         ${usageText ? `<span class="ai-usage-pill" title="Context window usage (tokens)">${escapeHtml(usageText)}</span>` : ''}
@@ -1693,12 +1786,213 @@ export class AiPanel {
       if (this.slashMenuMode !== 'none') {
         this.closeSlashMenu();
       } else {
+        this.closeSecretPopover();
         this.openSlashCommandsMenu('');
         this.focusInput();
       }
     });
+    this.composerFooterEl.querySelector('#ai-btn-secret')?.addEventListener('click', () => {
+      if (this.secretPopoverOpen) {
+        this.closeSecretPopover();
+      } else {
+        this.closeSlashMenu();
+        void this.openSecretPopover();
+      }
+    });
     this.composerFooterEl.querySelector('#ai-btn-compact')?.addEventListener('click', () => {
       void this.compactCurrentChat();
+    });
+  }
+
+  private ensureChatSecretsLoaded() {
+    if (this.chatSecretsLoaded) return;
+    this.chatSecretsLoaded = true;
+    void aiClient
+      .listChatSecrets()
+      .then((names) => {
+        this.chatSecretNames = names;
+        this.renderComposerFooter(aiStore.get());
+      })
+      .catch(() => {
+        this.chatSecretsLoaded = false;
+      });
+  }
+
+  private closeSecretPopover() {
+    if (!this.secretPopoverOpen && this.secretPopoverEl.classList.contains('hidden')) return;
+    this.secretPopoverOpen = false;
+    // Always wipe any typed secret from DOM immediately on close
+    const valInput = this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-value');
+    if (valInput) valInput.value = '';
+    this.secretPopoverEl.classList.add('hidden');
+    this.secretPopoverEl.innerHTML = '';
+    this.renderComposerFooter(aiStore.get());
+  }
+
+  private insertSecretReference(name: string) {
+    const pt = getUiLanguage() === 'pt-BR';
+    const cur = this.textareaEl.value;
+    if (!cur.trim()) {
+      this.textareaEl.value = pt
+        ? `Use o segredo $${name} (disponível como variável de ambiente $${name}; não imprima nem registre seu valor). `
+        : `Use the secret $${name} (available as environment variable $${name}; do not print or log its value). `;
+    } else {
+      const sep = /\s$/.test(cur) ? '' : ' ';
+      this.textareaEl.value = `${cur}${sep}$${name}`;
+    }
+    this.autoGrowTextarea();
+    this.focusInput();
+  }
+
+  private async openSecretPopover() {
+    this.closeSlashMenu();
+    this.secretPopoverOpen = true;
+    this.renderComposerFooter(aiStore.get());
+    this.renderSecretPopover();
+    this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-name')?.focus();
+
+    try {
+      this.chatSecretNames = await aiClient.listChatSecrets();
+      this.chatSecretsLoaded = true;
+      if (this.secretPopoverOpen) {
+        const draftName = this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-name')?.value || '';
+        const draftVal = this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-value')?.value || '';
+        this.renderSecretPopover(draftName, draftVal);
+        this.renderComposerFooter(aiStore.get());
+      }
+    } catch {
+      // keep popover usable even if initial fetch fails
+    }
+  }
+
+  private renderSecretPopover(initialName = '', initialValue = '', errorMsg = '') {
+    const pt = getUiLanguage() === 'pt-BR';
+    this.secretPopoverEl.classList.remove('hidden');
+
+    const savedRows =
+      this.chatSecretNames.length === 0
+        ? `<div class="ai-secret-empty">${pt ? 'Nenhum segredo salvo ainda.' : 'No saved secrets yet.'}</div>`
+        : this.chatSecretNames
+            .map(
+              (name) => `
+              <div class="ai-secret-row" data-secret-name="${escapeHtml(name)}">
+                <code class="ai-secret-key">$${escapeHtml(name)}</code>
+                <div class="ai-secret-row-actions">
+                  <button type="button" class="ai-mini-btn" data-insert-secret="${escapeHtml(name)}" title="${pt ? 'Inserir referência no prompt' : 'Insert reference into prompt'}">${pt ? 'Inserir' : 'Insert'}</button>
+                  <button type="button" class="ai-mini-btn danger" data-delete-secret="${escapeHtml(name)}" title="${pt ? 'Remover segredo do cofre' : 'Remove secret from vault'}">✕</button>
+                </div>
+              </div>`,
+            )
+            .join('');
+
+    this.secretPopoverEl.innerHTML = `
+      <div class="ai-secret-head">
+        <span class="ai-secret-title">${iconSvg('shield', 13)} ${pt ? 'Segredo Seguro (AES-256-GCM)' : 'Secure Secret (AES-256-GCM)'}</span>
+        <button type="button" class="ai-mini-btn" id="ai-secret-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="ai-secret-hint">
+        ${
+          pt
+            ? 'Criptografado em <code>~/.eddy/secrets.json</code>. Nunca é salvo no histórico do chat nem enviado ao modelo — fica disponível apenas como variável de ambiente nos comandos e é mascarado nas saídas.'
+            : 'Encrypted in <code>~/.eddy/secrets.json</code>. Never saved in chat history or sent to the AI model — exposed only as an env var to commands and redacted from outputs.'
+        }
+      </div>
+      <div class="ai-secret-form">
+        <input type="text" id="ai-secret-name" placeholder="${pt ? 'NOME_DA_VAR (ex: API_TOKEN)' : 'VAR_NAME (e.g. API_TOKEN)'}" autocomplete="off" spellcheck="false" value="${escapeHtml(initialName)}" />
+        <input type="password" id="ai-secret-value" placeholder="${pt ? 'Cole o valor do segredo (mascarado)...' : 'Paste secret value (masked)...'}" autocomplete="new-password" />
+        ${errorMsg ? `<div class="ai-secret-error">${escapeHtml(errorMsg)}</div>` : ''}
+        <div class="ai-secret-actions">
+          <button type="button" class="ai-mini-btn" id="ai-secret-save-only">${pt ? 'Só Salvar' : 'Save Only'}</button>
+          <button type="button" class="ai-secret-primary-btn" id="ai-secret-save-ref">${iconSvg('lock', 12)} <span>${pt ? 'Salvar e Referenciar' : 'Save & Reference'}</span></button>
+        </div>
+      </div>
+      <div class="ai-secret-list-head">${pt ? 'Segredos salvos (somente nomes)' : 'Saved secrets (names only)'}</div>
+      <div class="ai-secret-list">${savedRows}</div>
+    `;
+
+    const nameEl = this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-name')!;
+    const valueEl = this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-value')!;
+    if (initialValue) valueEl.value = initialValue;
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeSecretPopover();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        void submitSecret(true);
+      }
+    };
+    nameEl.addEventListener('keydown', handleKey);
+    valueEl.addEventListener('keydown', handleKey);
+    nameEl.addEventListener('input', () => {
+      const pos = nameEl.selectionStart;
+      nameEl.value = nameEl.value.toUpperCase().replace(/[\s-]+/g, '_');
+      if (pos !== null) nameEl.setSelectionRange(pos, pos);
+    });
+
+    const submitSecret = async (insertRef: boolean) => {
+      const rawName = nameEl.value.trim();
+      const rawVal = valueEl.value;
+      if (!rawName) {
+        this.renderSecretPopover(rawName, rawVal, pt ? 'Informe o nome da variável.' : 'Enter a variable name.');
+        this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-name')?.focus();
+        return;
+      }
+      if (!rawVal.trim()) {
+        this.renderSecretPopover(rawName, '', pt ? 'Cole o valor do segredo.' : 'Paste the secret value.');
+        this.secretPopoverEl.querySelector<HTMLInputElement>('#ai-secret-value')?.focus();
+        return;
+      }
+      // Wipe DOM input immediately before async call completes
+      valueEl.value = '';
+      try {
+        const res = await aiClient.saveChatSecret(rawName, rawVal);
+        this.chatSecretNames = res.secrets;
+        this.chatSecretsLoaded = true;
+        this.host.notify(
+          pt
+            ? `Segredo $${res.name} salvo no cofre criptografado.`
+            : `Secret $${res.name} saved to encrypted vault.`,
+        );
+        if (insertRef) {
+          this.closeSecretPopover();
+          this.insertSecretReference(res.name);
+        } else {
+          this.renderSecretPopover('', '', '');
+          this.renderComposerFooter(aiStore.get());
+        }
+      } catch (err) {
+        this.renderSecretPopover(rawName, '', (err as Error).message);
+      }
+    };
+
+    this.secretPopoverEl.querySelector('#ai-secret-close')?.addEventListener('click', () => this.closeSecretPopover());
+    this.secretPopoverEl.querySelector('#ai-secret-save-only')?.addEventListener('click', () => void submitSecret(false));
+    this.secretPopoverEl.querySelector('#ai-secret-save-ref')?.addEventListener('click', () => void submitSecret(true));
+
+    this.secretPopoverEl.querySelectorAll<HTMLButtonElement>('[data-insert-secret]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.insertSecret!;
+        this.closeSecretPopover();
+        this.insertSecretReference(name);
+      });
+    });
+
+    this.secretPopoverEl.querySelectorAll<HTMLButtonElement>('[data-delete-secret]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const name = btn.dataset.deleteSecret!;
+        try {
+          this.chatSecretNames = await aiClient.deleteChatSecret(name);
+          this.host.notify(
+            pt ? `Segredo $${name} removido do cofre.` : `Secret $${name} removed from vault.`,
+          );
+          this.renderSecretPopover(nameEl.value, valueEl.value);
+          this.renderComposerFooter(aiStore.get());
+        } catch (err) {
+          this.host.notify((err as Error).message);
+        }
+      });
     });
   }
 

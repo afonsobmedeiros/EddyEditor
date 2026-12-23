@@ -7,6 +7,7 @@ export interface JiraSidebarCallbacks {
   onCreateTask: () => void;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
+  getInProgressStatuses?: () => string[] | undefined;
 }
 
 function escapeHtml(s: string): string {
@@ -25,6 +26,15 @@ function priorityTier(name?: string): { cls: 'high' | 'medium' | 'low'; symbol: 
 }
 
 const DEFAULT_STATUS_ORDER = ['BACKLOG', 'TO DO', 'IN PROGRESS', 'WAITING', 'DONE'];
+const DEFAULT_IN_PROGRESS_STATUSES = ['In Progress'];
+
+function normalizeStatusToken(raw: string): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s\-_]+/g, '');
+}
 
 function getConfiguredStatusOrder(): string[] {
   try {
@@ -74,7 +84,8 @@ export class JiraSidebar {
   private callbacks: JiraSidebarCallbacks;
   private visible = false;
   private filterDrawerOpen = false;
-  private collapsedGroups = new Set<string>();
+  /** Manual user expand/collapse overrides keyed by uppercase status group name (true = collapsed, false = expanded) */
+  private groupToggleOverrides = new Map<string, boolean>();
   private searchTimer: number | null = null;
   private searchInputEl: HTMLInputElement | null = null;
 
@@ -97,6 +108,17 @@ export class JiraSidebar {
         void jiraClient.refreshAll();
       }
     }
+  }
+
+  private isGroupCollapsed(groupName: string): boolean {
+    const manual = this.groupToggleOverrides.get(groupName);
+    if (manual !== undefined) return manual;
+
+    const configured = this.callbacks.getInProgressStatuses?.();
+    const expandedList =
+      configured && configured.length > 0 ? configured : DEFAULT_IN_PROGRESS_STATUSES;
+    const expandedTokens = new Set(expandedList.map(normalizeStatusToken).filter(Boolean));
+    return !expandedTokens.has(normalizeStatusToken(groupName));
   }
 
   private render(state: JiraStoreState) {
@@ -179,7 +201,7 @@ export class JiraSidebar {
 
       bodyHtml = sortedGroups
         .map((grp) => {
-          const isCollapsed = this.collapsedGroups.has(grp.name);
+          const isCollapsed = this.isGroupCollapsed(grp.name);
           const cardsHtml = grp.items
             .map((iss) => {
               const prio = priorityTier(iss.priority?.name);
@@ -352,8 +374,7 @@ export class JiraSidebar {
     this.container.querySelectorAll<HTMLButtonElement>('[data-toggle-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const g = btn.dataset.toggleGroup!;
-        if (this.collapsedGroups.has(g)) this.collapsedGroups.delete(g);
-        else this.collapsedGroups.add(g);
+        this.groupToggleOverrides.set(g, !this.isGroupCollapsed(g));
         this.render(jiraClient.getState());
       });
     });

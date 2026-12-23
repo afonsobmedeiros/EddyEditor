@@ -1,4 +1,5 @@
 import type {
+  GhostStatusResponse,
   GitBranchInfo,
   GitChangedFile,
   GitCommitInfo,
@@ -27,6 +28,7 @@ export interface GitStoreState {
   lastCommandResult: GitOperationResult | null;
   statusByPath: Map<string, GitChangedFile>;
   dirtyDirs: Set<string>;
+  ghost: GhostStatusResponse | null;
 }
 
 const EMPTY_STATUS: GitStatusSnapshot = {
@@ -82,6 +84,7 @@ class GitClientStore {
     lastCommandResult: null,
     statusByPath: new Map(),
     dirtyDirs: new Set(),
+    ghost: null,
   };
 
   private listeners = new Set<GitListener>();
@@ -161,25 +164,60 @@ class GitClientStore {
       const status = await this.rest<GitStatusSnapshot>('/api/git/status');
       this.applyStatus(status);
       if (status.isRepo) {
-        const [brData, logData] = await Promise.all([
+        const [brData, logData, ghostData] = await Promise.all([
           this.rest<{ branches: GitBranchInfo[]; remotes: string[] }>('/api/git/branches').catch(() => ({
             branches: [],
             remotes: [],
           })),
           this.rest<{ commits: GitCommitInfo[] }>('/api/git/log?limit=25').catch(() => ({ commits: [] })),
+          this.rest<GhostStatusResponse>('/api/git/ghost/status').catch(() => null),
         ]);
         this.set({
           branches: brData.branches,
           remotes: brData.remotes,
           commits: logData.commits,
+          ghost: ghostData,
         });
       } else {
-        this.set({ branches: [], remotes: [], commits: [] });
+        const ghostData = await this.rest<GhostStatusResponse>('/api/git/ghost/status').catch(() => null);
+        this.set({ branches: [], remotes: [], commits: [], ghost: ghostData });
       }
       return status;
     } finally {
       this.set({ loading: false });
     }
+  }
+
+  public async refreshGhost(): Promise<GhostStatusResponse | null> {
+    const ghost = await this.rest<GhostStatusResponse>('/api/git/ghost/status').catch(() => null);
+    this.set({ ghost });
+    return ghost;
+  }
+
+  public async snapshotGhost(
+    paths: string[],
+    message?: string,
+  ): Promise<{ ok: boolean; committed: boolean; summary: string; ghost?: GhostStatusResponse }> {
+    const res = await this.rest<{ ok: boolean; committed: boolean; summary: string; ghost?: GhostStatusResponse }>(
+      '/api/git/ghost/snapshot',
+      {
+        method: 'POST',
+        body: JSON.stringify({ paths, message }),
+      },
+    );
+    if (res.ghost) {
+      this.set({ ghost: res.ghost });
+    } else {
+      void this.refreshGhost();
+    }
+    return res;
+  }
+
+  public async getGhostDiff(path: string): Promise<string> {
+    const res = await this.rest<{ path: string; diff: string }>(
+      `/api/git/ghost/diff?path=${encodeURIComponent(path)}`,
+    );
+    return res.diff || '';
   }
 
   public async getDiff(path: string, staged = false): Promise<GitFileDiffResponse> {

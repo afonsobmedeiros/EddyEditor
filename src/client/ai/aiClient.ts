@@ -19,6 +19,7 @@ import type {
   AiWsServerMessage,
 } from '../../shared/types.js';
 import { api } from '../api.js';
+import { aiNotifier } from './aiNotifications.js';
 import { aiStore } from './aiStore.js';
 
 export interface AiTestResult {
@@ -31,8 +32,16 @@ export interface AiTestResult {
 class AiClient {
   private notifyFn: (msg: string) => void = () => {};
 
-  public bindCallbacks(opts: { onNotify: (msg: string) => void }) {
+  public bindCallbacks(opts: {
+    onNotify: (msg: string) => void;
+    isUnfocusedNotifyEnabled?: () => boolean;
+    onOpenPanel?: () => void;
+  }) {
     this.notifyFn = opts.onNotify;
+    aiNotifier.bind({
+      isEnabled: opts.isUnfocusedNotifyEnabled || (() => true),
+      onOpenPanel: opts.onOpenPanel || (() => {}),
+    });
   }
 
   private async request<T>(endpoint: string, init?: RequestInit): Promise<T> {
@@ -79,6 +88,29 @@ class AiClient {
     });
     aiStore.set({ profiles: resp.profiles });
     return resp.profiles;
+  }
+
+  public async listChatSecrets(): Promise<string[]> {
+    const resp = await this.request<{ secrets: string[] }>('/api/ai/chat-secrets');
+    return Array.isArray(resp.secrets) ? resp.secrets : [];
+  }
+
+  public async saveChatSecret(
+    name: string,
+    value: string,
+  ): Promise<{ ok: boolean; name: string; secrets: string[] }> {
+    return this.request<{ ok: boolean; name: string; secrets: string[] }>('/api/ai/chat-secrets', {
+      method: 'PUT',
+      body: JSON.stringify({ name, value }),
+    });
+  }
+
+  public async deleteChatSecret(name: string): Promise<string[]> {
+    const resp = await this.request<{ ok: boolean; secrets: string[] }>(
+      `/api/ai/chat-secrets?name=${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    );
+    return Array.isArray(resp.secrets) ? resp.secrets : [];
   }
 
   public async testProfile(
@@ -331,6 +363,8 @@ class AiClient {
     const st = aiStore.get();
     if (st.streaming) return;
 
+    aiNotifier.ensurePermissionOnGesture();
+
     let chat = st.activeChat;
     if (!chat || chat.scope !== st.scope) {
       chat = await this.createChat(st.scope, st.activeProfileId);
@@ -420,6 +454,9 @@ class AiClient {
 
     if (msg.type === 'ai:toolUpdate') {
       aiStore.upsertToolCall(msg.messageId, msg.tool);
+      if (msg.tool.status === 'pending_approval') {
+        aiNotifier.notifyApprovalNeeded(msg.tool);
+      }
       return;
     }
 
@@ -448,6 +485,13 @@ class AiClient {
 
     if (msg.type === 'ai:streamEnd') {
       aiStore.finalizeMessage(msg.messageId, msg.content);
+      if (!msg.aborted) {
+        aiNotifier.notifyCompleted({
+          requestId: msg.requestId,
+          messageId: msg.messageId,
+          content: msg.content,
+        });
+      }
       return;
     }
 
@@ -459,6 +503,7 @@ class AiClient {
         error: msg.message,
       });
       this.notifyFn(`AI Error: ${msg.message}`);
+      aiNotifier.notifyError({ requestId: msg.requestId, message: msg.message });
     }
   }
 }

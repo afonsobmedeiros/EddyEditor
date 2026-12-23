@@ -36,7 +36,11 @@ export async function streamAnthropic(
     ...(req.profile.extraHeaders || {}),
   };
   if (req.apiKey) {
-    headers['x-api-key'] = req.apiKey;
+    if (req.profile.apiKeyEnv?.trim() === 'ANTHROPIC_AUTH_TOKEN') {
+      headers.Authorization = `Bearer ${req.apiKey}`;
+    } else {
+      headers['x-api-key'] = req.apiKey;
+    }
   }
 
   // Convert unified conversation messages into Anthropic content block arrays

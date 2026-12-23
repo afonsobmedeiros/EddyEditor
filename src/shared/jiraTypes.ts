@@ -109,6 +109,8 @@ export interface JiraConfig {
   allowWriteActions: boolean;
   /** Status names counted in the Activity Bar badge & monitored for new-task notifications (default: ["Backlog", "To Do"]) */
   badgeStatuses?: string[];
+  /** Status names that represent "In Progress" and remain expanded by default in the sidebar (default: ["In Progress"]) */
+  inProgressStatuses?: string[];
   /** Enable periodic background polling for newly assigned tasks in badgeStatuses (default: true) */
   pollEnabled?: boolean;
   /** Background polling interval in minutes (default: 5, range 1–60) */

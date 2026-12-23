@@ -23,6 +23,11 @@ import type {
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
 import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import {
+  getDocumentationContent,
+  listDocumentationSections,
+  searchDocumentations,
+} from './docsService.js';
 import { detectEnvironmentCapabilities, isProcessElevated } from './environmentCapabilities.js';
 import { getLspInstallPlans, installManagedLsp } from './lspInstaller.js';
 import { detectInstalledShells } from './shells.js';
@@ -170,6 +175,13 @@ export interface EddyServerOptions extends WorkspaceRuntime {
   onSwitchWorkspace?: (targetPath: string | null, opts?: WorkspaceSwitchOptions) => Promise<WorkspaceRuntime>;
   /** Called after all connected editor windows have closed and the grace period expires */
   onAllClientsDisconnected?: () => void;
+  /** Optional OS-level notification handler (e.g. Windows system tray balloon fallback) */
+  onSystemNotify?: (payload: {
+    title: string;
+    body: string;
+    kind?: 'info' | 'warning' | 'error';
+    timeoutMs?: number;
+  }) => boolean;
   /** Grace period (ms) before triggering onAllClientsDisconnected to allow F5 page reloads (default: 2500) */
   disconnectGraceMs?: number;
 }
@@ -714,6 +726,51 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           runtime.aiHooks?.onConfigChanged?.(runtime.config);
           runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
           sendJson(res, 200, { config: runtime.config });
+          return;
+        }
+
+        if (pathname === '/api/docs' && req.method === 'GET') {
+          const sections = listDocumentationSections(runtime.workspaceRoot);
+          sendJson(res, 200, { sections });
+          return;
+        }
+
+        if (pathname === '/api/docs/content' && req.method === 'GET') {
+          const docId = url.searchParams.get('id') || '';
+          if (!docId) {
+            sendJson(res, 400, { error: 'Missing id parameter' });
+            return;
+          }
+          const result = getDocumentationContent(docId, runtime.workspaceRoot);
+          if (!result) {
+            sendJson(res, 404, { error: `Documentation not found: ${docId}` });
+            return;
+          }
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (pathname === '/api/docs/search' && req.method === 'GET') {
+          const q = url.searchParams.get('q') || '';
+          const results = searchDocumentations(q, runtime.workspaceRoot);
+          sendJson(res, 200, { results });
+          return;
+        }
+
+        if (pathname === '/api/system/notify' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : 'Eddy';
+          const text = typeof body.body === 'string' ? body.body.trim().slice(0, 300) : '';
+          const kind =
+            body.kind === 'warning' || body.kind === 'error' ? body.kind : 'info';
+          const timeoutMs =
+            typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
+              ? body.timeoutMs
+              : undefined;
+          const delivered = Boolean(
+            options.onSystemNotify?.({ title, body: text, kind, timeoutMs }),
+          );
+          sendJson(res, 200, { ok: true, delivered });
           return;
         }
 

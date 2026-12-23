@@ -2,10 +2,10 @@ import type { Extension } from '@codemirror/state';
 import type { GitChangedFile, GitOperationKind, GitStatusSnapshot } from '../../shared/gitTypes.js';
 import { api } from '../api.js';
 import {
+  GitMergeView,
   acceptMergeSide,
   hasMergeConflicts,
-  openMergeConflictModal,
-} from '../components/MergeConflictModal.js';
+} from './GitMergeView.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
 import { iconSvg } from '../icons.js';
 import { store } from '../state.js';
@@ -16,6 +16,7 @@ import { createGitGutterExtension } from './gitGutterExtension.js';
 import { GitModals } from './GitOperationModal.js';
 import { GIT_OPERATION_GROUPS } from './gitOperationsMeta.js';
 import { GitSidebar } from './GitSidebar.js';
+import { UntrackedWorktree } from './UntrackedWorktree.js';
 
 export interface GitHostBridge {
   isSidebarVisible: () => boolean;
@@ -41,7 +42,9 @@ export interface GitFeatureHandle {
   refreshNow: () => void;
   openOperation: (op: GitOperationKind) => void;
   openDiffTab: (filePath: string, staged?: boolean, workspacePath?: string) => void;
+  openMergeTab: (filePath: string, initialContent?: string) => Promise<void>;
   renderActiveDiffTab: (tabPath: string | null) => void;
+  renderActiveMergeTab: (tabPath: string | null) => void;
   onTabClosed: (tabPath: string) => void;
   getEditorExtension: (filePath: string) => Extension;
   getPaletteCommands: () => PaletteCommand[];
@@ -54,13 +57,23 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
   const sidebarEl = document.getElementById('sidebar')!;
   const panePrimaryBody = document.querySelector('#pane-primary .editor-pane-body') as HTMLElement | null;
   const diffHosts = new Map<string, { el: HTMLElement; view: GitDiffView }>();
+  const mergeHosts = new Map<string, { el: HTMLElement; view: GitMergeView }>();
   let activeDiffTabPath: string | null = null;
+  let activeMergeTabPath: string | null = null;
 
   let gitMount = document.getElementById('git-sidebar-mount');
   if (!gitMount) {
     gitMount = document.createElement('div');
     gitMount.id = 'git-sidebar-mount';
     sidebarEl.appendChild(gitMount);
+  }
+
+  const untrackedWtMount = document.getElementById('untracked-worktree-mount');
+  if (untrackedWtMount) {
+    new UntrackedWorktree(untrackedWtMount, {
+      onOpenFile: host.openFile,
+      onNotify: host.notify,
+    });
   }
 
   const statusGitBtn = document.getElementById('status-git');
@@ -76,6 +89,124 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     for (const [key, entry] of diffHosts.entries()) {
       entry.el.classList.toggle('hidden', key !== tabPath);
     }
+  };
+
+  const renderActiveMergeTab = (tabPath: string | null) => {
+    activeMergeTabPath = tabPath;
+    for (const [key, entry] of mergeHosts.entries()) {
+      entry.el.classList.toggle('hidden', key !== tabPath);
+    }
+  };
+
+  const openMergeTab = async (filePath: string, initialContent?: string) => {
+    const cleanPath = filePath.trim();
+    if (!cleanPath) return;
+    let content = initialContent;
+    if (content === undefined) {
+      const file = await api.readFile(cleanPath);
+      content = file.content;
+    }
+    if (!hasMergeConflicts(content)) {
+      host.notify(`No conflict markers found in ${cleanPath}.`);
+      host.openFile(cleanPath);
+      return;
+    }
+
+    const tabPath = `merge://${cleanPath}`;
+    const baseName = cleanPath.split('/').pop() || cleanPath;
+    const tabTitle = `${baseName} (Merge)`;
+
+    const existingTab = store.get().tabs.find((t) => t.path === tabPath);
+    if (!existingTab) {
+      store.update((prev) => ({
+        ...prev,
+        tabs: [
+          ...prev.tabs,
+          {
+            path: tabPath,
+            name: tabTitle,
+            kind: 'merge',
+            gitDiffPath: cleanPath,
+            languageId: 'merge',
+            languageLabel: 'Merge Conflict',
+            content: '',
+            savedContent: '',
+            dirty: false,
+            isPreview: false,
+            isBinary: true,
+            size: 0,
+            mtimeMs: Date.now(),
+            cursorLine: 1,
+            cursorCol: 1,
+          },
+        ],
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    } else {
+      store.update((prev) => ({
+        ...prev,
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    }
+
+    if (panePrimaryBody) {
+      let entry = mergeHosts.get(tabPath);
+      if (!entry) {
+        const el = document.createElement('div');
+        el.className = 'git-merge-view-host hidden';
+        el.dataset.gitMergeTab = tabPath;
+        panePrimaryBody.appendChild(el);
+        const view = new GitMergeView(
+          el,
+          { filePath: cleanPath, content },
+          {
+            onAcceptMerge: async (merged) => {
+              await api.writeFile(cleanPath, merged);
+              await gitClient.runOperation('add', { mode: 'files', paths: [cleanPath] }).catch(() => {});
+              // Sync any open source tab for this file
+              store.update((prev) => ({
+                ...prev,
+                tabs: prev.tabs.map((t) =>
+                  t.path === cleanPath
+                    ? { ...t, content: merged, savedContent: merged, dirty: false }
+                    : t,
+                ),
+              }));
+              host.notify(`Merge aceito, salvo e marcado como resolvido (staged) em ${cleanPath}.`);
+              host.onWorkspaceMutated();
+              void gitClient.refreshAll();
+              // Close the merge tab once resolved and switch to the file tab
+              host.openFile(cleanPath);
+              store.update((prev) => ({
+                ...prev,
+                tabs: prev.tabs.filter((t) => t.path !== tabPath),
+              }));
+              el.remove();
+              mergeHosts.delete(tabPath);
+            },
+            onOpenFile: (fp) => host.openFile(fp),
+            onReloadFromDisk: async () => {
+              try {
+                const fresh = await api.readFile(cleanPath);
+                return fresh.content;
+              } catch (err) {
+                host.notify(`Reload failed: ${(err as Error).message}`);
+                return null;
+              }
+            },
+          },
+        );
+        entry = { el, view };
+        mergeHosts.set(tabPath, entry);
+      } else {
+        entry.view.updateContent(content);
+      }
+      renderActiveMergeTab(tabPath);
+    }
+
+    host.onDiffTabOpened?.();
   };
 
   const openDiffTab = (filePath: string, staged = false, workspacePath?: string) => {
@@ -152,23 +283,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     onOpenDiff: (repoPath, staged, wsPath) => openDiffTab(repoPath, staged, wsPath),
     onOpenMerge: async (wsPath) => {
       try {
-        const file = await api.readFile(wsPath);
-        if (!hasMergeConflicts(file.content)) {
-          host.notify(`No conflict markers found in ${wsPath}.`);
-          host.openFile(wsPath);
-          return;
-        }
-        openMergeConflictModal({
-          filePath: wsPath,
-          content: file.content,
-          onAcceptMerge: async (merged) => {
-            await api.writeFile(wsPath, merged);
-            await gitClient.runOperation('add', { mode: 'files', paths: [wsPath] }).catch(() => {});
-            host.notify(`Merge aceito, salvo e marcado como resolvido (staged) em ${wsPath}.`);
-            host.onWorkspaceMutated();
-            void gitClient.refreshAll();
-          },
-        });
+        await openMergeTab(wsPath);
       } catch (err) {
         host.notify(`Failed to open Merge Resolver: ${(err as Error).message}`);
       }
@@ -283,7 +398,11 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
 
     openDiffTab,
 
+    openMergeTab,
+
     renderActiveDiffTab,
+
+    renderActiveMergeTab,
 
     onTabClosed: (tabPath) => {
       const entry = diffHosts.get(tabPath);
@@ -293,6 +412,14 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
       }
       if (activeDiffTabPath === tabPath) {
         activeDiffTabPath = null;
+      }
+      const mergeEntry = mergeHosts.get(tabPath);
+      if (mergeEntry) {
+        mergeEntry.el.remove();
+        mergeHosts.delete(tabPath);
+      }
+      if (activeMergeTabPath === tabPath) {
+        activeMergeTabPath = null;
       }
     },
 

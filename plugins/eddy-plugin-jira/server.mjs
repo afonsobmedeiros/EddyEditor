@@ -1,3 +1,7 @@
+// plugins/eddy-plugin-jira/src/serverEntry.ts
+import { spawn } from "node:child_process";
+import fs3 from "node:fs";
+
 // plugins/eddy-plugin-jira/src/server/jiraInsights.ts
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -623,6 +627,7 @@ var DEFAULT_JIRA_CONFIG = {
   branchPrefix: "feature/",
   allowWriteActions: true,
   badgeStatuses: ["Backlog", "To Do"],
+  inProgressStatuses: ["In Progress"],
   pollEnabled: true,
   pollIntervalMinutes: 5,
   notifyNewTasks: true,
@@ -646,10 +651,12 @@ var DEFAULT_JIRA_CONFIG = {
 };
 function normalizeJiraConfig(partial) {
   const rawStatuses = Array.isArray(partial?.badgeStatuses) ? partial.badgeStatuses.map((s) => String(s).trim()).filter(Boolean) : void 0;
+  const rawInProgressStatuses = Array.isArray(partial?.inProgressStatuses) ? partial.inProgressStatuses.map((s) => String(s).trim()).filter(Boolean) : void 0;
   return {
     ...DEFAULT_JIRA_CONFIG,
     ...partial || {},
     badgeStatuses: rawStatuses && rawStatuses.length > 0 ? rawStatuses : [...DEFAULT_JIRA_CONFIG.badgeStatuses || ["Backlog", "To Do"]],
+    inProgressStatuses: rawInProgressStatuses && rawInProgressStatuses.length > 0 ? rawInProgressStatuses : [...DEFAULT_JIRA_CONFIG.inProgressStatuses || ["In Progress"]],
     pollEnabled: partial?.pollEnabled !== false,
     pollIntervalMinutes: Math.max(1, Math.min(60, Number(partial?.pollIntervalMinutes) || DEFAULT_JIRA_CONFIG.pollIntervalMinutes || 5)),
     notifyNewTasks: partial?.notifyNewTasks !== false,
@@ -1409,7 +1416,7 @@ var JiraService = class {
     if (!attachmentUrl.startsWith(normalizedBase)) {
       throw new JiraApiError("Attachment URL must belong to the configured Jira instance", 403);
     }
-    const headers = this.buildAuthHeaders(conn);
+    const headers = this.buildHeaders(conn, false);
     const resp = await fetch(attachmentUrl, { headers });
     if (!resp.ok) {
       throw new JiraApiError(`Failed to fetch attachment (${resp.status})`, resp.status);
@@ -1440,7 +1447,7 @@ Content-Type: ${mimeType || "application/octet-stream"}\r
 --${boundary}--\r
 `, "utf8");
     const payload = Buffer.concat([head, buf, tail]);
-    const authHeaders = this.buildAuthHeaders(conn);
+    const authHeaders = this.buildHeaders(conn, false);
     const resp = await fetch(`${normalizedBase}/rest/api/2/issue/${encodeURIComponent(key)}/attachments`, {
       method: "POST",
       headers: {
@@ -1722,6 +1729,40 @@ Content-Type: ${mimeType || "application/octet-stream"}\r
       created: String(raw.created || (/* @__PURE__ */ new Date()).toISOString()),
       updated: String(raw.updated || raw.created || (/* @__PURE__ */ new Date()).toISOString())
     };
+  }
+  async updateComment(issueKey, commentId, body) {
+    this.assertWriteEnabled();
+    const key = issueKey.trim().toUpperCase();
+    const cid = commentId.trim();
+    const trimmed = body.trim();
+    if (!cid) throw new JiraApiError("Comment ID is required", 400);
+    if (!trimmed) throw new JiraApiError("Comment text cannot be empty", 400);
+    const raw = await this.requestJson(
+      `/rest/api/2/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(cid)}`,
+      {
+        method: "PUT",
+        body: { body: trimmed }
+      }
+    );
+    return {
+      id: String(raw.id || cid),
+      author: normalizeUser(raw.author) || { id: "", name: "me", displayName: "Me" },
+      body: adfOrStringToText(raw.body || trimmed),
+      created: String(raw.created || (/* @__PURE__ */ new Date()).toISOString()),
+      updated: String(raw.updated || (/* @__PURE__ */ new Date()).toISOString())
+    };
+  }
+  async deleteComment(issueKey, commentId) {
+    this.assertWriteEnabled();
+    const key = issueKey.trim().toUpperCase();
+    const cid = commentId.trim();
+    if (!cid) throw new JiraApiError("Comment ID is required", 400);
+    await this.requestJson(
+      `/rest/api/2/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(cid)}`,
+      {
+        method: "DELETE"
+      }
+    );
   }
   async addWorklog(issueKey, input) {
     this.assertWriteEnabled();
@@ -2027,6 +2068,15 @@ async function activate(ctx) {
     const comment = await getJira().addComment(params.key, text);
     sendStatus(res, 201, { ok: true, comment });
   }));
+  ctx.registerRoute("PUT", "/issue/:key/comment/:commentId", wrap(async ({ params, body }) => {
+    const text = String(body.body || body.text || "");
+    const comment = await getJira().updateComment(params.key, params.commentId, text);
+    return { ok: true, comment };
+  }));
+  ctx.registerRoute("DELETE", "/issue/:key/comment/:commentId", wrap(async ({ params }) => {
+    await getJira().deleteComment(params.key, params.commentId);
+    return { ok: true };
+  }));
   ctx.registerRoute("POST", "/issue/:key/worklog", wrap(async ({ params, body, res }) => {
     const worklog = await getJira().addWorklog(params.key, {
       timeSpent: String(body.timeSpent || ""),
@@ -2086,6 +2136,45 @@ async function activate(ctx) {
       res.end(JSON.stringify({ error: msg }));
     }
   });
+  ctx.registerRoute("POST", "/attachment/save", wrap(async ({ body }) => {
+    const targetUrl = typeof body.url === "string" ? body.url : "";
+    const filename = typeof body.filename === "string" ? body.filename.replace(/[<>:"/\\|?*]/g, "_") : "attachment";
+    if (!targetUrl) throw new JiraApiError("Missing attachment url", 400);
+    const chosenPath = await new Promise((resolve) => {
+      let cmd = "";
+      let args = [];
+      if (process.platform === "win32") {
+        cmd = "powershell.exe";
+        args = [
+          "-NoProfile",
+          "-STA",
+          "-Command",
+          `Add-Type -AssemblyName System.Windows.Forms; $s = New-Object System.Windows.Forms.SaveFileDialog; $s.Title = 'Salvar anexo do Jira'; $s.FileName = '${filename.replace(/'/g, "''")}'; if ($s.ShowDialog() -eq 'OK') { [Console]::Out.Write($s.FileName) }`
+        ];
+      } else if (process.platform === "darwin") {
+        cmd = "osascript";
+        args = ["-e", `POSIX path of (choose file name with prompt "Salvar anexo do Jira" default name "${filename.replace(/"/g, "")}")`];
+      } else {
+        cmd = "zenity";
+        args = ["--file-selection", "--save", "--confirm-overwrite", `--filename=${filename}`];
+      }
+      try {
+        const child = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+        let out = "";
+        child.stdout.on("data", (c) => {
+          out += c.toString("utf8");
+        });
+        child.on("error", () => resolve(null));
+        child.on("close", (code) => resolve(code === 0 && out.trim() ? out.trim() : null));
+      } catch {
+        resolve(null);
+      }
+    });
+    if (!chosenPath) return { ok: true, cancelled: true };
+    const { buffer } = await getJira().fetchAttachmentBinary(targetUrl);
+    fs3.writeFileSync(chosenPath, buffer);
+    return { ok: true, savedPath: chosenPath };
+  }));
   ctx.registerRoute("POST", "/issue/:key/attachments", wrap(async ({ params, body }) => {
     const filename = typeof body.filename === "string" ? body.filename : "image.png";
     const mimeType = typeof body.mimeType === "string" ? body.mimeType : "image/png";

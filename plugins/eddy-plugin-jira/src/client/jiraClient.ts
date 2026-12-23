@@ -300,6 +300,30 @@ class JiraApiClient {
     return res.comment;
   }
 
+  public async updateComment(issueKey: string, commentId: string, body: string): Promise<JiraComment> {
+    const key = issueKey.toUpperCase();
+    const res = await this.request<{ ok: boolean; comment: JiraComment }>(
+      `/api/jira/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(commentId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ body }),
+      },
+    );
+    await this.fetchIssue(key, true);
+    return res.comment;
+  }
+
+  public async deleteComment(issueKey: string, commentId: string): Promise<void> {
+    const key = issueKey.toUpperCase();
+    await this.request<{ ok: boolean }>(
+      `/api/jira/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(commentId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+    await this.fetchIssue(key, true);
+  }
+
   public async linkBranch(
     issueKey: string,
     opts: { branchName?: string; createNew?: boolean; startPoint?: string } = {},

@@ -157,6 +157,8 @@ export interface AiConfig {
   autoApproveCommands: boolean;
   /** Automatically approve MCP tool calls without prompting */
   autoApproveMcpTools: boolean;
+  /** Show desktop/OS notifications when AI needs approval or finishes processing while Eddy is unfocused (default: true) */
+  notifyWhenUnfocused?: boolean;
   /** Configured stdio MCP servers exposed to Agent Mode and ACP sessions */
   mcpServers: AiMcpServerConfig[];
   /** Custom system prompt prepended to conversations */

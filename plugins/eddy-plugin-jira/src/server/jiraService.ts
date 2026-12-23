@@ -41,6 +41,7 @@ export const DEFAULT_JIRA_CONFIG: JiraConfig = {
   branchPrefix: 'feature/',
   allowWriteActions: true,
   badgeStatuses: ['Backlog', 'To Do'],
+  inProgressStatuses: ['In Progress'],
   pollEnabled: true,
   pollIntervalMinutes: 5,
   notifyNewTasks: true,
@@ -67,10 +68,17 @@ export function normalizeJiraConfig(partial?: Partial<JiraConfig>): JiraConfig {
   const rawStatuses = Array.isArray(partial?.badgeStatuses)
     ? partial!.badgeStatuses.map((s) => String(s).trim()).filter(Boolean)
     : undefined;
+  const rawInProgressStatuses = Array.isArray(partial?.inProgressStatuses)
+    ? partial!.inProgressStatuses.map((s) => String(s).trim()).filter(Boolean)
+    : undefined;
   return {
     ...DEFAULT_JIRA_CONFIG,
     ...(partial || {}),
     badgeStatuses: rawStatuses && rawStatuses.length > 0 ? rawStatuses : [...(DEFAULT_JIRA_CONFIG.badgeStatuses || ['Backlog', 'To Do'])],
+    inProgressStatuses:
+      rawInProgressStatuses && rawInProgressStatuses.length > 0
+        ? rawInProgressStatuses
+        : [...(DEFAULT_JIRA_CONFIG.inProgressStatuses || ['In Progress'])],
     pollEnabled: partial?.pollEnabled !== false,
     pollIntervalMinutes: Math.max(1, Math.min(60, Number(partial?.pollIntervalMinutes) || DEFAULT_JIRA_CONFIG.pollIntervalMinutes || 5)),
     notifyNewTasks: partial?.notifyNewTasks !== false,
@@ -1042,7 +1050,7 @@ export class JiraService {
     if (!attachmentUrl.startsWith(normalizedBase)) {
       throw new JiraApiError('Attachment URL must belong to the configured Jira instance', 403);
     }
-    const headers = this.buildAuthHeaders(conn);
+    const headers = this.buildHeaders(conn, false);
     const resp = await fetch(attachmentUrl, { headers });
     if (!resp.ok) {
       throw new JiraApiError(`Failed to fetch attachment (${resp.status})`, resp.status);
@@ -1073,7 +1081,7 @@ export class JiraService {
     );
     const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
     const payload = Buffer.concat([head, buf, tail]);
-    const authHeaders = this.buildAuthHeaders(conn);
+    const authHeaders = this.buildHeaders(conn, false);
     const resp = await fetch(`${normalizedBase}/rest/api/2/issue/${encodeURIComponent(key)}/attachments`, {
       method: 'POST',
       headers: {
@@ -1411,6 +1419,45 @@ export class JiraService {
       created: String(raw.created || new Date().toISOString()),
       updated: String(raw.updated || raw.created || new Date().toISOString()),
     };
+  }
+
+  public async updateComment(issueKey: string, commentId: string, body: string): Promise<JiraComment> {
+    this.assertWriteEnabled();
+    const key = issueKey.trim().toUpperCase();
+    const cid = commentId.trim();
+    const trimmed = body.trim();
+    if (!cid) throw new JiraApiError('Comment ID is required', 400);
+    if (!trimmed) throw new JiraApiError('Comment text cannot be empty', 400);
+
+    const raw = await this.requestJson<Record<string, unknown>>(
+      `/rest/api/2/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(cid)}`,
+      {
+        method: 'PUT',
+        body: { body: trimmed },
+      },
+    );
+
+    return {
+      id: String(raw.id || cid),
+      author: normalizeUser(raw.author) || { id: '', name: 'me', displayName: 'Me' },
+      body: adfOrStringToText(raw.body || trimmed),
+      created: String(raw.created || new Date().toISOString()),
+      updated: String(raw.updated || new Date().toISOString()),
+    };
+  }
+
+  public async deleteComment(issueKey: string, commentId: string): Promise<void> {
+    this.assertWriteEnabled();
+    const key = issueKey.trim().toUpperCase();
+    const cid = commentId.trim();
+    if (!cid) throw new JiraApiError('Comment ID is required', 400);
+
+    await this.requestJson<unknown>(
+      `/rest/api/2/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(cid)}`,
+      {
+        method: 'DELETE',
+      },
+    );
   }
 
   public async addWorklog(issueKey: string, input: JiraAddWorklogInput): Promise<JiraWorklog> {

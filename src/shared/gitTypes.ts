@@ -112,3 +112,32 @@ export interface GitFileDiffResponse {
   untracked: boolean;
   diff: string;
 }
+
+export type GhostTrackedFileStatus = 'new' | 'modified' | 'synced' | 'deleted';
+
+export interface GhostFileInfo {
+  /** Workspace-relative POSIX path when inside workspace, otherwise repo-relative POSIX path */
+  path: string;
+  /** Relative to workTree root (POSIX) */
+  repoPath: string;
+  /** Workspace-relative POSIX path when inside currently opened folder */
+  workspacePath?: string;
+  inWorkspace: boolean;
+  status: GhostTrackedFileStatus;
+  trackedInGhost: boolean;
+  existsOnDisk: boolean;
+}
+
+export interface GhostSnapshotCommit {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  relativeDate: string;
+}
+
+export interface GhostStatusResponse {
+  ghostDir: string;
+  workTree: string;
+  files: GhostFileInfo[];
+  commits: GhostSnapshotCommit[];
+}

@@ -6,6 +6,11 @@ import { createAiPlugin } from './ai/index.js';
 import { openInBrowser } from './browser.js';
 import { loadConfig } from './config.js';
 import { createDebugPlugin } from './debug/index.js';
+import {
+  getDocumentationContent,
+  listDocumentationSections,
+  searchDocumentations,
+} from './docsService.js';
 import { FsService } from './fsService.js';
 import { createGitPlugin } from './git/index.js';
 import { LspManager } from './lspManager.js';
@@ -108,6 +113,7 @@ Usage:
   eddy                                Open Welcome Screen (recent folders, open folder, clone repo)
   eddy [directory|file] [mode=app|mode=browser] [options]
   eddy shortcut                       Create a Desktop shortcut opening the Welcome Screen
+  eddy doc [list|show|search] [args]  Browse & search Editor + Plugin docs (--json)
   eddy plugin <list|create|install|remove|enable|disable|info> [args]
   eddy jira <action> [args] [options]
   eddy <plugin-command> [args]
@@ -155,6 +161,57 @@ async function main() {
   if (rawArgs[0] && rawArgs[0].toLowerCase() === 'shortcut') {
     const created = await createDesktopShortcut();
     console.log(`[eddy] Desktop shortcut created: ${created.shortcutPath}`);
+    process.exit(0);
+  }
+  if (rawArgs[0] && (rawArgs[0].toLowerCase() === 'doc' || rawArgs[0].toLowerCase() === 'docs' || rawArgs[0].toLowerCase() === 'eddydoc')) {
+    const subArgs = rawArgs.slice(1);
+    const asJson = subArgs.includes('--json');
+    const cleanArgs = subArgs.filter((a) => a !== '--json');
+    const subCmd = (cleanArgs[0] || 'list').toLowerCase();
+    const rest = cleanArgs.slice(1).join(' ').trim();
+
+    if (subCmd === 'show' || subCmd === 'get') {
+      const targetId = rest || cleanArgs[1] || '';
+      const found = getDocumentationContent(targetId, process.cwd());
+      if (!found) {
+        console.error(`[eddy doc] Documentation not found: ${targetId}`);
+        process.exit(1);
+      }
+      if (asJson) {
+        console.log(JSON.stringify(found, null, 2));
+      } else {
+        console.log(`# ${found.doc.title} (${found.doc.id})\n`);
+        console.log(found.content);
+      }
+      process.exit(0);
+    }
+
+    if (subCmd === 'search' || subCmd === 'find') {
+      const results = searchDocumentations(rest, process.cwd());
+      if (asJson) {
+        console.log(JSON.stringify({ results }, null, 2));
+      } else if (results.length === 0) {
+        console.log(`No documentation matched "${rest}".`);
+      } else {
+        for (const r of results) {
+          console.log(`[${r.doc.sectionTitle}] ${r.doc.title} (${r.doc.id})`);
+          for (const m of r.matches) console.log(`  ${m}`);
+        }
+      }
+      process.exit(0);
+    }
+
+    const sections = listDocumentationSections(process.cwd());
+    if (asJson) {
+      console.log(JSON.stringify({ sections }, null, 2));
+    } else {
+      for (const sec of sections) {
+        console.log(`\n== ${sec.title} (${sec.kind}${sec.pluginVersion ? ` v${sec.pluginVersion}` : ''}) ==`);
+        for (const d of sec.docs) {
+          console.log(`  - ${d.id}  |  ${d.title} (${d.relPath})`);
+        }
+      }
+    }
     process.exit(0);
   }
   if (
@@ -321,11 +378,15 @@ async function main() {
 
   let shutdownHandler: ((reason?: string) => Promise<void>) | null = null;
 
+  let shuttingDown = false;
+  let trayHandle: ReturnType<typeof startTrayIcon> | null = null;
+
   const instance = await startEddyServer({
     ...initialRuntime,
     version: EDDY_VERSION,
     port: args.port,
     onSwitchWorkspace: (targetPath, switchOpts) => buildRuntime(targetPath, switchOpts),
+    onSystemNotify: (payload) => trayHandle?.showNotification(payload) ?? false,
     onAllClientsDisconnected: shouldShutdownOnClose
       ? () => {
           void shutdownHandler?.('Editor window closed');
@@ -334,9 +395,6 @@ async function main() {
   });
 
   broadcastFn = instance.broadcast;
-
-  let shuttingDown = false;
-  let trayHandle: ReturnType<typeof startTrayIcon> | null = null;
 
   const shutdown = async (reason?: string) => {
     if (shuttingDown) return;

@@ -654,10 +654,45 @@ export class GitService {
   public async checkoutBranch(branch: string, createNew = false, startPoint?: string): Promise<GitOperationResult> {
     const target = branch.trim();
     if (!target) throw new Error('Branch name is required');
-    const args = createNew ? ['checkout', '-b', target] : ['checkout', target];
-    if (createNew && startPoint?.trim()) args.push(startPoint.trim());
-    const res = await this.execGit(args);
-    return this.buildResult('checkout', res, createNew ? `Created & switched to ${target}` : `Switched to ${target}`);
+    if (createNew) {
+      const args = ['checkout', '-b', target];
+      if (startPoint?.trim()) args.push(startPoint.trim());
+      const res = await this.execGit(args);
+      return this.buildResult('checkout', res, `Created & switched to local branch ${target}`);
+    }
+
+    // Visual Studio-style local-first checkout:
+    // If the user selects a remote-tracking branch (e.g. "origin/feature/foo"),
+    // bring it to a local branch with the exact same name ("feature/foo") and track the remote,
+    // or switch to the existing local branch if it already exists.
+    const remoteListRes = await this.execGit(['remote']);
+    const remotes =
+      remoteListRes.code === 0
+        ? remoteListRes.stdout
+            .split(/\r?\n/)
+            .map((r) => r.trim())
+            .filter(Boolean)
+        : [];
+    const normalizedTarget = target.startsWith('remotes/') ? target.slice('remotes/'.length) : target;
+    const matchedRemote = remotes.find((r) => normalizedTarget.startsWith(`${r}/`));
+
+    if (matchedRemote) {
+      const localName = normalizedTarget.slice(matchedRemote.length + 1);
+      const localExists = await this.execGit(['show-ref', '--verify', '--quiet', `refs/heads/${localName}`]);
+      if (localExists.code === 0) {
+        const res = await this.execGit(['checkout', localName]);
+        return this.buildResult('checkout', res, `Switched to local branch ${localName}`);
+      }
+      const res = await this.execGit(['checkout', '-b', localName, '--track', normalizedTarget]);
+      return this.buildResult(
+        'checkout',
+        res,
+        `Created local branch ${localName} tracking ${normalizedTarget}`,
+      );
+    }
+
+    const res = await this.execGit(['checkout', target]);
+    return this.buildResult('checkout', res, `Switched to local branch ${target}`);
   }
 
   public async discardFile(relPath: string, untracked = false): Promise<GitOperationResult> {

@@ -1,0 +1,57 @@
+{
+  "id": "eddy-react",
+  "name": "Eddy React",
+  "version": "1.0.0",
+  "description": "Isolated React component live preview (embedded panel + detachable popup with esbuild & reload-on-save, props editor, viewport toggles) and external browser mockup runner backed by a configurable Fake API server.",
+  "author": "Eddy Editor",
+  "icon": "code",
+  "main": {
+    "server": "server.mjs",
+    "client": "client.js",
+    "styles": "styles.css"
+  },
+  "contributes": {
+    "sidebarTabs": [
+      {
+        "id": "react",
+        "title": "React",
+        "icon": "code"
+      }
+    ],
+    "settings": [
+      {
+        "key": "mockApiPort",
+        "label": "Fake API Server Port",
+        "type": "number",
+        "default": 4195
+      },
+      {
+        "key": "devCommand",
+        "label": "React Dev Server Command",
+        "type": "string",
+        "default": "npm run dev",
+        "placeholder": "npm run dev"
+      },
+      {
+        "key": "appUrl",
+        "label": "React App URL (External Browser)",
+        "type": "string",
+        "default": "http://localhost:5173",
+        "placeholder": "http://localhost:5173"
+      },
+      {
+        "key": "apiEnvVar",
+        "label": "API Base URL Env Variable",
+        "type": "string",
+        "default": "VITE_API_URL",
+        "placeholder": "VITE_API_URL"
+      }
+    ]
+  },
+  "permissions": [
+    "ui:sidebar",
+    "ui:view",
+    "server:routes",
+    "network"
+  ]
+}

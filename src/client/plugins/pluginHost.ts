@@ -672,7 +672,7 @@ export class PluginHost {
       editor: {
         getActiveFile: () => {
           const tab = store.getActiveTab();
-          if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') return null;
+          if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge') return null;
           return {
             path: tab.path,
             name: tab.name,

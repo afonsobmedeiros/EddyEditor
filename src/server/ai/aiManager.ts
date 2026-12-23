@@ -30,7 +30,16 @@ import { streamGemini } from './providers/gemini.js';
 import { streamOpenAiCompatible } from './providers/openaiCompat.js';
 import type { ProviderConversationMessage, ProviderStreamRequest } from './providers/types.js';
 import { createStarterRulesFile, loadAiRules } from './rulesLoader.js';
-import { isLocalBaseUrl, resolveProfileApiKey, setProfileApiKey } from './secrets.js';
+import {
+  buildChatSecretsPromptHint,
+  deleteChatSecret,
+  isLocalBaseUrl,
+  listChatSecretNames,
+  redactChatSecrets,
+  resolveProfileApiKey,
+  setChatSecret,
+  setProfileApiKey,
+} from './secrets.js';
 import { buildUnifiedDiff, WorkspaceToolRegistry } from './toolRegistry.js';
 
 export const BUILTIN_AI_PROFILES: AiModelProfile[] = [
@@ -413,6 +422,23 @@ export class AiManager {
     return this.getEffectiveProfiles();
   }
 
+  public listChatSecrets(): string[] {
+    return listChatSecretNames();
+  }
+
+  public saveChatSecret(name: string, value: string): { name: string; secrets: string[] } {
+    const savedName = setChatSecret(name, value);
+    // Restart ACP server on next turn so updated env vars are picked up cleanly
+    this.acpClient.dispose();
+    return { name: savedName, secrets: listChatSecretNames() };
+  }
+
+  public removeChatSecret(name: string): string[] {
+    deleteChatSecret(name);
+    this.acpClient.dispose();
+    return listChatSecretNames();
+  }
+
   public listChats(scope?: AiChatStorageScope): AiChatSummary[] {
     return this.chatStore.list(scope || this.getDefaultScope());
   }
@@ -697,10 +723,12 @@ export class AiManager {
     let recordedToolCalls: AiToolCallRecord[] = [];
     let reportedRealUsage = false;
     const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
+    const secretsHint = buildChatSecretsPromptHint();
     const baseSystemPrompt =
       (this.config.ai?.systemPrompt ||
         'You are an expert software engineering assistant integrated into Eddy.') +
-      rules.combinedPrompt;
+      rules.combinedPrompt +
+      secretsHint;
     const workspaceHint = `\nWorkspace root: ${this.workspaceRoot}`;
 
     const emitThoughtDelta = (delta: string) => {
@@ -716,16 +744,22 @@ export class AiManager {
     };
 
     const emitToolUpdate = (tool: AiToolCallRecord) => {
-      const idx = recordedToolCalls.findIndex((t) => t.id === tool.id);
-      if (idx >= 0) recordedToolCalls[idx] = { ...tool };
-      else recordedToolCalls.push({ ...tool });
+      const safeTool: AiToolCallRecord = {
+        ...tool,
+        output: tool.output ? redactChatSecrets(tool.output) : tool.output,
+        error: tool.error ? redactChatSecrets(tool.error) : tool.error,
+        diff: tool.diff ? redactChatSecrets(tool.diff) : tool.diff,
+      };
+      const idx = recordedToolCalls.findIndex((t) => t.id === safeTool.id);
+      if (idx >= 0) recordedToolCalls[idx] = { ...safeTool };
+      else recordedToolCalls.push({ ...safeTool });
 
       send({
         type: 'ai:toolUpdate',
         requestId: msg.requestId,
         chatId: session!.id,
         messageId: assistantMsgId,
-        tool,
+        tool: safeTool,
       });
     };
 
@@ -747,6 +781,7 @@ export class AiManager {
         if (!reusableCliSessionId && !isSlashCmd) {
           const prefixParts: string[] = [];
           if (rules.combinedPrompt) prefixParts.push(rules.combinedPrompt.trim());
+          if (secretsHint) prefixParts.push(secretsHint.trim());
           if (session.messages.length > 1) {
             const priorSummary = session.messages
               .slice(0, -1)
@@ -864,12 +899,21 @@ export class AiManager {
         finalText = result.content || accumulated;
       }
 
-      const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => rest);
+      finalText = redactChatSecrets(finalText);
+      const safeThoughts = accumulatedThoughts.trim()
+        ? redactChatSecrets(accumulatedThoughts.trim())
+        : undefined;
+      const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => ({
+        ...rest,
+        output: rest.output ? redactChatSecrets(rest.output) : rest.output,
+        error: rest.error ? redactChatSecrets(rest.error) : rest.error,
+        diff: rest.diff ? redactChatSecrets(rest.diff) : rest.diff,
+      }));
       const assistantMsg: AiChatMessage = {
         id: assistantMsgId,
         role: 'assistant',
         content: finalText,
-        thoughts: accumulatedThoughts.trim() ? accumulatedThoughts.trim() : undefined,
+        thoughts: safeThoughts,
         createdAt: Date.now(),
         profileId: profile.id,
         modelName: `${profile.name} (${profile.model})`,
@@ -905,12 +949,18 @@ export class AiManager {
         (err instanceof Error && err.name === 'AbortError');
 
       if (isAborted) {
-        if (accumulated.trim() || recordedToolCalls.length > 0) {
-          const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => rest);
+        const safeAccumulated = redactChatSecrets(accumulated);
+        if (safeAccumulated.trim() || recordedToolCalls.length > 0) {
+          const persistedTools = recordedToolCalls.map(({ approvalId: _a, approvalOptions: _o, ...rest }) => ({
+            ...rest,
+            output: rest.output ? redactChatSecrets(rest.output) : rest.output,
+            error: rest.error ? redactChatSecrets(rest.error) : rest.error,
+            diff: rest.diff ? redactChatSecrets(rest.diff) : rest.diff,
+          }));
           session.messages.push({
             id: assistantMsgId,
             role: 'assistant',
-            content: accumulated,
+            content: safeAccumulated,
             createdAt: Date.now(),
             profileId: profile.id,
             modelName: `${profile.name} (${profile.model})`,
@@ -924,11 +974,11 @@ export class AiManager {
           requestId: msg.requestId,
           chatId: session.id,
           messageId: assistantMsgId,
-          content: accumulated,
+          content: safeAccumulated,
           aborted: true,
         });
       } else {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = redactChatSecrets(err instanceof Error ? err.message : String(err));
         send({
           type: 'ai:error',
           requestId: msg.requestId,

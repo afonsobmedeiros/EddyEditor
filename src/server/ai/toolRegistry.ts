@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ignore, { type Ignore } from 'ignore';
 import type { AiToolKind, EddyConfig } from '../../shared/types.js';
+import { getChatSecretEnvMap, redactChatSecrets } from './secrets.js';
 
 export interface AgentToolSchema {
   name: string;
@@ -635,7 +636,7 @@ export class WorkspaceToolRegistry {
         cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        env: { ...process.env },
+        env: { ...process.env, ...getChatSecretEnvMap() },
       });
 
       let stdout = '';
@@ -672,7 +673,7 @@ export class WorkspaceToolRegistry {
 
       const onAbort = () => {
         killTree();
-        finish({ ok: false, output: stdout, error: 'Command aborted by user.' });
+        finish({ ok: false, output: redactChatSecrets(stdout), error: 'Command aborted by user.' });
       };
 
       if (signal.aborted) {
@@ -685,7 +686,7 @@ export class WorkspaceToolRegistry {
         killTree();
         finish({
           ok: false,
-          output: `${stdout}\n${stderr}`.trim(),
+          output: redactChatSecrets(`${stdout}\n${stderr}`.trim()),
           error: `Command timed out after ${timeoutSec}s.`,
         });
       }, timeoutSec * 1000);
@@ -697,16 +698,18 @@ export class WorkspaceToolRegistry {
         if (stderr.length < MAX_OUT) stderr += d.toString('utf8');
       });
       child.on('error', (err) => {
-        finish({ ok: false, output: stdout, error: err.message });
+        finish({ ok: false, output: redactChatSecrets(stdout), error: redactChatSecrets(err.message) });
       });
       child.on('close', (code) => {
-        const combined = [
-          stdout.trim() ? `STDOUT:\n${stdout.trim()}` : '',
-          stderr.trim() ? `STDERR:\n${stderr.trim()}` : '',
-          `Exit code: ${code ?? 0}`,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
+        const combined = redactChatSecrets(
+          [
+            stdout.trim() ? `STDOUT:\n${stdout.trim()}` : '',
+            stderr.trim() ? `STDERR:\n${stderr.trim()}` : '',
+            `Exit code: ${code ?? 0}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+        );
 
         finish({
           ok: code === 0,

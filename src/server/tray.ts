@@ -16,9 +16,17 @@ export interface TrayOptions {
   onQuit: () => void;
 }
 
+export interface TrayNotificationPayload {
+  title: string;
+  body: string;
+  kind?: 'info' | 'warning' | 'error';
+  timeoutMs?: number;
+}
+
 export interface TrayHandle {
   active: boolean;
   iconPath: string | null;
+  showNotification: (payload: TrayNotificationPayload) => boolean;
   dispose: () => Promise<void>;
 }
 
@@ -55,15 +63,15 @@ export function startTrayIcon(options: TrayOptions): TrayHandle {
     return {
       active: false,
       iconPath: null,
+      showNotification: () => false,
       dispose: async () => {},
     };
   }
 
   const iconPath = resolveIconPath();
-  const stopFile = path.join(
-    os.tmpdir(),
-    `eddy-tray-${process.pid}-${crypto.randomBytes(4).toString('hex')}.stop`,
-  );
+  const nonce = crypto.randomBytes(4).toString('hex');
+  const stopFile = path.join(os.tmpdir(), `eddy-tray-${process.pid}-${nonce}.stop`);
+  const notifyFile = path.join(os.tmpdir(), `eddy-tray-${process.pid}-${nonce}.notify.json`);
 
   const tooltip = truncateTooltip(`Eddy — ${options.workspaceName}`);
   const headerLabel = truncateTooltip(`Eddy — ${options.workspaceName}`, 48);
@@ -76,6 +84,7 @@ Add-Type -AssemblyName System.Drawing
 $parentPid = ${process.pid}
 $iconPath = '${escapePsSingleQuoted(iconPath || '')}'
 $stopFile = '${escapePsSingleQuoted(stopFile)}'
+$notifyFile = '${escapePsSingleQuoted(notifyFile)}'
 $appUrl = '${escapePsSingleQuoted(options.url)}'
 
 $notify = New-Object System.Windows.Forms.NotifyIcon
@@ -151,6 +160,25 @@ $timer.Add_Tick({
     & $cleanupAndExit
     return
   }
+  if ([System.IO.File]::Exists($notifyFile)) {
+    try {
+      $raw = [System.IO.File]::ReadAllText($notifyFile, [System.Text.Encoding]::UTF8)
+      [System.IO.File]::Delete($notifyFile)
+      $payload = $raw | ConvertFrom-Json
+      $tipTitle = [string]$payload.title
+      $tipBody = [string]$payload.body
+      $tipTimeout = if ($payload.timeoutMs) { [int]$payload.timeoutMs } else { 5000 }
+      $tipIcon = [System.Windows.Forms.ToolTipIcon]::Info
+      if ($payload.kind -eq 'warning') {
+        $tipIcon = [System.Windows.Forms.ToolTipIcon]::Warning
+      } elseif ($payload.kind -eq 'error') {
+        $tipIcon = [System.Windows.Forms.ToolTipIcon]::Error
+      }
+      if ($tipTitle -or $tipBody) {
+        $notify.ShowBalloonTip($tipTimeout, $tipTitle, $tipBody, $tipIcon)
+      }
+    } catch {}
+  }
   if (($script:tickCount % 4) -eq 0) {
     $parentAlive = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
     if (-not $parentAlive) {
@@ -194,6 +222,7 @@ $notify.Visible = $true
     return {
       active: false,
       iconPath,
+      showNotification: () => false,
       dispose: async () => {},
     };
   }
@@ -215,29 +244,49 @@ $notify.Visible = $true
     }
   });
 
+  const cleanupTempFiles = () => {
+    for (const f of [stopFile, notifyFile, `${notifyFile}.tmp`]) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   child.on('exit', () => {
     exited = true;
-    try {
-      if (fs.existsSync(stopFile)) fs.unlinkSync(stopFile);
-    } catch {
-      // ignore
-    }
+    cleanupTempFiles();
   });
 
   child.on('error', () => {
     exited = true;
   });
 
+  const showNotification = (payload: TrayNotificationPayload): boolean => {
+    if (disposed || exited || !child) return false;
+    try {
+      const title = String(payload.title || 'Eddy').trim().slice(0, 60);
+      const body = String(payload.body || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+      if (!title && !body) return false;
+      const kind =
+        payload.kind === 'warning' || payload.kind === 'error' ? payload.kind : 'info';
+      const timeoutMs = Math.max(1500, Math.min(15000, Number(payload.timeoutMs) || 5000));
+      const tmp = `${notifyFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ title, body, kind, timeoutMs }), 'utf8');
+      fs.renameSync(tmp, notifyFile);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const dispose = async () => {
     if (disposed) return;
     disposed = true;
 
     if (!child || exited) {
-      try {
-        if (fs.existsSync(stopFile)) fs.unlinkSync(stopFile);
-      } catch {
-        // ignore
-      }
+      cleanupTempFiles();
       return;
     }
 
@@ -268,16 +317,13 @@ $notify.Visible = $true
       });
     });
 
-    try {
-      if (fs.existsSync(stopFile)) fs.unlinkSync(stopFile);
-    } catch {
-      // ignore
-    }
+    cleanupTempFiles();
   };
 
   return {
     active: true,
     iconPath,
+    showNotification,
     dispose,
   };
 }

@@ -6,6 +6,7 @@ import type {
 } from '../jiraTypes.js';
 import { iconSvg, renderExtensionSlot } from './runtimeBridge.js';
 import { jiraClient } from './jiraClient.js';
+import { openJiraAttachmentModal } from './JiraAttachmentModal.js';
 import { renderJiraDescription } from './jiraDescriptionRenderer.js';
 
 export interface JiraIssueViewCallbacks {
@@ -75,6 +76,8 @@ export class JiraIssueView {
   private editingTitle = false;
   private editingDescription = false;
   private commentDraft = '';
+  private editingCommentId: string | null = null;
+  private editingCommentDraft = '';
   private visibleComments = 5;
 
   constructor(container: HTMLElement, callbacks: JiraIssueViewCallbacks) {
@@ -476,16 +479,16 @@ export class JiraIssueView {
             <div class="jira-card-body">
               <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
                 ${attachments
-                  .map((att) => {
+                  .map((att, idx) => {
                     const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
                     const isImg = att.mimeType.startsWith('image/');
                     const sizeKb = att.size >= 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(att.size / 1024))} KB`;
                     return `
-                      <a href="${escapeHtml(proxyUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);background:var(--bg)">
+                      <button type="button" class="jira-att-card" data-att-idx="${idx}" style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border);border-radius:6px;text-align:left;cursor:pointer;color:var(--fg);background:var(--bg)">
                         ${isImg ? `<img src="${escapeHtml(proxyUrl)}" alt="${escapeHtml(att.filename)}" loading="lazy" style="width:100%;height:96px;object-fit:cover;border-radius:4px;background:var(--bg-elevated)" />` : `<div style="height:48px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-elevated);border-radius:4px">📎</div>`}
-                        <span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(att.filename)}">${escapeHtml(att.filename)}</span>
+                        <span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%" title="${escapeHtml(att.filename)}">${escapeHtml(att.filename)}</span>
                         <span style="font-size:10.5px;color:var(--fg-muted)">${escapeHtml(sizeKb)}</span>
-                      </a>
+                      </button>
                     `;
                   })
                   .join('')}
@@ -499,20 +502,38 @@ export class JiraIssueView {
       issue.comments.length > 0
         ? cappedComments
             .slice(0, shownCount)
-            .map(
-              (cm) => `
-                <div class="jira-comment-item">
+            .map((cm) => {
+              const isEditingThis = this.editingCommentId === cm.id;
+              const actionsHtml =
+                canWrite && !isEditingThis
+                  ? `<span style="margin-left:auto;display:inline-flex;gap:4px">
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px" data-edit-comment="${escapeAttr(cm.id)}" title="Edit comment">✏️</button>
+                      <button type="button" class="jira-btn" style="padding:1px 6px;font-size:11px;color:#f87171" data-delete-comment="${escapeAttr(cm.id)}" title="Delete comment">🗑️</button>
+                    </span>`
+                  : '';
+              const bodyHtml = isEditingThis
+                ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+                    <textarea class="jira-comment-input" id="jira-v-edit-comment-input" rows="3">${escapeHtml(this.editingCommentDraft)}</textarea>
+                    <div style="display:flex;gap:6px">
+                      <button type="button" class="jira-btn jira-btn-primary" id="jira-v-edit-comment-save" data-comment-id="${escapeAttr(cm.id)}">Save</button>
+                      <button type="button" class="jira-btn" id="jira-v-edit-comment-cancel">Cancel</button>
+                    </div>
+                  </div>`
+                : `<div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, 'Empty comment.', attachmentUrlMap)}</div>`;
+              return `
+                <div class="jira-comment-item" data-comment-item="${escapeAttr(cm.id)}">
                   <div class="jira-avatar">${escapeHtml(initials(cm.author.displayName))}</div>
                   <div class="jira-comment-content">
-                    <div class="jira-comment-meta">
+                    <div class="jira-comment-meta" style="display:flex;align-items:center;gap:6px">
                       <span class="jira-comment-author">${escapeHtml(cm.author.displayName)}</span>
                       <span class="jira-comment-time">• ${escapeHtml(formatRelativeTime(cm.created))}</span>
+                      ${actionsHtml}
                     </div>
-                    <div class="jira-markdown-body jira-desc-wiki">${renderJiraDescription(cm.body, 'Empty comment.', attachmentUrlMap)}</div>
+                    ${bodyHtml}
                   </div>
                 </div>
-              `,
-            )
+              `;
+            })
             .join('') + commentsFooterHtml
         : `<div style="font-size:12px;color:var(--fg-dim);margin-bottom:10px">No comments yet.</div>`;
 
@@ -920,6 +941,59 @@ export class JiraIssueView {
       });
     });
 
+    // Open attachment preview modal (image zoom / video player / code highlight / download Save-As)
+    this.container.querySelectorAll<HTMLButtonElement>('.jira-att-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const idx = Number(card.dataset.attIdx);
+        const att = attachments[idx];
+        if (!att) return;
+        const proxyUrl = `/api/plugins/run/jira/attachment?url=${encodeURIComponent(att.content)}${tokenParam ? `&token=${tokenParam}` : ''}`;
+        openJiraAttachmentModal({
+          filename: att.filename,
+          mimeType: att.mimeType,
+          size: att.size,
+          rawJiraUrl: att.content,
+          proxyUrl,
+          onNotify: this.callbacks.onNotify,
+        });
+      });
+    });
+
+    this.container.querySelectorAll<HTMLImageElement>('.jira-wiki-img').forEach((imgEl) => {
+      imgEl.style.cursor = 'zoom-in';
+      imgEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        const src = imgEl.getAttribute('src') || '';
+        const alt = imgEl.getAttribute('alt') || 'image.png';
+        const matched = attachments.find((a) => a.filename.toLowerCase() === alt.toLowerCase());
+        openJiraAttachmentModal({
+          filename: matched?.filename || alt,
+          mimeType: matched?.mimeType || 'image/png',
+          size: matched?.size,
+          rawJiraUrl: matched?.content || src,
+          proxyUrl: src,
+          onNotify: this.callbacks.onNotify,
+        });
+      });
+    });
+
+    this.container.querySelectorAll<HTMLAnchorElement>('a.jira-wiki-attachment').forEach((linkEl) => {
+      linkEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        const href = linkEl.getAttribute('href') || '';
+        const name = (linkEl.textContent || '').replace(/^📎\s*/, '').trim() || 'attachment';
+        const matched = attachments.find((a) => a.filename.toLowerCase() === name.toLowerCase());
+        openJiraAttachmentModal({
+          filename: matched?.filename || name,
+          mimeType: matched?.mimeType,
+          size: matched?.size,
+          rawJiraUrl: matched?.content || href,
+          proxyUrl: href,
+          onNotify: this.callbacks.onNotify,
+        });
+      });
+    });
+
     const attachImgBtn = this.container.querySelector('#jira-v-attach-img') as HTMLButtonElement | null;
     const attachImgInput = this.container.querySelector('#jira-v-attach-img-input') as HTMLInputElement | null;
     attachImgBtn?.addEventListener('click', () => attachImgInput?.click());
@@ -985,6 +1059,71 @@ export class JiraIssueView {
         btn.disabled = false;
         btn.textContent = 'Post Comment';
       }
+    });
+
+    // Edit & Delete existing comments
+    this.container.querySelectorAll<HTMLButtonElement>('[data-edit-comment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.editComment || '';
+        const target = issue.comments.find((c) => c.id === cid);
+        if (!target) return;
+        this.editingCommentId = cid;
+        this.editingCommentDraft = target.body;
+        this.render();
+      });
+    });
+
+    const editCommentInput = this.container.querySelector('#jira-v-edit-comment-input') as HTMLTextAreaElement | null;
+    editCommentInput?.addEventListener('input', () => {
+      this.editingCommentDraft = editCommentInput.value;
+    });
+
+    this.container.querySelector('#jira-v-edit-comment-cancel')?.addEventListener('click', () => {
+      this.editingCommentId = null;
+      this.editingCommentDraft = '';
+      this.render();
+    });
+
+    this.container.querySelector('#jira-v-edit-comment-save')?.addEventListener('click', async () => {
+      const btn = this.container.querySelector('#jira-v-edit-comment-save') as HTMLButtonElement | null;
+      const cid = btn?.dataset.commentId || this.editingCommentId || '';
+      const updatedBody = (editCommentInput?.value || this.editingCommentDraft).trim();
+      if (!cid || !updatedBody) {
+        this.callbacks.onNotify('Comment text cannot be empty.');
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+      }
+      try {
+        await jiraClient.updateComment(issue.key, cid, updatedBody);
+        this.editingCommentId = null;
+        this.editingCommentDraft = '';
+        this.callbacks.onNotify(`Updated comment on ${issue.key}`);
+      } catch (err) {
+        this.callbacks.onNotify(`Update comment failed: ${(err as Error).message}`);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Save';
+        }
+      }
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-delete-comment]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cid = btn.dataset.deleteComment || '';
+        if (!cid) return;
+        if (!window.confirm('Delete this comment from Jira?')) return;
+        btn.disabled = true;
+        try {
+          await jiraClient.deleteComment(issue.key, cid);
+          this.callbacks.onNotify(`Deleted comment on ${issue.key}`);
+        } catch (err) {
+          this.callbacks.onNotify(`Delete comment failed: ${(err as Error).message}`);
+          btn.disabled = false;
+        }
+      });
     });
 
     // Metadata sidebar dirty tracking & Save Changes

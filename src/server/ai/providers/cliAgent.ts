@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/types.js';
 import type { ProviderStreamRequest, ProviderStreamResult } from './types.js';
 import { getPrivacyTelemetryEnv } from '../../privacyEnv.js';
+import { getChatSecretEnvMap } from '../secrets.js';
 
 function killProcessTree(child: ChildProcessWithoutNullStreams) {
   const pid = child.pid;
@@ -324,6 +325,7 @@ export async function streamCliAgent(
       windowsHide: true,
       env: {
         ...process.env,
+        ...getChatSecretEnvMap(),
         ...(preset === 'gemini-cli'
           ? getPrivacyTelemetryEnv(req.privacy, { scope: 'gemini-cli' })
           : preset === 'claude'

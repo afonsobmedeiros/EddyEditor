@@ -8,7 +8,7 @@ import { FileTree } from './components/FileTree.js';
 import { HttpRunnerBar, isHttpFile } from './components/HttpRunnerBar.js';
 import { MarkdownPreview } from './components/MarkdownPreview.js';
 import { detectMediaKind, MediaViewer } from './components/MediaViewer.js';
-import { hasMergeConflicts, openMergeConflictModal } from './components/MergeConflictModal.js';
+import { hasMergeConflicts } from './git/GitMergeView.js';
 import { ProjectSwitcherPanel } from './components/ProjectSwitcherPanel.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
@@ -109,6 +109,7 @@ function createLayout(): HTMLElement {
             <span class="sidebar-filter-icon">${iconSvg('search', 13)}</span>
           </div>
           <div class="tree-container" id="tree-container"></div>
+          <div class="untracked-worktree-mount hidden" id="untracked-worktree-mount"></div>
           <div id="dbg-sidebar-mount"></div>
           <div id="git-sidebar-mount"></div>
         </aside>
@@ -368,21 +369,9 @@ async function bootstrapApp() {
   resolveMergeBtnEl.addEventListener('click', () => {
     const active = store.getActiveTab();
     if (!active || active.isBinary || !hasMergeConflicts(active.content)) return;
-    openMergeConflictModal({
-      filePath: active.path,
-      content: active.content,
-      onAcceptMerge: (merged) => {
-        store.update((prev) => ({
-          ...prev,
-          tabs: prev.tabs.map((t) =>
-            t.path === active.path ? { ...t, content: merged, dirty: merged !== t.savedContent } : t,
-          ),
-        }));
-        const cfg = store.get().config;
-        if (cfg) editorPane.showTab(store.getActiveTab(), cfg, store.get().readOnly);
-        notify('Merge applied. Save the file (Ctrl+S) to persist.');
-      },
-    });
+    if (gitFeature) {
+      void gitFeature.openMergeTab(active.path, active.content);
+    }
   });
 
   const setMarkdownMode = (mode: MarkdownViewMode) => {
@@ -721,13 +710,13 @@ async function bootstrapApp() {
     if (tab?.kind === 'plugin') {
       pluginsFeature?.onTabClosed(relPath);
     }
-    if (tab?.kind === 'git-diff') {
+    if (tab?.kind === 'git-diff' || tab?.kind === 'merge') {
       gitFeature?.onTabClosed(relPath);
     }
     if (tab?.kind === 'settings') {
       settingsModal?.close();
     }
-    if (tab && !tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff') {
+    if (tab && !tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff' && tab.kind !== 'merge') {
       lspClient.notifyClose(tab.path, tab.languageId);
     }
     store.update((prev) => {
@@ -937,6 +926,7 @@ async function bootstrapApp() {
     sidebarEl.querySelector<HTMLElement>('.sidebar-header')?.classList.toggle('hidden', !showingExplorer);
     sidebarEl.querySelector<HTMLElement>('.sidebar-filter')?.classList.toggle('hidden', !showingExplorer || showingProjSwitcher);
     document.getElementById('tree-container')?.classList.toggle('hidden', !showingExplorer || showingProjSwitcher);
+    document.getElementById('untracked-worktree-mount')?.classList.toggle('hidden', !showingExplorer || showingProjSwitcher);
     document.getElementById('project-switcher-mount')?.classList.toggle('hidden', !showingProjSwitcher);
     document.getElementById('btn-switch-project')?.classList.toggle('active', showingProjSwitcher);
     document.querySelectorAll<HTMLButtonElement>('#sidebar-tabs .sidebar-tab-btn').forEach((btn) => {
@@ -958,7 +948,8 @@ async function bootstrapApp() {
     const isPluginActive = Boolean(active && active.kind === 'plugin');
     const isSettingsActive = Boolean(active && active.kind === 'settings');
     const isGitDiffActive = Boolean(active && active.kind === 'git-diff');
-    const isMdActive = Boolean(active && !isJiraActive && !isPluginActive && !isSettingsActive && !isGitDiffActive && active.languageId === 'markdown' && !active.isBinary);
+    const isMergeActive = Boolean(active && active.kind === 'merge');
+    const isMdActive = Boolean(active && !isJiraActive && !isPluginActive && !isSettingsActive && !isGitDiffActive && !isMergeActive && active.languageId === 'markdown' && !active.isBinary);
     const activeMdMode: MarkdownViewMode = isMdActive ? state.markdownMode : 'code';
     const showMdPreview = activeMdMode === 'preview' || activeMdMode === 'split';
     const showCodeSplit = state.splitOpen && !showMdPreview;
@@ -1046,6 +1037,12 @@ async function bootstrapApp() {
       statusLangEl.textContent = 'Git Diff';
       statusCursorEl.textContent = '';
       document.title = `${active.name} — eddy`;
+    } else if (active && active.kind === 'merge') {
+      breadcrumbsEl.classList.add('hidden');
+      statusFileEl.textContent = active.gitDiffPath || active.name;
+      statusLangEl.textContent = 'Merge Conflict';
+      statusCursorEl.textContent = '';
+      document.title = `${active.name} — eddy`;
     } else if (active && active.kind === 'media') {
       breadcrumbsEl.classList.add('hidden');
       statusFileEl.textContent = active.externalPath || active.path;
@@ -1084,6 +1081,7 @@ async function bootstrapApp() {
       const isPrimaryPlugin = Boolean(primaryTab && primaryTab.kind === 'plugin');
       const isPrimarySettings = Boolean(primaryTab && primaryTab.kind === 'settings');
       const isPrimaryGitDiff = Boolean(primaryTab && primaryTab.kind === 'git-diff');
+      const isPrimaryMerge = Boolean(primaryTab && primaryTab.kind === 'merge');
       const isPrimaryMedia = Boolean(primaryTab && primaryTab.kind === 'media');
       const secondaryTab = state.splitOpen ? store.getTabByPath(state.secondaryTabPath) : null;
       const configOrRoChanged = config !== lastConfig || state.readOnly !== lastReadOnly;
@@ -1092,23 +1090,34 @@ async function bootstrapApp() {
         mediaViewHostEl.classList.add('hidden');
         settingsModal?.setVisible(false);
         gitFeature?.renderActiveDiffTab(null);
+        gitFeature?.renderActiveMergeTab(null);
         pluginsFeature?.renderActiveViewTab(primaryTab.path);
         lastPrimaryPath = state.activeTabPath;
       } else if (isPrimarySettings) {
         mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         gitFeature?.renderActiveDiffTab(null);
+        gitFeature?.renderActiveMergeTab(null);
         settingsModal?.setVisible(true);
         lastPrimaryPath = state.activeTabPath;
       } else if (isPrimaryGitDiff && primaryTab) {
         mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         settingsModal?.setVisible(false);
+        gitFeature?.renderActiveMergeTab(null);
         gitFeature?.renderActiveDiffTab(primaryTab.path);
+        lastPrimaryPath = state.activeTabPath;
+      } else if (isPrimaryMerge && primaryTab) {
+        mediaViewHostEl.classList.add('hidden');
+        pluginsFeature?.renderActiveViewTab(null);
+        settingsModal?.setVisible(false);
+        gitFeature?.renderActiveDiffTab(null);
+        gitFeature?.renderActiveMergeTab(primaryTab.path);
         lastPrimaryPath = state.activeTabPath;
       } else if (isPrimaryMedia && primaryTab && primaryTab.mediaUrl && primaryTab.mediaKind) {
         pluginsFeature?.renderActiveViewTab(null);
         gitFeature?.renderActiveDiffTab(null);
+        gitFeature?.renderActiveMergeTab(null);
         settingsModal?.setVisible(false);
         mediaViewHostEl.classList.remove('hidden');
         if (state.activeTabPath !== lastPrimaryPath) {
@@ -1124,6 +1133,7 @@ async function bootstrapApp() {
         mediaViewHostEl.classList.add('hidden');
         pluginsFeature?.renderActiveViewTab(null);
         gitFeature?.renderActiveDiffTab(null);
+        gitFeature?.renderActiveMergeTab(null);
         settingsModal?.setVisible(false);
         if (state.activeTabPath !== lastPrimaryPath) {
           lastPrimaryPath = state.activeTabPath;

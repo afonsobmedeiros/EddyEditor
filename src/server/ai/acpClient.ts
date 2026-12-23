@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types.js';
 import type { ApprovalDecision } from './agentRunner.js';
 import { resolveExecutableOnPath } from './providers/cliAgent.js';
+import { getChatSecretEnvMap } from './secrets.js';
 
 interface PendingRpc {
   resolve: (value: unknown) => void;
@@ -176,7 +177,7 @@ export class AntigravityAcpClient {
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: isBatch,
         windowsHide: true,
-        env: { ...process.env },
+        env: { ...process.env, ...getChatSecretEnvMap() },
       });
       this.child = child;
       this.stdoutBuf = '';

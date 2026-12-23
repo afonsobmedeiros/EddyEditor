@@ -29,6 +29,7 @@ export type SettingsTab =
   | 'plugins'
   | 'browser'
   | 'terminal'
+  | 'docs'
   | 'json'
   | (string & {});
 
@@ -340,7 +341,8 @@ export class SettingsModal {
       })()}
 
       <div class="stv-nav-group">
-        <div class="stv-nav-group-title">Advanced</div>
+        <div class="stv-nav-group-title">Documentation &amp; Advanced</div>
+        ${navItem('docs', 'fileText', 'Documentations')}
         ${navItem('json', 'fileJson', 'Raw JSON')}
       </div>
     `;
@@ -1224,6 +1226,144 @@ export class SettingsModal {
           this.markDirty();
         });
       });
+    } else if (this.activeTab === 'docs') {
+      body.innerHTML = `
+        <div class="stv-section-head">
+          <div>
+            <h2>Documentations</h2>
+            <p>Todas as documentações do núcleo <strong>Editor</strong> e dos <strong>Plugins</strong> instalados. Também disponível para IAs via <code>/eddydoc</code> e pelo CLI <code>eddy doc</code>.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="text" id="stv-docs-filter" placeholder="Filtrar documentações..." style="padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--fg);font-size:12px;width:220px" />
+          </div>
+        </div>
+        <div id="stv-docs-sections" style="display:flex;flex-direction:column;gap:14px">
+          <div class="stv-card"><div class="stv-card-body padded">Carregando documentações...</div></div>
+        </div>
+        <div id="stv-docs-reader" class="stv-card hidden" style="margin-top:14px">
+          <div class="stv-card-body padded">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px">
+              <strong id="stv-docs-reader-title" style="font-size:13.5px"></strong>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn-secondary" id="stv-docs-copy-cmd" title="Copiar comando /eddydoc">Copiar /eddydoc</button>
+                <button type="button" class="btn-secondary" id="stv-docs-reader-close">Fechar</button>
+              </div>
+            </div>
+            <pre id="stv-docs-reader-body" style="max-height:420px;overflow:auto;padding:12px;border-radius:6px;background:var(--bg-app);border:1px solid var(--border);font-family:var(--font-mono);font-size:12px;line-height:1.5;white-space:pre-wrap"></pre>
+          </div>
+        </div>
+      `;
+
+      const sectionsEl = body.querySelector<HTMLElement>('#stv-docs-sections')!;
+      const readerEl = body.querySelector<HTMLElement>('#stv-docs-reader')!;
+      const readerTitleEl = body.querySelector<HTMLElement>('#stv-docs-reader-title')!;
+      const readerBodyEl = body.querySelector<HTMLElement>('#stv-docs-reader-body')!;
+      const filterEl = body.querySelector<HTMLInputElement>('#stv-docs-filter')!;
+      let currentDocId = '';
+
+      type DocItem = { id: string; title: string; relPath: string; summary: string; sizeBytes: number };
+      type DocSec = { id: string; title: string; kind: 'editor' | 'plugin'; pluginId?: string; pluginVersion?: string; description?: string; docs: DocItem[] };
+      let loadedSections: DocSec[] = [];
+
+      const renderDocSections = (q = '') => {
+        const needle = q.trim().toLowerCase();
+        const html = loadedSections
+          .map((sec) => {
+            const matchedDocs = sec.docs.filter(
+              (d) =>
+                !needle ||
+                d.title.toLowerCase().includes(needle) ||
+                d.relPath.toLowerCase().includes(needle) ||
+                d.summary.toLowerCase().includes(needle) ||
+                sec.title.toLowerCase().includes(needle),
+            );
+            if (matchedDocs.length === 0) return '';
+            const badge =
+              sec.kind === 'editor'
+                ? '<span class="stv-badge">Core</span>'
+                : `<span class="stv-badge">Plugin${sec.pluginVersion ? ` v${escapeHtml(sec.pluginVersion)}` : ''}</span>`;
+            return `
+              <div class="stv-card">
+                <div class="stv-card-head" style="padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <div>
+                    <strong style="font-size:13.5px">${escapeHtml(sec.title)}</strong> ${badge}
+                    ${sec.description ? `<div style="font-size:11.5px;color:var(--fg-muted);margin-top:2px">${escapeHtml(sec.description)}</div>` : ''}
+                  </div>
+                  <span style="font-size:11px;color:var(--fg-muted)">${matchedDocs.length} doc(s)</span>
+                </div>
+                <div class="stv-card-body">
+                  ${matchedDocs
+                    .map(
+                      (d) => `
+                        <div class="stv-row" style="cursor:pointer" data-doc-id="${escapeAttr(d.id)}">
+                          <div class="stv-row-info">
+                            <div class="stv-row-label">${escapeHtml(d.title)}</div>
+                            <div class="stv-row-desc"><code>${escapeHtml(d.relPath)}</code>${d.summary ? ` — ${escapeHtml(d.summary)}` : ''}</div>
+                          </div>
+                          <div class="stv-row-control">
+                            <button type="button" class="btn-secondary" data-doc-open="${escapeAttr(d.id)}">Visualizar</button>
+                          </div>
+                        </div>
+                      `,
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `;
+          })
+          .filter(Boolean)
+          .join('');
+
+        sectionsEl.innerHTML =
+          html || '<div class="stv-card"><div class="stv-card-body padded">Nenhuma documentação encontrada.</div></div>';
+
+        sectionsEl.querySelectorAll<HTMLElement>('[data-doc-id]').forEach((row) => {
+          row.addEventListener('click', async () => {
+            const docId = row.dataset.docId;
+            if (!docId) return;
+            try {
+              const token = new URLSearchParams(window.location.search).get('token') || window.sessionStorage.getItem('eddy.sessionToken') || '';
+              const res = await fetch(`/api/docs/content?id=${encodeURIComponent(docId)}`, {
+                headers: token ? { 'X-Eddy-Token': token } : {},
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = (await res.json()) as { doc: DocItem; content: string };
+              currentDocId = data.doc.id;
+              readerTitleEl.textContent = `${data.doc.title} (${data.doc.relPath})`;
+              readerBodyEl.textContent = data.content;
+              readerEl.classList.remove('hidden');
+              readerEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (err) {
+              this.onNotify(`Failed to load doc: ${(err as Error).message}`);
+            }
+          });
+        });
+      };
+
+      filterEl.addEventListener('input', () => renderDocSections(filterEl.value));
+      body.querySelector('#stv-docs-reader-close')?.addEventListener('click', () => {
+        readerEl.classList.add('hidden');
+      });
+      body.querySelector('#stv-docs-copy-cmd')?.addEventListener('click', () => {
+        if (!currentDocId) return;
+        void navigator.clipboard.writeText(`/eddydoc ${currentDocId}`);
+        this.onNotify(`Copiado: /eddydoc ${currentDocId}`);
+      });
+
+      void (async () => {
+        try {
+          const token = new URLSearchParams(window.location.search).get('token') || window.sessionStorage.getItem('eddy.sessionToken') || '';
+          const res = await fetch('/api/docs', {
+            headers: token ? { 'X-Eddy-Token': token } : {},
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = (await res.json()) as { sections: DocSec[] };
+          loadedSections = data.sections || [];
+          renderDocSections('');
+        } catch (err) {
+          sectionsEl.innerHTML = `<div class="stv-card"><div class="stv-card-body padded">Erro ao carregar documentações: ${escapeHtml((err as Error).message)}</div></div>`;
+        }
+      })();
     } else if (this.activeTab === 'json') {
       body.innerHTML = `
         <div class="stv-section-head">

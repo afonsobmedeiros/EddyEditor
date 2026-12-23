@@ -87,7 +87,22 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
 
   workspaceBody.append(resizerEl, panelEl);
 
-  aiClient.bindCallbacks({ onNotify: host.notify });
+  const openPanel = (attachSelection = false) => {
+    if (!aiStore.get().enabled) return;
+    aiStore.set({ panelOpen: true });
+    if (attachSelection) {
+      panel.attachSelectionIfPresent();
+    }
+    void ensureChatsLoaded();
+    panel.refreshContextBar();
+    panel.focusInput();
+  };
+
+  aiClient.bindCallbacks({
+    onNotify: host.notify,
+    isUnfocusedNotifyEnabled: () => host.getConfig()?.ai?.notifyWhenUnfocused !== false,
+    onOpenPanel: () => openPanel(false),
+  });
 
   const panel = new AiPanel(panelEl, resizerEl, {
     getActiveFileInfo: host.getActiveFileInfo,
@@ -127,17 +142,6 @@ export function mountAiFeature(host: AiHostBridge): AiFeatureHandle {
     } catch {
       initialChatsLoaded = false;
     }
-  };
-
-  const openPanel = (attachSelection = false) => {
-    if (!aiStore.get().enabled) return;
-    aiStore.set({ panelOpen: true });
-    if (attachSelection) {
-      panel.attachSelectionIfPresent();
-    }
-    void ensureChatsLoaded();
-    panel.refreshContextBar();
-    panel.focusInput();
   };
 
   const togglePanel = (attachSelection = false) => {

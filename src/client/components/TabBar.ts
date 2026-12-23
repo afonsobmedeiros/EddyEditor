@@ -192,7 +192,8 @@ export class TabBar {
     const isPlugin = tab.kind === 'plugin';
     const isSettings = tab.kind === 'settings';
     const isGitDiff = tab.kind === 'git-diff';
-    const gitFile = isJira || isPlugin || isSettings || isGitDiff ? undefined : this.gitStatusByPath.get(tab.path);
+    const isMerge = tab.kind === 'merge';
+    const gitFile = isJira || isPlugin || isSettings || isGitDiff || isMerge ? undefined : this.gitStatusByPath.get(tab.path);
     const gitPres = gitFile ? tabGitClass(gitFile) : null;
 
     const metaSig = `${tab.kind || 'file'}|${tab.name}|${tab.pluginIcon || ''}|${tab.gitDiffPath || ''}|${tab.isPreview ? 1 : 0}|${tab.dirty ? 1 : 0}|${gitPres ? `${gitPres.cls}:${gitPres.code}` : ''}`;
@@ -213,6 +214,9 @@ export class TabBar {
         } else if (isGitDiff) {
           entry.badgeEl.innerHTML = iconSvg('fileDiff', 13);
           entry.badgeEl.style.color = '#38bdf8';
+        } else if (isMerge) {
+          entry.badgeEl.innerHTML = iconSvg('gitMerge', 13);
+          entry.badgeEl.style.color = '#f59e0b';
         } else {
           const lang = detectLanguage(tab.path);
           const fi = fileTypeIcon(tab.path, lang.id, lang.color, 13);
@@ -228,13 +232,16 @@ export class TabBar {
         (isPlugin ? ' plugin-tab' : '') +
         (isSettings ? ' settings-tab' : '') +
         (isGitDiff ? ' git-diff-tab' : '') +
+        (isMerge ? ' git-diff-tab' : '') +
         (gitPres ? ` git-st-${gitPres.cls}` : '') +
         (tab.isPreview ? ' preview' : '') +
         (isActive ? ' active' : '');
 
       entry.el.title = isGitDiff
         ? `Git Diff: ${tab.gitDiffPath || tab.name}`
-        : isJira || isPlugin || isSettings
+        : isMerge
+          ? `Merge Conflict Resolver: ${tab.gitDiffPath || tab.name}`
+          : isJira || isPlugin || isSettings
           ? tab.name
           : gitPres
             ? `${tab.path} — ${gitPres.label}`
@@ -413,8 +420,8 @@ export class TabBar {
       add('copy', 'Copy Issue Key', () => {
         void navigator.clipboard.writeText(tab.jiraKey!);
       });
-    } else if (tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') {
-      // Plugin / Settings / Git Diff custom view tab — Close actions added below
+    } else if (tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge') {
+      // Plugin / Settings / Git Diff / Merge custom view tab — Close actions added below
     } else {
       if (tab.isPreview) add('pin', 'Pin Tab', () => this.callbacks.onPin(tab.path));
       if (this.callbacks.onOpenToSide) add('split', 'Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));

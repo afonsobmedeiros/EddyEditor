@@ -118,6 +118,7 @@ export function activate(ctx: ClientPluginContext) {
         },
         onOpenSettings: () => ctx.ui.openSettings('settings'),
         onNotify: (msg) => ctx.ui.notify(msg),
+        getInProgressStatuses: () => getJiraConfig()?.inProgressStatuses,
       });
       sidebar.setVisible(true);
     },
@@ -209,9 +210,9 @@ export function activate(ctx: ClientPluginContext) {
   ctx.ui.registerSettingsSection({
     id: 'settings',
     title: 'Jira & Workflow',
-    description: 'Configure Jira Server/Cloud connection, encrypted PAT, Backlog/To-Do badge & notifications, Insights/Develop visibility, and custom AI prompts.',
+    description: 'Configure Jira Server/Cloud connection, encrypted PAT, Backlog/To-Do badge & notifications, In Progress expanded statuses, Insights/Develop visibility, and custom AI prompts.',
     icon: 'jira',
-    keywords: 'jira pat token badge backlog todo polling notification toast insights develop prompt custom worklog log work estimate branch',
+    keywords: 'jira pat token badge backlog todo in progress collapse expand polling notification toast insights develop prompt custom worklog log work estimate branch',
     render: (container, draft, onMutate) => {
       renderJiraSettingsTab(container, draft as Record<string, unknown>, {
         onMutate,

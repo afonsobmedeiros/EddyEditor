@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import type { JiraCreateIssueInput, JiraUpdateIssueInput } from './jiraTypes.js';
 import {
   getDefaultWorkflowTemplates,
@@ -215,6 +217,17 @@ export async function activate(ctx: PluginServerCtx) {
     sendStatus(res, 201, { ok: true, comment });
   }));
 
+  ctx.registerRoute('PUT', '/issue/:key/comment/:commentId', wrap(async ({ params, body }) => {
+    const text = String(body.body || body.text || '');
+    const comment = await getJira().updateComment(params.key, params.commentId, text);
+    return { ok: true, comment };
+  }));
+
+  ctx.registerRoute('DELETE', '/issue/:key/comment/:commentId', wrap(async ({ params }) => {
+    await getJira().deleteComment(params.key, params.commentId);
+    return { ok: true };
+  }));
+
   ctx.registerRoute('POST', '/issue/:key/worklog', wrap(async ({ params, body, res }) => {
     const worklog = await getJira().addWorklog(params.key, {
       timeSpent: String(body.timeSpent || ''),
@@ -282,6 +295,46 @@ export async function activate(ctx: PluginServerCtx) {
       res.end(JSON.stringify({ error: msg }));
     }
   });
+
+  ctx.registerRoute('POST', '/attachment/save', wrap(async ({ body }) => {
+    const targetUrl = typeof body.url === 'string' ? body.url : '';
+    const filename = typeof body.filename === 'string' ? body.filename.replace(/[<>:"/\\|?*]/g, '_') : 'attachment';
+    if (!targetUrl) throw new JiraApiError('Missing attachment url', 400);
+
+    const chosenPath = await new Promise<string | null>((resolve) => {
+      let cmd = '';
+      let args: string[] = [];
+      if (process.platform === 'win32') {
+        cmd = 'powershell.exe';
+        args = [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          `Add-Type -AssemblyName System.Windows.Forms; $s = New-Object System.Windows.Forms.SaveFileDialog; $s.Title = 'Salvar anexo do Jira'; $s.FileName = '${filename.replace(/'/g, "''")}'; if ($s.ShowDialog() -eq 'OK') { [Console]::Out.Write($s.FileName) }`,
+        ];
+      } else if (process.platform === 'darwin') {
+        cmd = 'osascript';
+        args = ['-e', `POSIX path of (choose file name with prompt "Salvar anexo do Jira" default name "${filename.replace(/"/g, '')}")`];
+      } else {
+        cmd = 'zenity';
+        args = ['--file-selection', '--save', '--confirm-overwrite', `--filename=${filename}`];
+      }
+      try {
+        const child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+        let out = '';
+        child.stdout.on('data', (c: Buffer) => { out += c.toString('utf8'); });
+        child.on('error', () => resolve(null));
+        child.on('close', (code) => resolve(code === 0 && out.trim() ? out.trim() : null));
+      } catch {
+        resolve(null);
+      }
+    });
+
+    if (!chosenPath) return { ok: true, cancelled: true };
+    const { buffer } = await getJira().fetchAttachmentBinary(targetUrl);
+    fs.writeFileSync(chosenPath, buffer);
+    return { ok: true, savedPath: chosenPath };
+  }));
 
   ctx.registerRoute('POST', '/issue/:key/attachments', wrap(async ({ params, body }) => {
     const filename = typeof body.filename === 'string' ? body.filename : 'image.png';

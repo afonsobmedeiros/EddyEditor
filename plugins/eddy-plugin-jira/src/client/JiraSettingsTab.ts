@@ -197,6 +197,10 @@ export function renderJiraSettingsTab(
             <label>Status monitorados para o Badge e Notificações (separados por vírgula)</label>
             <input type="text" id="jira-cfg-badge-statuses" value="${escapeAttr((j.badgeStatuses && j.badgeStatuses.length ? j.badgeStatuses : ['Backlog', 'To Do']).join(', '))}" placeholder="ex: Backlog, To Do, Open, A Fazer" />
           </div>
+          <div class="form-field full">
+            <label>Status que representam &ldquo;In Progress&rdquo; — expandidos por padrão na barra lateral (separados por vírgula)</label>
+            <input type="text" id="jira-cfg-inprogress-statuses" value="${escapeAttr((j.inProgressStatuses && j.inProgressStatuses.length ? j.inProgressStatuses : ['In Progress']).join(', '))}" placeholder="ex: In Progress, Em Andamento, Doing, In Dev" />
+          </div>
           <label class="checkbox-row">
             <input type="checkbox" id="jira-cfg-poll-enabled" ${j.pollEnabled !== false ? 'checked' : ''} />
             <span>Verificar novas tasks periodicamente em segundo plano</span>
@@ -325,6 +329,9 @@ export function renderJiraSettingsTab(
     const badgeStatusesRaw = (container.querySelector('#jira-cfg-badge-statuses') as HTMLInputElement)?.value || '';
     const parsedBadgeStatuses = badgeStatusesRaw.split(',').map((s) => s.trim()).filter(Boolean);
     j.badgeStatuses = parsedBadgeStatuses.length > 0 ? parsedBadgeStatuses : ['Backlog', 'To Do'];
+    const inProgressRaw = (container.querySelector('#jira-cfg-inprogress-statuses') as HTMLInputElement)?.value || '';
+    const parsedInProgress = inProgressRaw.split(',').map((s) => s.trim()).filter(Boolean);
+    j.inProgressStatuses = parsedInProgress.length > 0 ? parsedInProgress : ['In Progress'];
     j.pollEnabled = Boolean((container.querySelector('#jira-cfg-poll-enabled') as HTMLInputElement)?.checked);
     j.notifyNewTasks = Boolean((container.querySelector('#jira-cfg-notify-new') as HTMLInputElement)?.checked);
     j.pollIntervalMinutes = Math.max(

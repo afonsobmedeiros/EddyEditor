@@ -100,13 +100,25 @@ export class GitModals {
     const commits = st.commits;
     const status = st.status;
 
-    const branchOptions = (list: typeof allBranches, selected?: string) =>
-      list
+    const branchOptions = (list: typeof allBranches, selected?: string) => {
+      const localList = list.filter((b) => !b.isRemote);
+      const remoteList = list.filter((b) => b.isRemote);
+      const localOpts = localList
         .map(
           (b) =>
-            `<option value="${esc(b.name)}" ${b.name === selected ? 'selected' : ''}>${esc(b.name)}${b.isRemote ? ' (remote)' : b.current ? ' (current)' : ''}</option>`,
+            `<option value="${esc(b.name)}" ${b.name === selected ? 'selected' : ''}>${esc(b.name)}${b.current ? ' (current)' : ''}</option>`,
         )
         .join('');
+      const remoteOpts = remoteList
+        .map(
+          (b) =>
+            `<option value="${esc(b.name)}" ${b.name === selected ? 'selected' : ''}>${esc(b.name)}</option>`,
+        )
+        .join('');
+      if (!remoteOpts) return localOpts;
+      if (!localOpts) return remoteOpts;
+      return `<optgroup label="Local Branches">${localOpts}</optgroup><optgroup label="Remote Branches">${remoteOpts}</optgroup>`;
+    };
 
     const commitOptions = (selected?: string) =>
       commits
@@ -808,8 +820,8 @@ export class GitModals {
       const q = query.trim().toLowerCase();
       const matchedLocal = local.filter((b) => !q || b.name.toLowerCase().includes(q)).slice(0, 60);
       const matchedRemote = remote.filter((b) => !q || b.name.toLowerCase().includes(q)).slice(0, 60);
-      const itemsHtml = [
-        ...matchedLocal.map(
+      const localHtml = matchedLocal
+        .map(
           (b) => `
           <button type="button" class="git-branch-item ${b.current ? 'current' : ''}" data-checkout="${esc(b.name)}">
             ${iconSvg('gitBranch', 13)}
@@ -817,17 +829,29 @@ export class GitModals {
             ${b.upstream ? `<span class="git-branch-item-meta">${esc(b.upstream)}</span>` : ''}
             ${b.current ? '<span class="git-current-pill">Current</span>' : ''}
           </button>`,
-        ),
-        ...matchedRemote.map(
+        )
+        .join('');
+      const remoteHtml = matchedRemote
+        .map(
           (b) => `
-          <button type="button" class="git-branch-item" data-checkout="${esc(b.name)}">
+          <button type="button" class="git-branch-item remote" data-checkout="${esc(b.name)}" title="Track locally with the same branch name (Visual Studio style)">
             ${iconSvg('gitBranch', 13)}
             <span class="git-branch-item-name">${esc(b.name)}</span>
-            <span class="git-branch-item-meta">remote</span>
+            <span class="git-branch-item-meta">remote → local</span>
           </button>`,
-        ),
-      ].join('');
-      listBody.innerHTML = itemsHtml || '<div class="git-empty-inline">No matching branches.</div>';
+        )
+        .join('');
+
+      const sections: string[] = [];
+      if (localHtml) {
+        sections.push(`<div class="git-branch-group-hdr">Local Branches (${matchedLocal.length})</div>${localHtml}`);
+      }
+      if (remoteHtml) {
+        sections.push(
+          `<div class="git-branch-group-hdr">Remote Branches (${matchedRemote.length}) — brings to local on click</div>${remoteHtml}`,
+        );
+      }
+      listBody.innerHTML = sections.join('') || '<div class="git-empty-inline">No matching branches.</div>';
       listBody.querySelectorAll<HTMLButtonElement>('[data-checkout]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const target = btn.dataset.checkout;

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import type { GitOperationKind } from '../../shared/gitTypes.js';
+import { GhostRepoService } from './ghostRepoService.js';
 import { GitService } from './gitService.js';
 
 export interface GitHandlerHooks {
@@ -37,6 +38,7 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown) {
  */
 export function createGitPlugin(workspaceRoot: string): GitHandlerHooks {
   const git = new GitService(workspaceRoot);
+  const ghost = new GhostRepoService(workspaceRoot);
 
   return {
     handleRequest: async (req, res, url, readBody) => {
@@ -114,6 +116,43 @@ export function createGitPlugin(workspaceRoot: string): GitHandlerHooks {
           }
           const result = await git.discardFile(filePath, untracked);
           sendJson(res, result.ok ? 200 : 400, result);
+          return true;
+        }
+
+        if (pathname === '/api/git/ghost/status' && req.method === 'GET') {
+          const status = await git.getStatus();
+          const workTree = status.repoRoot || workspaceRoot;
+          const mainUntracked = status.files.filter((f) => f.untracked);
+          const ghostStatus = await ghost.getStatus(workTree, mainUntracked);
+          sendJson(res, 200, ghostStatus);
+          return true;
+        }
+
+        if (pathname === '/api/git/ghost/snapshot' && req.method === 'POST') {
+          const body = await readBody();
+          const status = await git.getStatus();
+          const workTree = status.repoRoot || workspaceRoot;
+          const mainUntracked = status.files.filter((f) => f.untracked);
+          const paths = Array.isArray(body.paths)
+            ? body.paths.map((p) => String(p))
+            : mainUntracked.map((f) => f.repoPath);
+          const message = typeof body.message === 'string' ? body.message : undefined;
+          const snapRes = await ghost.snapshotFiles(workTree, paths, message);
+          const ghostStatus = await ghost.getStatus(workTree, mainUntracked);
+          sendJson(res, snapRes.ok ? 200 : 400, { ...snapRes, ghost: ghostStatus });
+          return true;
+        }
+
+        if (pathname === '/api/git/ghost/diff' && req.method === 'GET') {
+          const filePath = url.searchParams.get('path') || '';
+          if (!filePath) {
+            sendJson(res, 400, { error: 'Missing path parameter' });
+            return true;
+          }
+          const status = await git.getStatus();
+          const workTree = status.repoRoot || workspaceRoot;
+          const diff = await ghost.getDiff(workTree, filePath);
+          sendJson(res, 200, { path: filePath, diff });
           return true;
         }
 

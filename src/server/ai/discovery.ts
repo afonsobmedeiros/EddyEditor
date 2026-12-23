@@ -457,8 +457,9 @@ function normalizeProvider(raw: unknown): AiProviderKind {
  * - Eddy config.json ({ ai: { profiles: [...] } })
  * - Exported Eddy profile array ([{ id, name, provider, model, ... }])
  * - Generic { profiles: [...] } or { models: [...] } (Continue / LiteLLM / custom configs)
- * If an imported entry includes a plaintext apiKey, it is migrated securely into ~/.eddy/secrets.json
- * and stripped from the returned profile object so it is never saved into .eddy/config.json.
+ * - Claude Code settings.json ({ env: { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ... }, models: { "<id>": { name } } })
+ * If an imported entry includes a plaintext apiKey (or non-empty ANTHROPIC_AUTH_TOKEN), it is migrated
+ * securely into ~/.eddy/secrets.json and stripped from the returned profile object so it is never saved into .eddy/config.json.
  */
 export function importProfilesFromJson(opts: {
   filePath?: string;
@@ -488,23 +489,98 @@ export function importProfilesFromJson(opts: {
   }
 
   let rawEntries: unknown[] = [];
+  let defaultProvider: AiProviderKind | undefined;
+  let defaultBaseUrl: string | undefined;
+  let defaultApiKeyEnv: string | undefined;
+  let sharedPlaintextToken: string | undefined;
+
   if (Array.isArray(parsed)) {
     rawEntries = parsed;
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
+    const envObj =
+      obj.env && typeof obj.env === 'object' && !Array.isArray(obj.env)
+        ? (obj.env as Record<string, unknown>)
+        : undefined;
+
+    const hasAnthropicEnv = Boolean(
+      envObj &&
+        ('ANTHROPIC_BASE_URL' in envObj ||
+          'ANTHROPIC_AUTH_TOKEN' in envObj ||
+          'ANTHROPIC_API_KEY' in envObj ||
+          'ANTHROPIC_MODEL' in envObj ||
+          'ANTHROPIC_DEFAULT_SONNET_MODEL' in envObj ||
+          'ANTHROPIC_DEFAULT_HAIKU_MODEL' in envObj ||
+          'ANTHROPIC_DEFAULT_OPUS_MODEL' in envObj),
+    );
+
+    if (hasAnthropicEnv && envObj) {
+      defaultProvider = 'anthropic';
+      if (typeof envObj.ANTHROPIC_BASE_URL === 'string' && envObj.ANTHROPIC_BASE_URL.trim()) {
+        defaultBaseUrl = envObj.ANTHROPIC_BASE_URL.trim();
+      }
+      if ('ANTHROPIC_AUTH_TOKEN' in envObj) {
+        defaultApiKeyEnv = 'ANTHROPIC_AUTH_TOKEN';
+        if (typeof envObj.ANTHROPIC_AUTH_TOKEN === 'string' && envObj.ANTHROPIC_AUTH_TOKEN.trim()) {
+          sharedPlaintextToken = envObj.ANTHROPIC_AUTH_TOKEN.trim();
+        }
+      } else if ('ANTHROPIC_API_KEY' in envObj) {
+        defaultApiKeyEnv = 'ANTHROPIC_API_KEY';
+        if (typeof envObj.ANTHROPIC_API_KEY === 'string' && envObj.ANTHROPIC_API_KEY.trim()) {
+          sharedPlaintextToken = envObj.ANTHROPIC_API_KEY.trim();
+        }
+      }
+    }
+
     if (obj.ai && typeof obj.ai === 'object' && Array.isArray((obj.ai as Record<string, unknown>).profiles)) {
       rawEntries = (obj.ai as Record<string, unknown>).profiles as unknown[];
     } else if (Array.isArray(obj.profiles)) {
       rawEntries = obj.profiles;
     } else if (Array.isArray(obj.models)) {
       rawEntries = obj.models;
+    } else if (obj.models && typeof obj.models === 'object' && !Array.isArray(obj.models)) {
+      // Claude Code settings.json format: "models": { "provider/model-id": { "name": "Display Name" } }
+      const modelsMap = obj.models as Record<string, unknown>;
+      rawEntries = Object.entries(modelsMap).map(([modelKey, meta]) => {
+        const key = modelKey.trim();
+        if (typeof meta === 'string') {
+          return { model: key, name: meta.trim() || key };
+        }
+        if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+          const m = meta as Record<string, unknown>;
+          return {
+            ...m,
+            model: String(m.model || m.modelId || key).trim(),
+            name: String(m.name || m.title || key).trim(),
+          };
+        }
+        return { model: key, name: key };
+      });
+    } else if (hasAnthropicEnv && envObj) {
+      // Fall back to ANTHROPIC_*_MODEL env entries when no explicit models map/array is present
+      const envModelKeys = [
+        ['ANTHROPIC_MODEL', 'Claude Model'],
+        ['ANTHROPIC_DEFAULT_SONNET_MODEL', 'Claude Sonnet'],
+        ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'Claude Opus'],
+        ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'Claude Haiku'],
+      ] as const;
+      const seen = new Set<string>();
+      for (const [k, label] of envModelKeys) {
+        const val = typeof envObj[k] === 'string' ? envObj[k].trim() : '';
+        if (val && !seen.has(val)) {
+          seen.add(val);
+          rawEntries.push({ model: val, name: label });
+        }
+      }
     } else if (typeof obj.model === 'string') {
       rawEntries = [obj];
     }
   }
 
   if (rawEntries.length === 0) {
-    throw new Error('No AI model profiles found in JSON. Expected an array, { ai: { profiles } }, { profiles }, or { models }.');
+    throw new Error(
+      'No AI model profiles found in JSON. Expected an array, { ai: { profiles } }, { profiles }, { models } (array or object map), or Claude settings.json with env.ANTHROPIC_* keys.',
+    );
   }
 
   const profiles: AiModelProfile[] = [];
@@ -518,7 +594,7 @@ export function importProfilesFromJson(opts: {
     const cliCommand = typeof rec.cliCommand === 'string' ? rec.cliCommand.trim() : undefined;
     if (!model && !cliCommand) continue;
 
-    const provider = normalizeProvider(rec.provider);
+    const provider = rec.provider ? normalizeProvider(rec.provider) : defaultProvider || 'openai-compatible';
     const name = String(rec.name || rec.title || model || cliCommand || `Imported ${i + 1}`).trim();
     const id =
       typeof rec.id === 'string' && rec.id.trim()
@@ -526,17 +602,24 @@ export function importProfilesFromJson(opts: {
         : `imported-${slugify(name || model)}-${i + 1}`;
 
     const baseUrl =
-      typeof rec.baseUrl === 'string'
+      typeof rec.baseUrl === 'string' && rec.baseUrl.trim()
         ? rec.baseUrl.trim()
-        : typeof rec.apiBase === 'string'
+        : typeof rec.apiBase === 'string' && rec.apiBase.trim()
           ? rec.apiBase.trim()
-          : undefined;
+          : defaultBaseUrl;
 
-    const apiKeyEnv = typeof rec.apiKeyEnv === 'string' ? rec.apiKeyEnv.trim() : undefined;
+    const apiKeyEnv =
+      typeof rec.apiKeyEnv === 'string' && rec.apiKeyEnv.trim()
+        ? rec.apiKeyEnv.trim()
+        : defaultApiKeyEnv;
 
-    // Migrate any embedded plaintext apiKey safely to ~/.eddy/secrets.json and NEVER keep it in config
-    if (typeof rec.apiKey === 'string' && rec.apiKey.trim()) {
-      setProfileApiKey(id, rec.apiKey.trim());
+    // Migrate any embedded plaintext apiKey / shared ANTHROPIC_AUTH_TOKEN safely to ~/.eddy/secrets.json
+    const secretToStore =
+      typeof rec.apiKey === 'string' && rec.apiKey.trim()
+        ? rec.apiKey.trim()
+        : sharedPlaintextToken;
+    if (secretToStore) {
+      setProfileApiKey(id, secretToStore);
       importedSecrets++;
     }
 

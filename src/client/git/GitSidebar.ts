@@ -71,6 +71,7 @@ export class GitSidebar {
     ops: false,
     staged: false,
     changes: false,
+    notTracked: true,
     history: true,
   };
   private collapsedDirs = new Set<string>();
@@ -457,6 +458,8 @@ export class GitSidebar {
           </div>
         </div>
 
+        ${this.renderGhostSection(st)}
+
         <div class="git-section">
           <div class="git-section-hdr" data-git-sec="history">
             <span>${this.collapsedSections.history ? '▸' : '▾'} Recent Commits</span>
@@ -495,11 +498,16 @@ export class GitSidebar {
         await gitClient.runOperation('add', { mode: 'all' });
       }
       try {
-        const res = await gitClient.runOperation('commit', { message: msg });
+        // Clear draft & input BEFORE runOperation triggers render(), restoring on failure
         this.commitDraft = '';
-        this.cb.onNotify(`Git: ${res.summary}`);
+        if (msgInput) msgInput.value = '';
+        const res = await gitClient.runOperation('commit', { message: msg });
+        this.cb.onNotify(`Commit realizado: "${msg}" — ${res.summary}`);
         this.cb.onWorkspaceMutated();
       } catch (err) {
+        this.commitDraft = msg;
+        if (msgInput) msgInput.value = msg;
+        this.render(gitClient.get());
         this.cb.onNotify(`Commit failed: ${(err as Error).message}`);
       }
     };
@@ -649,6 +657,43 @@ export class GitSidebar {
         e.preventDefault();
         e.stopPropagation();
         this.showFileContextMenu(e.clientX, e.clientY, { repoPath, wsPath, staged, untracked, deleted, conflicted });
+      });
+    });
+
+    // Ghost Repo (Not Tracked Files) actions
+    this.root.querySelector('#git-btn-ghost-snap-all')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const files = st.ghost?.files || [];
+      const targets = files.filter((f) => f.status === 'new' || f.status === 'modified').map((f) => f.repoPath);
+      if (targets.length === 0) return;
+      try {
+        const res = await gitClient.snapshotGhost(targets);
+        this.cb.onNotify(`Ghost Repo: ${res.summary}`);
+      } catch (err) {
+        this.cb.onNotify(`Ghost snapshot failed: ${(err as Error).message}`);
+      }
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ghost-snap]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const repoPath = btn.dataset.ghostSnap;
+        if (!repoPath) return;
+        try {
+          const res = await gitClient.snapshotGhost([repoPath], `Ghost snapshot: ${repoPath}`);
+          this.cb.onNotify(`Ghost Repo: ${res.summary}`);
+        } catch (err) {
+          this.cb.onNotify(`Ghost snapshot failed: ${(err as Error).message}`);
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-ghost-file]').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        const wsPath = row.dataset.ghostWs;
+        if (wsPath) this.cb.onOpenFile(wsPath);
+        else this.cb.onNotify('File is outside the opened subfolder.');
       });
     });
 
@@ -865,5 +910,85 @@ export class GitSidebar {
         });
       }
     });
+  }
+
+  private renderGhostSection(st: GitStoreState): string {
+    const ghost = st.ghost;
+    const files = ghost?.files || [];
+    const commits = ghost?.commits || [];
+    const pendingCount = files.filter((f) => f.status === 'new' || f.status === 'modified').length;
+
+    const filesHtml =
+      files.length === 0
+        ? '<div class="git-empty-inline">Nenhum arquivo não rastreado encontrado.</div>'
+        : files
+            .map((f) => {
+              const badgeCls =
+                f.status === 'new'
+                  ? 'ghost-new'
+                  : f.status === 'modified'
+                    ? 'ghost-mod'
+                    : f.status === 'deleted'
+                      ? 'ghost-del'
+                      : 'ghost-sync';
+              const badgeLabel =
+                f.status === 'new' ? 'NEW' : f.status === 'modified' ? 'MOD' : f.status === 'deleted' ? 'DEL' : 'SYNC';
+              return `
+                <div class="git-file-row" data-ghost-file="${esc(f.repoPath)}" data-ghost-ws="${esc(f.workspacePath || '')}" title="${esc(f.path)}">
+                  <span class="git-file-name">${esc(f.path)}</span>
+                  <span class="ghost-badge ${badgeCls}">${badgeLabel}</span>
+                  ${
+                    f.existsOnDisk && (f.status === 'new' || f.status === 'modified')
+                      ? `<button type="button" class="git-mini-icon-btn" data-ghost-snap="${esc(f.repoPath)}" title="Versionar no Ghost Repo">${iconSvg('gitCommit', 11)}</button>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('');
+
+    const historyHtml =
+      commits.length === 0
+        ? ''
+        : `
+          <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border)">
+            <div style="font-size:10.5px;font-weight:700;color:var(--fg-muted);padding:0 6px 4px;text-transform:uppercase">
+              Ghost Snapshots (${commits.length})
+            </div>
+            ${commits
+              .slice(0, 8)
+              .map(
+                (c) => `
+              <div class="git-commit-row" title="${esc(`${c.hash}\n${c.subject} (${c.relativeDate})`)}">
+                <div class="git-commit-top">
+                  <code class="git-commit-hash">${esc(c.shortHash)}</code>
+                  <span class="git-commit-subj">${esc(c.subject)}</span>
+                </div>
+                <div class="git-commit-meta"><span>${esc(c.relativeDate)}</span></div>
+              </div>`,
+              )
+              .join('')}
+          </div>
+        `;
+
+    return `
+      <div class="git-section">
+        <div class="git-section-hdr" data-git-sec="notTracked">
+          <span>${this.collapsedSections.notTracked ? '▸' : '▾'} Not Tracked Files (Ghost Repo)</span>
+          <span class="git-sec-actions">
+            <span class="git-count-pill">${files.length}</span>
+            ${
+              pendingCount > 0
+                ? `<button type="button" class="git-mini-icon-btn" id="git-btn-ghost-snap-all" title="Snapshot all untracked files into Ghost Repo">${iconSvg('gitCommit', 12)}</button>`
+                : ''
+            }
+          </span>
+        </div>
+        <div class="git-section-body ${this.collapsedSections.notTracked ? 'hidden' : ''}">
+          ${filesHtml}
+          ${historyHtml}
+        </div>
+      </div>
+    `;
   }
 }

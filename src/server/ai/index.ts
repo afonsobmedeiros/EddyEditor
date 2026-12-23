@@ -99,6 +99,50 @@ export function createAiPlugin(workspaceRoot: string, config: EddyConfig): AiHan
         return true;
       }
 
+      if (pathname === '/api/ai/chat-secrets' && req.method === 'GET') {
+        sendJson(res, 200, { secrets: manager.listChatSecrets() });
+        return true;
+      }
+
+      if (pathname === '/api/ai/chat-secrets' && req.method === 'PUT') {
+        const body = await readBody();
+        const name = typeof body.name === 'string' ? body.name : '';
+        const value = typeof body.value === 'string' ? body.value : '';
+        if (!name.trim()) {
+          sendJson(res, 400, { error: 'Secret name is required' });
+          return true;
+        }
+        if (!value.trim()) {
+          sendJson(res, 400, { error: 'Secret value is required' });
+          return true;
+        }
+        try {
+          const result = manager.saveChatSecret(name, value);
+          sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return true;
+      }
+
+      if (pathname === '/api/ai/chat-secrets' && req.method === 'DELETE') {
+        const body = await readBody().catch(() => ({} as Record<string, unknown>));
+        const name =
+          url.searchParams.get('name') ||
+          (typeof body.name === 'string' ? body.name : '');
+        if (!name.trim()) {
+          sendJson(res, 400, { error: 'Secret name is required' });
+          return true;
+        }
+        try {
+          const secrets = manager.removeChatSecret(name);
+          sendJson(res, 200, { ok: true, secrets });
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return true;
+      }
+
       if (pathname === '/api/ai/test' && req.method === 'POST') {
         const body = await readBody();
         const profile = body.profile as AiModelProfile | undefined;

@@ -10,6 +10,7 @@ import type {
   EddyConfig,
 } from '../../shared/types.js';
 import { aiClient } from './aiClient.js';
+import { aiNotifier, getBrowserNotificationPermission } from './aiNotifications.js';
 import { aiStore } from './aiStore.js';
 import { groupProfilesByEffort } from './modelGroups.js';
 
@@ -66,6 +67,7 @@ export function renderAiSettingsTab(
       autoApproveEdits: false,
       autoApproveCommands: false,
       autoApproveMcpTools: false,
+      notifyWhenUnfocused: true,
       mcpServers: [],
       systemPrompt: '',
       profiles: [],
@@ -247,6 +249,17 @@ export function renderAiSettingsTab(
           <input type="checkbox" id="cfg-ai-auto-mcp" ${Boolean(draft.ai.autoApproveMcpTools) ? 'checked' : ''} />
           <span>Auto-approve MCP server tool calls</span>
         </label>
+
+        <div class="form-field full" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <label class="checkbox-row" style="margin:0">
+            <input type="checkbox" id="cfg-ai-notify-unfocused" ${draft.ai.notifyWhenUnfocused !== false ? 'checked' : ''} />
+            <span>Notify when Eddy is unfocused (AI approval needed &amp; processing finished)</span>
+          </label>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="settings-hint" id="cfg-ai-notif-perm-status"></span>
+            <button type="button" class="ai-mini-btn hidden" id="cfg-ai-req-notif-perm">Allow Browser Notifications</button>
+          </div>
+        </div>
 
         <div class="form-field full" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
           <span class="settings-hint">
@@ -750,6 +763,38 @@ export function renderAiSettingsTab(
   container.querySelector<HTMLInputElement>('#cfg-ai-auto-mcp')?.addEventListener('change', (e) => {
     draft.ai.autoApproveMcpTools = (e.target as HTMLInputElement).checked;
     onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-notify-unfocused')?.addEventListener('change', (e) => {
+    draft.ai.notifyWhenUnfocused = (e.target as HTMLInputElement).checked;
+    onDraftMutated();
+  });
+
+  const permStatusEl = container.querySelector<HTMLElement>('#cfg-ai-notif-perm-status');
+  const reqPermBtn = container.querySelector<HTMLButtonElement>('#cfg-ai-req-notif-perm');
+  const refreshNotifPermUi = () => {
+    const perm = getBrowserNotificationPermission();
+    if (permStatusEl) {
+      permStatusEl.textContent =
+        perm === 'granted'
+          ? 'Browser notifications: Allowed'
+          : perm === 'denied'
+            ? 'Browser notifications: Blocked (tray fallback on Windows)'
+            : perm === 'default'
+              ? 'Browser notifications: Not granted yet'
+              : 'Browser notifications: Unavailable (tray fallback on Windows)';
+    }
+    reqPermBtn?.classList.toggle('hidden', perm !== 'default');
+  };
+  refreshNotifPermUi();
+  reqPermBtn?.addEventListener('click', async () => {
+    const perm = await aiNotifier.requestPermissionNow();
+    refreshNotifPermUi();
+    if (perm === 'granted') {
+      onNotify('Browser notifications enabled for unfocused AI alerts.');
+    } else if (perm === 'denied') {
+      onNotify('Browser notifications blocked. Eddy will still use the title badge and Windows tray fallback.');
+    }
   });
 
   container.querySelector('#cfg-ai-open-ws-rules')?.addEventListener('click', async () => {
