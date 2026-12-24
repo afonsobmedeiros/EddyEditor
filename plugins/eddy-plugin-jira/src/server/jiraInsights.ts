@@ -588,10 +588,27 @@ function buildWorkflowPrompt(
     '{{REVIEWERS}}': cfg.defaultReviewers?.trim() || '(conforme metadados do Jira)',
   };
 
-  const customTemplate =
+  const promptFilePath =
     mode === 'insights'
+      ? (cfg.customInsightsPromptFile || '').trim()
+      : (cfg.customDevelopPromptFile || '').trim();
+
+  let fileTemplate = '';
+  if (promptFilePath) {
+    try {
+      if (fs.existsSync(promptFilePath)) {
+        fileTemplate = fs.readFileSync(promptFilePath, 'utf8').trim();
+      }
+    } catch {
+      // fall back to inline/default
+    }
+  }
+
+  const customTemplate =
+    fileTemplate ||
+    (mode === 'insights'
       ? (cfg.customInsightsPrompt || '').trim()
-      : (cfg.customDevelopPrompt || '').trim();
+      : (cfg.customDevelopPrompt || '').trim());
 
   const template =
     customTemplate ||

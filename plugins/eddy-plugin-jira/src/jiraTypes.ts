@@ -24,10 +24,14 @@ export interface JiraWorkflowConfig {
   testCommand: string;
   prTemplate: string;
   defaultReviewers: string;
-  /** Custom user prompt template for "Gerar Insights" (empty = built-in default template) */
+  /** Custom user prompt template for "Gerar Insights" (legacy inline fallback; prefer customInsightsPromptFile) */
   customInsightsPrompt?: string;
-  /** Custom user prompt template for "Desenvolver Task" (empty = built-in default template) */
+  /** Path to the Markdown file storing the custom Insights prompt (e.g. ~/.eddy/jira-insights-prompt.md) */
+  customInsightsPromptFile?: string;
+  /** Custom user prompt template for "Desenvolver Task" (legacy inline fallback; prefer customDevelopPromptFile) */
   customDevelopPrompt?: string;
+  /** Path to the Markdown file storing the custom Develop prompt (e.g. ~/.eddy/jira-develop-prompt.md) */
+  customDevelopPromptFile?: string;
 }
 
 export interface JiraInsightFileInfo {

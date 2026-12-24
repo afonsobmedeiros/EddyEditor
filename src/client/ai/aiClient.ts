@@ -209,6 +209,16 @@ class AiClient {
     return resp;
   }
 
+  public async ensureSystemPromptFile(
+    filePath?: string,
+    inlineFallback?: string,
+  ): Promise<{ filePath: string; openPath: string; created: boolean }> {
+    return this.request<{ filePath: string; openPath: string; created: boolean }>('/api/ai/prompt-file', {
+      method: 'POST',
+      body: JSON.stringify({ filePath, inlineFallback }),
+    });
+  }
+
   public async fetchMcpServers(): Promise<{ servers: AiMcpServerStatus[] }> {
     return this.request<{ servers: AiMcpServerStatus[] }>('/api/ai/mcp');
   }

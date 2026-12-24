@@ -1825,7 +1825,17 @@ function buildWorkflowPrompt(mode, issue, cfg, insightsDir, snapshotFile, projec
     "{{PR_TEMPLATE}}": cfg.prTemplate?.trim() || "Resumo t\xE9cnico, motiva\xE7\xE3o, como testar e checklist de impacto",
     "{{REVIEWERS}}": cfg.defaultReviewers?.trim() || "(conforme metadados do Jira)"
   };
-  const customTemplate = mode === "insights" ? (cfg.customInsightsPrompt || "").trim() : (cfg.customDevelopPrompt || "").trim();
+  const promptFilePath = mode === "insights" ? (cfg.customInsightsPromptFile || "").trim() : (cfg.customDevelopPromptFile || "").trim();
+  let fileTemplate = "";
+  if (promptFilePath) {
+    try {
+      if (fs2.existsSync(promptFilePath)) {
+        fileTemplate = fs2.readFileSync(promptFilePath, "utf8").trim();
+      }
+    } catch {
+    }
+  }
+  const customTemplate = fileTemplate || (mode === "insights" ? (cfg.customInsightsPrompt || "").trim() : (cfg.customDevelopPrompt || "").trim());
   const template = customTemplate || (mode === "insights" ? DEFAULT_INSIGHTS_PROMPT_TEMPLATE : DEFAULT_DEVELOP_PROMPT_TEMPLATE);
   return renderPromptTemplate(template, vars);
 }

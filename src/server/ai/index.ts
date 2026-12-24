@@ -226,6 +226,15 @@ export function createAiPlugin(workspaceRoot: string, config: EddyConfig): AiHan
         return true;
       }
 
+      if (pathname === '/api/ai/prompt-file' && req.method === 'POST') {
+        const body = await readBody();
+        const inlineFallback = typeof body.inlineFallback === 'string' ? body.inlineFallback : undefined;
+        const customPath = typeof body.filePath === 'string' ? body.filePath.trim() : undefined;
+        const result = manager.ensureSystemPromptFile(customPath, inlineFallback);
+        sendJson(res, 200, result);
+        return true;
+      }
+
       if (pathname === '/api/ai/mcp' && req.method === 'GET') {
         sendJson(res, 200, { servers: manager.getMcpStatuses() });
         return true;

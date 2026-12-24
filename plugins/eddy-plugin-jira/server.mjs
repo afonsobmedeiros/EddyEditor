@@ -1,6 +1,8 @@
 // plugins/eddy-plugin-jira/src/serverEntry.ts
 import { spawn } from "node:child_process";
 import fs3 from "node:fs";
+import os from "node:os";
+import path3 from "node:path";
 
 // plugins/eddy-plugin-jira/src/server/jiraInsights.ts
 import { execFileSync } from "node:child_process";
@@ -497,7 +499,17 @@ function buildWorkflowPrompt(mode, issue, cfg, insightsDir, snapshotFile, projec
     "{{PR_TEMPLATE}}": cfg.prTemplate?.trim() || "Resumo t\xE9cnico, motiva\xE7\xE3o, como testar e checklist de impacto",
     "{{REVIEWERS}}": cfg.defaultReviewers?.trim() || "(conforme metadados do Jira)"
   };
-  const customTemplate = mode === "insights" ? (cfg.customInsightsPrompt || "").trim() : (cfg.customDevelopPrompt || "").trim();
+  const promptFilePath = mode === "insights" ? (cfg.customInsightsPromptFile || "").trim() : (cfg.customDevelopPromptFile || "").trim();
+  let fileTemplate = "";
+  if (promptFilePath) {
+    try {
+      if (fs.existsSync(promptFilePath)) {
+        fileTemplate = fs.readFileSync(promptFilePath, "utf8").trim();
+      }
+    } catch {
+    }
+  }
+  const customTemplate = fileTemplate || (mode === "insights" ? (cfg.customInsightsPrompt || "").trim() : (cfg.customDevelopPrompt || "").trim());
   const template = customTemplate || (mode === "insights" ? DEFAULT_INSIGHTS_PROMPT_TEMPLATE : DEFAULT_DEVELOP_PROMPT_TEMPLATE);
   return renderPromptTemplate(template, vars);
 }
@@ -1963,6 +1975,34 @@ async function activate(ctx) {
   ctx.registerRoute("GET", "/status", wrap(({ query }) => {
     const verify = query.verify === "1" || query.verify === "true";
     return getJira().getStatusSnapshot(verify);
+  }));
+  ctx.registerRoute("POST", "/prompt-file", wrap(({ body }) => {
+    const kind = body.kind === "develop" ? "develop" : "insights";
+    const action = body.action === "loadDefault" || body.action === "reset" ? body.action : "open";
+    const customPath = typeof body.filePath === "string" ? body.filePath.trim() : "";
+    const inlineFallback = typeof body.inlineFallback === "string" ? body.inlineFallback : "";
+    const defaultName = kind === "insights" ? "jira-insights-prompt.md" : "jira-develop-prompt.md";
+    const filePath = path3.resolve(customPath || path3.join(os.homedir(), ".eddy", defaultName));
+    fs3.mkdirSync(path3.dirname(filePath), { recursive: true });
+    const defaults = getDefaultWorkflowTemplates();
+    const defaultText = kind === "insights" ? defaults.insightsTemplate : defaults.developTemplate;
+    if (action === "reset") {
+      if (fs3.existsSync(filePath)) {
+        fs3.writeFileSync(filePath, "", "utf8");
+      }
+      return { ok: true, filePath, openPath: `ext:${filePath}`, created: false };
+    }
+    let created = false;
+    if (action === "loadDefault") {
+      fs3.writeFileSync(filePath, `${defaultText}
+`, "utf8");
+    } else if (!fs3.existsSync(filePath) || fs3.readFileSync(filePath, "utf8").trim() === "") {
+      const initial = inlineFallback.trim() || defaultText;
+      fs3.writeFileSync(filePath, `${initial}
+`, "utf8");
+      created = true;
+    }
+    return { ok: true, filePath, openPath: `ext:${filePath}`, created };
   }));
   ctx.registerRoute("PUT", "/secret", wrap(({ body }) => {
     const token = typeof body.token === "string" ? body.token.trim() : "";

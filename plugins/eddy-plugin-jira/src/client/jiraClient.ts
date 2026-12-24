@@ -371,6 +371,18 @@ class JiraApiClient {
     return this.request('/api/jira/workflow/templates');
   }
 
+  public async ensurePromptFile(params: {
+    kind: 'insights' | 'develop';
+    action?: 'open' | 'loadDefault' | 'reset';
+    filePath?: string;
+    inlineFallback?: string;
+  }): Promise<{ ok: boolean; filePath: string; openPath: string; created: boolean }> {
+    return this.request('/api/jira/prompt-file', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  }
+
   public async addWorklog(issueKey: string, input: JiraAddWorklogInput): Promise<JiraWorklog> {
     const key = issueKey.toUpperCase();
     const res = await this.request<{ ok: boolean; worklog: JiraWorklog }>(

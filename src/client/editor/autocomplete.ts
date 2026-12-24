@@ -689,6 +689,16 @@ export function createAutocompleteExtension(
         if (pos <= 0 || isSuppressedAtPos(update.state, pos, languageId)) return;
         const charBefore = update.state.doc.sliceString(pos - 1, pos);
         const twoBefore = pos > 1 ? update.state.doc.sliceString(pos - 2, pos) : '';
+        if (twoBefore === '{{') {
+          const langLower = languageId.toLowerCase();
+          const hasPluginForLang = [...pluginCompletionProviders.values()].some(
+            (p) => p.languageIds.has('*') || p.languageIds.has(langLower),
+          );
+          if (getPromptTagList(filePath, config) || hasPluginForLang) {
+            forceTriggerCompletion(update.view);
+            return;
+          }
+        }
         if (charBefore === '.' && /^\d\.$/.test(twoBefore)) return;
         const autoTriggers = getAutoTriggerChars(languageId, lspClient.getTriggerCharacters(languageId));
         if (autoTriggers.includes(charBefore)) {
@@ -707,7 +717,8 @@ export function createAutocompleteExtension(
 
     const line = context.state.doc.lineAt(context.pos);
     const lineBeforeCursor = line.text.slice(0, context.pos - line.from);
-    const word = context.matchBefore(/[\w$@.-]+/);
+    const braceMatch = context.matchBefore(/\{\{[A-Za-z0-9_]*\}?\}?/);
+    const word = braceMatch || context.matchBefore(/[\w$@.-]+/);
     const prefix = word ? word.text : '';
     if (!context.explicit && prefix.length < 1 && !lineBeforeCursor.endsWith('.')) {
       return null;
@@ -744,12 +755,56 @@ export function createAutocompleteExtension(
 
     if (collected.length === 0) return null;
     const from = word ? word.from : context.pos;
+    if (braceMatch) {
+      const afterCursor = context.state.doc.sliceString(context.pos, context.pos + 2);
+      const to = afterCursor === '}}' ? context.pos + 2 : afterCursor.startsWith('}') ? context.pos + 1 : context.pos;
+      return { from, to, options: collected, validFor: /^\{\{[A-Za-z0-9_]*\}?\}?$/ };
+    }
     return { from, options: collected, validFor: /^[\w$@.-]*$/ };
+  };
+
+  const promptTagSource = (context: CompletionContext): CompletionResult | null => {
+    const tags = getPromptTagList(filePath, config);
+    if (!tags) return null;
+    const match = context.matchBefore(/\{\{[A-Za-z0-9_]*\}?\}?/);
+    if (!match) {
+      if (!context.explicit) return null;
+      const meta = getKindMeta(undefined, 'variable');
+      return {
+        from: context.pos,
+        options: tags.map((t) => ({
+          label: t.token,
+          detail: 'Prompt tag',
+          info: t.description,
+          type: 'variable',
+          boost: 20,
+          apply: t.token,
+          _kindMeta: meta,
+        })),
+      };
+    }
+    const meta = getKindMeta(undefined, 'variable');
+    const afterCursor = context.state.doc.sliceString(context.pos, context.pos + 2);
+    const to = afterCursor === '}}' ? context.pos + 2 : afterCursor.startsWith('}') ? context.pos + 1 : context.pos;
+    return {
+      from: match.from,
+      to,
+      validFor: /^\{\{[A-Za-z0-9_]*\}?\}?$/,
+      options: tags.map((t) => ({
+        label: t.token,
+        detail: 'Prompt tag',
+        info: t.description,
+        type: 'variable',
+        boost: 20,
+        apply: t.token,
+        _kindMeta: meta,
+      })),
+    };
   };
 
   return [
     autocompletion({
-      override: [smartSource, pluginSource],
+      override: [promptTagSource, smartSource, pluginSource],
       activateOnTyping,
       activateOnTypingDelay: 120,
       defaultKeymap: false, // Registered explicitly at Prec.highest below so Ctrl+Space & Enter always win
@@ -781,6 +836,33 @@ export function createAutocompleteExtension(
       ]),
     ),
   ];
+}
+
+interface PromptTagDef {
+  token: string;
+  description: string;
+}
+
+const AI_SYSTEM_PROMPT_TAGS: PromptTagDef[] = [
+  { token: '{{WORKSPACE_ROOT}}', description: 'Caminho raiz do workspace atual' },
+  { token: '{{DATE}}', description: 'Data atual (YYYY-MM-DD)' },
+  { token: '{{OS}}', description: 'Sistema operacional atual (win32, linux, darwin)' },
+];
+
+function normalizePromptPath(p?: string): string {
+  if (!p) return '';
+  return p.replace(/^ext:/i, '').replace(/\\/g, '/').toLowerCase().trim();
+}
+
+function getPromptTagList(filePath: string | undefined, config: EddyConfig): PromptTagDef[] | null {
+  const norm = normalizePromptPath(filePath);
+  if (!norm) return null;
+  const base = norm.split('/').pop() || '';
+  const aiPromptPath = normalizePromptPath(config.ai?.systemPromptFile);
+  if (base === 'ai-system-prompt.md' || (aiPromptPath && aiPromptPath === norm)) {
+    return AI_SYSTEM_PROMPT_TAGS;
+  }
+  return null;
 }
 
 export const CONFIGURABLE_LANGUAGES = [

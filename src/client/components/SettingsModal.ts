@@ -12,6 +12,7 @@ import type {
   ThemeId,
   ToolInstallFailure,
   UiLanguage,
+  UpdateChannel,
 } from '../../shared/types.js';
 import { setUiLanguage, t } from '../i18n.js';
 import { api, type DetectedBrowserInfo } from '../api.js';
@@ -19,6 +20,7 @@ import { CONFIGURABLE_LANGUAGES } from '../editor/autocomplete.js';
 import { iconSvg, renderIconOrGlyph, type IconName } from '../icons.js';
 import type { PluginSettingsSectionRegistration } from '../plugins/pluginHost.js';
 import { store } from '../state.js';
+import { renderWarningsSettingsTab } from './WarningsSettingsTab.js';
 
 export type SettingsTab =
   | 'editor'
@@ -30,6 +32,7 @@ export type SettingsTab =
   | 'browser'
   | 'terminal'
   | 'docs'
+  | 'warnings'
   | 'json'
   | (string & {});
 
@@ -343,6 +346,7 @@ export class SettingsModal {
       <div class="stv-nav-group">
         <div class="stv-nav-group-title">Documentation &amp; Advanced</div>
         ${navItem('docs', 'fileText', 'Documentations')}
+        ${navItem('warnings', 'alertTriangle', d.editor.language === 'pt-BR' ? 'Avisos' : 'Warnings')}
         ${navItem('json', 'fileJson', 'Raw JSON')}
       </div>
     `;
@@ -625,6 +629,47 @@ export class SettingsModal {
                 )}
               `;
             })()}
+          </div>
+        </div>
+
+        <div class="stv-card" style="margin-top:14px">
+          <div class="stv-card-header">${d.editor.language === 'pt-BR' ? 'Atualizações' : 'Updates'}</div>
+          <div class="stv-card-body">
+            ${this.renderSwitchRow(
+              'cfg-updates-auto',
+              d.editor.language === 'pt-BR' ? 'Atualizar automaticamente ao abrir' : 'Update automatically on launch',
+              d.editor.language === 'pt-BR'
+                ? 'Verifica e aplica atualizações apenas ao abrir o Eddy (nunca com o editor aberto). Cria snapshot antes de atualizar.'
+                : 'Checks and applies updates only when launching Eddy (never while open). Creates a snapshot before updating.',
+              Boolean(d.updates?.autoUpdate),
+            )}
+            ${this.renderSwitchRow(
+              'cfg-updates-check-enabled',
+              d.editor.language === 'pt-BR' ? 'Verificar atualizações periodicamente (a cada 2h)' : 'Check for updates periodically (every 2h)',
+              d.editor.language === 'pt-BR'
+                ? 'Quando a atualização automática estiver desativada, exibe um aviso com opções Atualizar ou Ignorar (24h).'
+                : 'When automatic updates are disabled, shows a toast with Update or Ignore (24h) options.',
+              d.updates?.checkEnabled !== false,
+            )}
+            <div class="form-field" style="margin-top:10px">
+              <label>${d.editor.language === 'pt-BR' ? 'Canal de Atualização' : 'Update Channel'}</label>
+              <select id="cfg-updates-channel">
+                <option value="stable" ${(d.updates?.channel || 'stable') === 'stable' ? 'selected' : ''}>${d.editor.language === 'pt-BR' ? 'Estável (Stable — recomendado)' : 'Stable (recommended)'}</option>
+                <option value="beta" ${d.updates?.channel === 'beta' ? 'selected' : ''}>${d.editor.language === 'pt-BR' ? 'Avaliativo (Beta / Preview)' : 'Preview / Beta'}</option>
+                <option value="dev" ${d.updates?.channel === 'dev' ? 'selected' : ''}>${d.editor.language === 'pt-BR' ? 'Em desenvolvimento (Dev / Canary)' : 'Development (Dev / Canary)'}</option>
+              </select>
+              ${
+                d.updates?.channel === 'beta' || d.updates?.channel === 'dev'
+                  ? `<div style="margin-top:6px;padding:7px 9px;border-radius:5px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);color:#fbbf24;font-size:11.5px">
+                      ${
+                        d.editor.language === 'pt-BR'
+                          ? '⚠ Atenção: canais em teste (Beta/Dev) podem conter instabilidades e mudanças de comportamento.'
+                          : '⚠ Warning: testing channels (Beta/Dev) may contain instability and breaking changes.'
+                      }
+                    </div>`
+                  : ''
+              }
+            </div>
           </div>
         </div>
       `;
@@ -1226,6 +1271,26 @@ export class SettingsModal {
           this.markDirty();
         });
       });
+    } else if (this.activeTab === 'warnings') {
+      const isPt = d.editor.language === 'pt-BR';
+      body.innerHTML = `
+        <div class="stv-section-head">
+          <div>
+            <h2>${isPt ? 'Avisos' : 'Warnings'}</h2>
+            <p>${isPt ? 'Inconsistências detectadas no config.json (chaves legadas de plugins, renomeadas ou não reconhecidas).' : 'Inconsistencies detected in config.json (legacy plugin keys, renamed, or unrecognized keys).'}</p>
+          </div>
+        </div>
+        <div id="stv-warnings-host"></div>
+      `;
+      const host = body.querySelector<HTMLElement>('#stv-warnings-host');
+      if (host) {
+        const token = new URLSearchParams(window.location.search).get('token') || '';
+        void renderWarningsSettingsTab(host, {
+          getToken: () => token,
+          language: isPt ? 'pt-BR' : 'en',
+          onNotify: (msg) => this.onNotify(msg),
+        });
+      }
     } else if (this.activeTab === 'docs') {
       body.innerHTML = `
         <div class="stv-section-head">
@@ -1490,6 +1555,15 @@ export class SettingsModal {
           aiCliEl && !aiCliEl.disabled
             ? Boolean(aiCliEl.checked)
             : d.privacy?.disableAiCliTelemetry === true,
+      };
+      const chVal = (q<HTMLSelectElement>('#cfg-updates-channel')?.value || d.updates?.channel || 'stable') as UpdateChannel;
+      d.updates = {
+        autoUpdate: Boolean(q<HTMLInputElement>('#cfg-updates-auto')?.checked),
+        checkEnabled: q<HTMLInputElement>('#cfg-updates-check-enabled')
+          ? Boolean(q<HTMLInputElement>('#cfg-updates-check-enabled')?.checked)
+          : d.updates?.checkEnabled !== false,
+        channel: chVal === 'beta' || chVal === 'dev' ? chVal : 'stable',
+        checkIntervalMinutes: d.updates?.checkIntervalMinutes || 120,
       };
     } else if (this.activeTab === 'autocomplete') {
       d.autocomplete.enabled = Boolean(q<HTMLInputElement>('#ac-enabled')?.checked);

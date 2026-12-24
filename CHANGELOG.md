@@ -8,6 +8,27 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ---
 
+## [v0.8.0-beta.1] — 2026-12-24
+
+> **Full Changelog / Diff:** [`v0.7.0-beta.1...v0.8.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.7.0-beta.1...v0.8.0-beta.1)
+
+### Importante (Important)
+- **[IMPORTANTE] Configurações de IA sem limites por padrão (`0 = ilimitado`):** `maxAgentIterations`, `maxHistoryMessages`, `maxAttachmentChars`, `maxToolOutputChars`, `maxRuleFileChars` e `maxPriorContextChars` agora vêm configurados como `0` (sem limite) por padrão, e `ai.preferEddyToolsOverMcp` passou a ser `false` por padrão (opt-in).
+- **[IMPORTANTE] Prompts salvos em arquivos Markdown (`.md`):** o System Prompt da IA e os prompts personalizados do plugin Jira passaram a ser armazenados em arquivos `.md` dentro de `~/.eddy/` (apontados pelo `config.json`) em vez de strings inline no JSON.
+- **[IMPORTANTE] Padronização de configurações de plugins (`plugins.settings.<plugin-id>`):** chaves legadas de plugins na raiz do `config.json` passam a ser sinalizadas na nova aba **Warnings / Avisos** com opção de migração automática ou manutenção consciente pelo usuário.
+
+### Adicionado (Added)
+- **Sistema de Atualizações (Core & Plugins):**
+  - Suporte a canais de release (**Estável / `stable`**, **Avaliativo / `beta`**, **Em desenvolvimento / `dev`**) considerando exclusivamente **Releases publicados** (nunca tags soltas sem release ou drafts).
+  - Modo `updates.autoUpdate` na abertura (CLI/ícone) com checagem prévia de permissões de diretório (reaproveitando privilégios de Administrador já ativos sem re-exibir prompt), **snapshot exato** (arquivos + `config.json` com SHA-256) e **rollback automático** em qualquer falha.
+  - Modo manual com checagem na abertura e a cada **2 horas**, exibindo toast *"Há uma atualização pendente"* com **Atualizar** e **Ignorar (24h)**.
+  - **Release Notes acumulados** ordenados da versão mais recente para a mais antiga com destaque visual para blocos **`[IMPORTANTE]` / `[IMPORTANT]`**.
+  - **Nova aba `Warnings / Avisos` (EN & PT-BR):** detecta inconsistências no `config.json` (chaves legadas, renomeadas ou desconhecidas) com ações de migração, remoção ou aceite consciente.
+  - **Atualização individual de plugins (`pluginUpdater.ts`):** validação de `minEddyVersion` e snapshot/rollback automático por plugin.
+- **Editores de Prompt em Markdown + Autocomplete exclusivo de tags `{{...}}`:** botão **Editar no Editor** na aba de IA e no plugin Jira, com autocomplete contextual de variáveis `{{...}}` desacoplado via API `ctx.editor.registerCompletionProvider`.
+
+---
+
 ## [v0.7.0-beta.1] — 2026-12-23
 
 > **Full Changelog / Diff:** [`v0.6.0-beta.2...v0.7.0-beta.1`](https://github.com/afonsobmedeiros/EddyEditor/compare/v0.6.0-beta.2...v0.7.0-beta.1)

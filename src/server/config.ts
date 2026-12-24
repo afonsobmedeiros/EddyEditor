@@ -14,6 +14,12 @@ export const DEFAULT_CONFIG: EddyConfig = {
     disableThirdPartyTelemetry: true,
     disableAiCliTelemetry: false,
   },
+  updates: {
+    autoUpdate: false,
+    channel: 'stable',
+    checkIntervalMinutes: 120,
+    checkEnabled: true,
+  },
   browser: {
     mode: 'default',
     customExecutable: '',
@@ -73,6 +79,11 @@ export const DEFAULT_CONFIG: EddyConfig = {
     includeActiveFileByDefault: true,
     loadRulesFiles: true,
     maxAgentIterations: 0,
+    maxHistoryMessages: 0,
+    maxAttachmentChars: 0,
+    maxToolOutputChars: 0,
+    maxRuleFileChars: 0,
+    maxPriorContextChars: 0,
     commandTimeoutSeconds: 0,
     mcpTimeoutSeconds: 0,
     requestTimeoutSeconds: 0,
@@ -80,10 +91,10 @@ export const DEFAULT_CONFIG: EddyConfig = {
     autoApproveCommands: false,
     autoApproveMcpTools: false,
     notifyWhenUnfocused: true,
-    preferEddyToolsOverMcp: true,
+    preferEddyToolsOverMcp: false,
     mcpServers: [],
     systemPrompt:
-      'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be concise, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
+      'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be thorough, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.',
     profiles: [],
   },
   git: {

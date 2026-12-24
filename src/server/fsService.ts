@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import ignore, { type Ignore } from 'ignore';
@@ -160,12 +161,21 @@ export class FsService {
     return `ext:${resolved}`;
   }
 
+  private isAllowedEddyPromptFile(resolved: string): boolean {
+    const eddyDir = path.resolve(os.homedir(), '.eddy');
+    const eddyNorm = process.platform === 'win32' ? eddyDir.toLowerCase() : eddyDir;
+    const resNorm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (!resNorm.startsWith(eddyNorm + path.sep)) return false;
+    const base = path.basename(resNorm);
+    return base.endsWith('-prompt.md') || base === 'rules.md';
+  }
+
   public resolveSafePath(relPath = ''): string {
     if (relPath.startsWith('ext:')) {
       const rawAbs = relPath.slice(4);
       const resolved = path.resolve(rawAbs);
       const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-      if (!this.externalFiles.has(norm)) {
+      if (!this.externalFiles.has(norm) && !this.isAllowedEddyPromptFile(resolved)) {
         throw new Error(`External file not authorized: ${rawAbs}`);
       }
       return resolved;

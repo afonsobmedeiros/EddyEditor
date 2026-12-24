@@ -295,6 +295,12 @@ var JiraApiClient = class {
   async fetchWorkflowTemplates() {
     return this.request("/api/jira/workflow/templates");
   }
+  async ensurePromptFile(params) {
+    return this.request("/api/jira/prompt-file", {
+      method: "POST",
+      body: JSON.stringify(params)
+    });
+  }
   async addWorklog(issueKey, input) {
     const key = issueKey.toUpperCase();
     const res = await this.request(
@@ -2351,7 +2357,7 @@ function escapeHtml4(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function renderJiraSettingsTab(container, draft, opts) {
-  const { onMutate, onNotify, getAiProfiles, onOpenAiSettings } = opts;
+  const { onMutate, onNotify, getAiProfiles, onOpenAiSettings, onOpenFile } = opts;
   if (!draft.jira) {
     draft.jira = {
       enabled: true,
@@ -2588,26 +2594,32 @@ function renderJiraSettingsTab(container, draft, opts) {
 
           <div class="form-field full" style="margin-top:4px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <label style="margin:0">Prompt Personalizado \u2014 <strong>Gerar Insights</strong> (vazio = modelo padr\xE3o do Eddy)</label>
+              <label style="margin:0">Prompt Personalizado \u2014 <strong>Gerar Insights</strong> (Markdown)</label>
               <div style="display:flex;gap:5px">
-                <button type="button" class="btn" id="jira-wf-load-insights-tpl" style="height:22px;font-size:11px;padding:0 7px">Carregar Modelo Padr\xE3o</button>
-                <button type="button" class="btn" id="jira-wf-clear-insights-tpl" style="height:22px;font-size:11px;padding:0 7px">Restaurar Padr\xE3o</button>
+                <button type="button" class="btn" id="jira-wf-edit-insights-tpl" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+                <button type="button" class="btn" id="jira-wf-load-insights-tpl" style="height:24px;font-size:11px;padding:0 7px">Carregar Modelo Padr\xE3o</button>
+                <button type="button" class="btn" id="jira-wf-clear-insights-tpl" style="height:24px;font-size:11px;padding:0 7px">Restaurar Padr\xE3o</button>
               </div>
             </div>
-            <textarea id="jira-wf-custom-insights" style="min-height:110px;font-family:var(--font-mono);font-size:11.5px" placeholder="Deixe vazio para usar o modelo padr\xE3o, ou escreva seu pr\xF3prio prompt usando {{KEY}}, {{SUMMARY}}, {{INSIGHTS_DIR}}, {{SNAPSHOT_FILE}}, {{PROJECT_MD_FILES}}, {{TEAM_STANDARDS}}...">${escapeHtml4(wf.customInsightsPrompt || "")}</textarea>
+            <span class="settings-hint" id="jira-wf-insights-path" style="font-family:var(--font-mono);font-size:11px;display:block">
+              ${escapeHtml4(wf.customInsightsPromptFile || "~/.eddy/jira-insights-prompt.md (usando padr\xE3o do Eddy)")}
+            </span>
           </div>
 
           <div class="form-field full">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <label style="margin:0">Prompt Personalizado \u2014 <strong>Desenvolver Task</strong> (vazio = modelo padr\xE3o do Eddy)</label>
+              <label style="margin:0">Prompt Personalizado \u2014 <strong>Desenvolver Task</strong> (Markdown)</label>
               <div style="display:flex;gap:5px">
-                <button type="button" class="btn" id="jira-wf-load-develop-tpl" style="height:22px;font-size:11px;padding:0 7px">Carregar Modelo Padr\xE3o</button>
-                <button type="button" class="btn" id="jira-wf-clear-develop-tpl" style="height:22px;font-size:11px;padding:0 7px">Restaurar Padr\xE3o</button>
+                <button type="button" class="btn" id="jira-wf-edit-develop-tpl" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+                <button type="button" class="btn" id="jira-wf-load-develop-tpl" style="height:24px;font-size:11px;padding:0 7px">Carregar Modelo Padr\xE3o</button>
+                <button type="button" class="btn" id="jira-wf-clear-develop-tpl" style="height:24px;font-size:11px;padding:0 7px">Restaurar Padr\xE3o</button>
               </div>
             </div>
-            <textarea id="jira-wf-custom-develop" style="min-height:110px;font-family:var(--font-mono);font-size:11.5px" placeholder="Deixe vazio para usar o modelo padr\xE3o (Etapas 1\u20135 com Checkpoints), ou escreva seu pr\xF3prio prompt usando {{KEY}}, {{INSIGHTS_DIR}}, {{EXISTING_INSIGHTS}}, {{TEAM_STANDARDS}}, {{BASE_BRANCH}}, {{TEST_COMMAND}}...">${escapeHtml4(wf.customDevelopPrompt || "")}</textarea>
+            <span class="settings-hint" id="jira-wf-develop-path" style="font-family:var(--font-mono);font-size:11px;display:block">
+              ${escapeHtml4(wf.customDevelopPromptFile || "~/.eddy/jira-develop-prompt.md (usando padr\xE3o do Eddy)")}
+            </span>
             <div class="jira-tpl-vars" style="margin-top:6px">
-              <span style="font-size:10.5px;color:var(--fg-dim)">Vari\xE1veis (clique para copiar):</span>
+              <span style="font-size:10.5px;color:var(--fg-dim)">Vari\xE1veis (autocomplete <code>{{</code> ativo no editor):</span>
               ${["{{KEY}}", "{{SUMMARY}}", "{{INSIGHTS_DIR}}", "{{SNAPSHOT_FILE}}", "{{PROJECT_MD_FILES}}", "{{EXISTING_INSIGHTS}}", "{{TEAM_STANDARDS}}", "{{CONTEXT_SECTION}}", "{{BASE_BRANCH}}", "{{BRANCH_PATTERN}}", "{{COMMIT_PATTERN}}", "{{TEST_COMMAND}}", "{{PR_TEMPLATE}}"].map((v) => `<button type="button" class="jira-var-chip" data-copy-var="${v}">${v}</button>`).join("")}
             </div>
           </div>
@@ -2653,62 +2665,43 @@ function renderJiraSettingsTab(container, draft, opts) {
     wf.testCommand = container.querySelector("#jira-wf-test-cmd").value.trim();
     wf.defaultReviewers = container.querySelector("#jira-wf-reviewers").value.trim();
     wf.prTemplate = container.querySelector("#jira-wf-pr-template").value.trim();
-    wf.customInsightsPrompt = container.querySelector("#jira-wf-custom-insights").value;
-    wf.customDevelopPrompt = container.querySelector("#jira-wf-custom-develop").value;
     onMutate();
   };
-  container.querySelectorAll("textarea").forEach((el) => {
-    el.addEventListener("change", sync);
-    el.addEventListener("input", sync);
-  });
-  const loadInsightsBtn = container.querySelector("#jira-wf-load-insights-tpl");
-  loadInsightsBtn?.addEventListener("click", async () => {
-    loadInsightsBtn.disabled = true;
+  const openJiraPromptFile = async (kind, action) => {
     try {
-      const t = await jiraClient.fetchWorkflowTemplates();
-      if (!t || typeof t.insightsTemplate !== "string") {
-        throw new Error("Resposta inv\xE1lida do servidor para o modelo de Insights.");
+      const currentPath = kind === "insights" ? wf.customInsightsPromptFile : wf.customDevelopPromptFile;
+      const inlineFallback = kind === "insights" ? wf.customInsightsPrompt : wf.customDevelopPrompt;
+      const res = await jiraClient.ensurePromptFile({ kind, action, filePath: currentPath, inlineFallback });
+      if (kind === "insights") {
+        wf.customInsightsPromptFile = action === "reset" ? "" : res.filePath;
+        wf.customInsightsPrompt = "";
+        const el = container.querySelector("#jira-wf-insights-path");
+        if (el) el.textContent = wf.customInsightsPromptFile || "~/.eddy/jira-insights-prompt.md (usando padr\xE3o do Eddy)";
+      } else {
+        wf.customDevelopPromptFile = action === "reset" ? "" : res.filePath;
+        wf.customDevelopPrompt = "";
+        const el = container.querySelector("#jira-wf-develop-path");
+        if (el) el.textContent = wf.customDevelopPromptFile || "~/.eddy/jira-develop-prompt.md (usando padr\xE3o do Eddy)";
       }
-      const ta = container.querySelector("#jira-wf-custom-insights");
-      ta.value = t.insightsTemplate;
-      sync();
-      onNotify("Modelo padr\xE3o de Insights carregado para edi\xE7\xE3o.");
-    } catch (err) {
-      onNotify(`Falha ao carregar modelo: ${err.message}`);
-    } finally {
-      loadInsightsBtn.disabled = false;
-    }
-  });
-  container.querySelector("#jira-wf-clear-insights-tpl")?.addEventListener("click", () => {
-    const ta = container.querySelector("#jira-wf-custom-insights");
-    ta.value = "";
-    sync();
-    onNotify("Prompt de Insights restaurado para o padr\xE3o do Eddy.");
-  });
-  const loadDevelopBtn = container.querySelector("#jira-wf-load-develop-tpl");
-  loadDevelopBtn?.addEventListener("click", async () => {
-    loadDevelopBtn.disabled = true;
-    try {
-      const t = await jiraClient.fetchWorkflowTemplates();
-      if (!t || typeof t.developTemplate !== "string") {
-        throw new Error("Resposta inv\xE1lida do servidor para o modelo de Desenvolver Task.");
+      onMutate();
+      if (action === "reset") {
+        onNotify(`Prompt de ${kind === "insights" ? "Insights" : "Desenvolver Task"} restaurado para o padr\xE3o do Eddy.`);
+      } else {
+        onOpenFile?.(res.openPath);
+        onNotify(
+          action === "loadDefault" ? `Modelo padr\xE3o de ${kind === "insights" ? "Insights" : "Desenvolver Task"} carregado no editor.` : `Prompt de ${kind === "insights" ? "Insights" : "Desenvolver Task"} aberto no editor.`
+        );
       }
-      const ta = container.querySelector("#jira-wf-custom-develop");
-      ta.value = t.developTemplate;
-      sync();
-      onNotify("Modelo padr\xE3o de Desenvolver Task carregado para edi\xE7\xE3o.");
     } catch (err) {
-      onNotify(`Falha ao carregar modelo: ${err.message}`);
-    } finally {
-      loadDevelopBtn.disabled = false;
+      onNotify(`Falha ao abrir prompt: ${err.message}`);
     }
-  });
-  container.querySelector("#jira-wf-clear-develop-tpl")?.addEventListener("click", () => {
-    const ta = container.querySelector("#jira-wf-custom-develop");
-    ta.value = "";
-    sync();
-    onNotify("Prompt de Desenvolver Task restaurado para o padr\xE3o do Eddy.");
-  });
+  };
+  container.querySelector("#jira-wf-edit-insights-tpl")?.addEventListener("click", () => void openJiraPromptFile("insights", "open"));
+  container.querySelector("#jira-wf-load-insights-tpl")?.addEventListener("click", () => void openJiraPromptFile("insights", "loadDefault"));
+  container.querySelector("#jira-wf-clear-insights-tpl")?.addEventListener("click", () => void openJiraPromptFile("insights", "reset"));
+  container.querySelector("#jira-wf-edit-develop-tpl")?.addEventListener("click", () => void openJiraPromptFile("develop", "open"));
+  container.querySelector("#jira-wf-load-develop-tpl")?.addEventListener("click", () => void openJiraPromptFile("develop", "loadDefault"));
+  container.querySelector("#jira-wf-clear-develop-tpl")?.addEventListener("click", () => void openJiraPromptFile("develop", "reset"));
   container.querySelectorAll("[data-copy-var]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const token = btn.dataset.copyVar || "";
@@ -3137,6 +3130,45 @@ var JiraSidebar = class {
 // plugins/eddy-plugin-jira/src/clientEntry.ts
 function activate(ctx) {
   setClientBridgeContext(ctx);
+  const JIRA_PROMPT_TAGS = [
+    { token: "{{KEY}}", description: "Chave da task no Jira (ex: PROJ-123)" },
+    { token: "{{SUMMARY}}", description: "T\xEDtulo/resumo da task no Jira" },
+    { token: "{{INSIGHTS_DIR}}", description: "Pasta n\xE3o trackeada .insights/<KEY>" },
+    { token: "{{SNAPSHOT_FILE}}", description: "Caminho do snapshot .insights/<KEY>/00-jira-task.md" },
+    { token: "{{PROJECT_MD_FILES}}", description: "Lista dos arquivos .md de contexto do projeto" },
+    { token: "{{EXISTING_INSIGHTS}}", description: "Lista dos arquivos .md j\xE1 gerados em .insights/<KEY>" },
+    { token: "{{TEAM_STANDARDS}}", description: "Bloco completo de Configura\xE7\xF5es e Padr\xF5es da Equipe" },
+    { token: "{{CONTEXT_SECTION}}", description: "Bloco completo de Arquivos de Contexto Dispon\xEDveis" },
+    { token: "{{BASE_BRANCH}}", description: "Branch base configurada (ex: develop)" },
+    { token: "{{BRANCH_PATTERN}}", description: "Padr\xE3o de nome de branch configurado" },
+    { token: "{{SUGGESTED_BRANCH}}", description: "Nome de branch sugerido para esta task" },
+    { token: "{{COMMIT_PATTERN}}", description: "Padr\xE3o de commit configurado" },
+    { token: "{{TEST_COMMAND}}", description: "Comando de testes configurado" },
+    { token: "{{PR_TEMPLATE}}", description: "Template/padr\xE3o de PR configurado" },
+    { token: "{{REVIEWERS}}", description: "Revisores padr\xE3o configurados" }
+  ];
+  const normPath = (p) => (p || "").replace(/^ext:/i, "").replace(/\\/g, "/").toLowerCase().trim();
+  ctx.editor.registerCompletionProvider(["markdown"], (c) => {
+    const fileNorm = normPath(c.filePath);
+    if (!fileNorm) return [];
+    const base = fileNorm.split("/").pop() || "";
+    const wf = getJiraConfig()?.workflow;
+    const configuredPaths = [
+      normPath(wf?.customInsightsPromptFile),
+      normPath(wf?.customDevelopPromptFile)
+    ].filter(Boolean);
+    const isJiraPrompt = base === "jira-insights-prompt.md" || base === "jira-develop-prompt.md" || configuredPaths.includes(fileNorm);
+    if (!isJiraPrompt) return [];
+    if (!c.explicit && !c.prefix.startsWith("{{")) return [];
+    return JIRA_PROMPT_TAGS.map((t) => ({
+      label: t.token,
+      detail: "Jira prompt tag",
+      info: t.description,
+      apply: t.token,
+      type: "variable",
+      boost: 20
+    }));
+  });
   const openIssueViews = /* @__PURE__ */ new Map();
   const getJiraConfig = () => {
     const cfg = ctx.host.getEddyConfig();
@@ -3323,7 +3355,8 @@ function activate(ctx) {
         onMutate,
         onNotify: (msg) => ctx.ui.notify(msg),
         getAiProfiles: () => ctx.host.ai.getProfiles(),
-        onOpenAiSettings: () => ctx.ui.openSettings("ai")
+        onOpenAiSettings: () => ctx.ui.openSettings("ai"),
+        onOpenFile: (relPath) => void ctx.editor.openFile(relPath)
       });
     }
   });

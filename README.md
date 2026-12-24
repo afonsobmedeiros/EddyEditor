@@ -133,7 +133,8 @@ eddy plugin create meu-plugin --template full --scope global
 
 **O EddyEditor não realiza qualquer coleta de dados para nenhum fim.**
 
-- **Zero telemetria própria:** O núcleo do Eddy (servidor local, frontend, CLI, plugins oficiais e site no GitHub Pages) não possui SDKs de analytics, telemetria de uso, crash reporters, cookies, Google Fonts, CDNs ou checagem automática de atualizações.
+- **Zero telemetria própria:** O núcleo do Eddy (servidor local, frontend, CLI, plugins oficiais e site no GitHub Pages) não possui SDKs de analytics, telemetria de uso, crash reporters, cookies, Google Fonts ou CDNs.
+- **Atualizações transparentes e controláveis (`updates.*`):** A atualização automática na abertura (`updates.autoUpdate`) vem **desativada por padrão** (opt-in). As verificações de versão consultam exclusivamente a API pública de Releases publicados do GitHub (sem envio de dados do usuário) e podem ser desativadas completamente com `updates.checkEnabled: false`.
 - **100% Local-First:** O servidor vincula-se estritamente a `127.0.0.1` com token efêmero de sessão.
 - **Cofre Criptografado:** Tokens, PATs e chaves de API ficam criptografados em `~/.eddy/secrets.json` (AES-256-GCM + Windows DPAPI / Secret Service / PBKDF2).
 - **Opt-Out Automático para Ferramentas Terceiras:** Com `privacy.disableThirdPartyTelemetry: true` (padrão), o Eddy propaga variáveis de opt-out (`DO_NOT_TRACK=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `POWERSHELL_TELEMETRY_OPTOUT=1`, `GH_TELEMETRY=false`, etc.) aos subprocessos terceiros.

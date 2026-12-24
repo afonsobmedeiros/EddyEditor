@@ -153,6 +153,16 @@ export interface AiConfig {
   loadRulesFiles: boolean;
   /** Maximum tool-calling iterations per Agent turn (0 = unlimited, default: 0) */
   maxAgentIterations: number;
+  /** Maximum conversation messages sent as history (0 = unlimited, default: 0) */
+  maxHistoryMessages?: number;
+  /** Maximum characters per attached file/selection (0 = unlimited, default: 0) */
+  maxAttachmentChars?: number;
+  /** Maximum characters kept per tool output record (0 = unlimited, default: 0) */
+  maxToolOutputChars?: number;
+  /** Maximum characters per loaded rules file (0 = unlimited, default: 0) */
+  maxRuleFileChars?: number;
+  /** Maximum characters per prior message when bootstrapping a new ACP session (0 = unlimited, default: 0) */
+  maxPriorContextChars?: number;
   /** Timeout in seconds for agent run_command tool (0 = unlimited, default: 0) */
   commandTimeoutSeconds?: number;
   /** Timeout in seconds for MCP server requests (0 = unlimited, default: 0) */
@@ -167,12 +177,14 @@ export interface AiConfig {
   autoApproveMcpTools: boolean;
   /** Show desktop/OS notifications when AI needs approval or finishes processing while Eddy is unfocused (default: true) */
   notifyWhenUnfocused?: boolean;
-  /** Prefer Eddy native tools & local CLI over external MCP tools to save tokens (default: true) */
+  /** Prefer Eddy native tools & local CLI over external MCP tools to save tokens (default: false) */
   preferEddyToolsOverMcp?: boolean;
   /** Configured stdio MCP servers exposed to Agent Mode and ACP sessions */
   mcpServers: AiMcpServerConfig[];
-  /** Custom system prompt prepended to conversations */
+  /** Custom system prompt prepended to conversations (legacy inline fallback; prefer systemPromptFile) */
   systemPrompt: string;
+  /** Path to the Markdown file storing the AI system prompt (e.g. ~/.eddy/ai-system-prompt.md) */
+  systemPromptFile?: string;
   /** Editable model/provider profiles */
   profiles: AiModelProfile[];
 }

@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { JiraCreateIssueInput, JiraUpdateIssueInput } from './jiraTypes.js';
 import {
   getDefaultWorkflowTemplates,
@@ -94,6 +96,37 @@ export async function activate(ctx: PluginServerCtx) {
   ctx.registerRoute('GET', '/status', wrap(({ query }) => {
     const verify = query.verify === '1' || query.verify === 'true';
     return getJira().getStatusSnapshot(verify);
+  }));
+
+  ctx.registerRoute('POST', '/prompt-file', wrap(({ body }) => {
+    const kind = body.kind === 'develop' ? 'develop' : 'insights';
+    const action = body.action === 'loadDefault' || body.action === 'reset' ? body.action : 'open';
+    const customPath = typeof body.filePath === 'string' ? body.filePath.trim() : '';
+    const inlineFallback = typeof body.inlineFallback === 'string' ? body.inlineFallback : '';
+    const defaultName = kind === 'insights' ? 'jira-insights-prompt.md' : 'jira-develop-prompt.md';
+    const filePath = path.resolve(customPath || path.join(os.homedir(), '.eddy', defaultName));
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+
+    const defaults = getDefaultWorkflowTemplates();
+    const defaultText = kind === 'insights' ? defaults.insightsTemplate : defaults.developTemplate;
+
+    if (action === 'reset') {
+      if (fs.existsSync(filePath)) {
+        fs.writeFileSync(filePath, '', 'utf8');
+      }
+      return { ok: true, filePath, openPath: `ext:${filePath}`, created: false };
+    }
+
+    let created = false;
+    if (action === 'loadDefault') {
+      fs.writeFileSync(filePath, `${defaultText}\n`, 'utf8');
+    } else if (!fs.existsSync(filePath) || fs.readFileSync(filePath, 'utf8').trim() === '') {
+      const initial = inlineFallback.trim() || defaultText;
+      fs.writeFileSync(filePath, `${initial}\n`, 'utf8');
+      created = true;
+    }
+
+    return { ok: true, filePath, openPath: `ext:${filePath}`, created };
   }));
 
   ctx.registerRoute('PUT', '/secret', wrap(({ body }) => {

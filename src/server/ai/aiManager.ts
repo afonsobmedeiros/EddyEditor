@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type {
   AiChatMessage,
   AiChatMode,
@@ -61,7 +64,6 @@ export const BUILTIN_AI_PROFILES: AiModelProfile[] = [
     baseUrl: 'https://api.anthropic.com',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
     temperature: 0.3,
-    maxTokens: 4096,
     builtIn: true,
   },
   {
@@ -85,16 +87,45 @@ export const BUILTIN_AI_PROFILES: AiModelProfile[] = [
   },
 ];
 
-const MAX_ATTACHMENT_CHARS = 32_000;
-const MAX_HISTORY_MESSAGES = 40;
+const DEFAULT_SYSTEM_PROMPT =
+  'You are an expert software engineering assistant integrated into Eddy, a lightweight code editor. Be thorough, accurate, and format code snippets with proper Markdown fenced code blocks including the language tag.';
 
-function formatPromptWithAttachments(prompt: string, attachments?: AiContextAttachment[]): string {
+export function getDefaultSystemPromptPath(): string {
+  return path.join(os.homedir(), '.eddy', 'ai-system-prompt.md');
+}
+
+function resolveSystemPromptText(config: EddyConfig, workspaceRoot: string): string {
+  const filePath = config.ai?.systemPromptFile?.trim();
+  let raw = '';
+  if (filePath) {
+    try {
+      if (fs.existsSync(filePath)) {
+        raw = fs.readFileSync(filePath, 'utf8').trim();
+      }
+    } catch {
+      // fall back to inline/default
+    }
+  }
+  if (!raw) {
+    raw = (config.ai?.systemPrompt || '').trim() || DEFAULT_SYSTEM_PROMPT;
+  }
+  return raw
+    .replaceAll('{{WORKSPACE_ROOT}}', workspaceRoot)
+    .replaceAll('{{DATE}}', new Date().toISOString().slice(0, 10))
+    .replaceAll('{{OS}}', process.platform);
+}
+
+function formatPromptWithAttachments(
+  prompt: string,
+  attachments?: AiContextAttachment[],
+  maxAttachmentChars = 0,
+): string {
   if (!attachments || attachments.length === 0) return prompt;
   const blocks: string[] = [];
   for (const att of attachments) {
     const truncated =
-      att.content.length > MAX_ATTACHMENT_CHARS
-        ? `${att.content.slice(0, MAX_ATTACHMENT_CHARS)}\n... [truncated]`
+      maxAttachmentChars > 0 && att.content.length > maxAttachmentChars
+        ? `${att.content.slice(0, maxAttachmentChars)}\n... [truncated]`
         : att.content;
     const lang = att.languageId || '';
     const header =
@@ -162,6 +193,29 @@ export class AiManager {
 
   public createRulesFile(scope: 'workspace' | 'global') {
     return createStarterRulesFile(scope, this.workspaceRoot);
+  }
+
+  public ensureSystemPromptFile(
+    customPath?: string,
+    inlineFallback?: string,
+  ): { filePath: string; openPath: string; created: boolean } {
+    const filePath = path.resolve(
+      customPath || this.config.ai?.systemPromptFile?.trim() || getDefaultSystemPromptPath(),
+    );
+    const dir = path.dirname(filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    let created = false;
+    if (!fs.existsSync(filePath)) {
+      const initial =
+        (inlineFallback ?? this.config.ai?.systemPrompt ?? '').trim() || DEFAULT_SYSTEM_PROMPT;
+      fs.writeFileSync(filePath, `${initial}\n`, 'utf8');
+      created = true;
+    }
+    return {
+      filePath,
+      openPath: `ext:${filePath}`,
+      created,
+    };
   }
 
   public getMcpStatuses(): AiMcpServerStatus[] {
@@ -690,12 +744,14 @@ export class AiManager {
     this.broadcast?.({ type: 'ai:chatUpdated', chat: summaryAfterUser });
 
     // Build provider conversation history (injecting attachment contents & images on the current turn)
-    const recentHistory = session.messages.slice(-MAX_HISTORY_MESSAGES);
+    const maxHistory = this.config.ai?.maxHistoryMessages ?? 0;
+    const maxAttachmentChars = this.config.ai?.maxAttachmentChars ?? 0;
+    const recentHistory = maxHistory > 0 ? session.messages.slice(-maxHistory) : session.messages;
     const providerMessages: ProviderConversationMessage[] = recentHistory.map((m, idx) => {
       const isLast = idx === recentHistory.length - 1;
       return {
         role: m.role,
-        content: isLast ? formatPromptWithAttachments(m.content, msg.attachments) : m.content,
+        content: isLast ? formatPromptWithAttachments(m.content, msg.attachments, maxAttachmentChars) : m.content,
         images: isLast && msg.images && msg.images.length > 0 ? msg.images : undefined,
       };
     });
@@ -725,15 +781,18 @@ export class AiManager {
     let accumulatedThoughts = '';
     let recordedToolCalls: AiToolCallRecord[] = [];
     let reportedRealUsage = false;
-    const rules = loadAiRules(this.workspaceRoot, this.config.ai?.loadRulesFiles !== false);
+    const rules = loadAiRules(
+      this.workspaceRoot,
+      this.config.ai?.loadRulesFiles !== false,
+      this.config.ai?.maxRuleFileChars ?? 0,
+    );
     const secretsHint = buildChatSecretsPromptHint();
     const eddyFirstHint =
-      this.config.ai?.preferEddyToolsOverMcp !== false
+      Boolean(this.config.ai?.preferEddyToolsOverMcp)
         ? '\nToken-efficiency directive: Prefer Eddy native tools (read_file with startLine/endLine, search_workspace, eddy_docs) and local Eddy CLI commands (eddy fs, eddy git, eddy doc, eddy doctor, eddy http --json) over external MCP tools whenever equivalent functionality exists.'
         : '';
     const baseSystemPrompt =
-      (this.config.ai?.systemPrompt ||
-        'You are an expert software engineering assistant integrated into Eddy.') +
+      resolveSystemPromptText(this.config, this.workspaceRoot) +
       eddyFirstHint +
       rules.combinedPrompt +
       secretsHint;
@@ -784,16 +843,20 @@ export class AiManager {
         const isSlashCmd = msg.prompt.trimStart().startsWith('/');
         let latestPromptWithAttachments = isSlashCmd
           ? msg.prompt.trim()
-          : formatPromptWithAttachments(msg.prompt, msg.attachments);
+          : formatPromptWithAttachments(msg.prompt, msg.attachments, maxAttachmentChars);
         // On a fresh ACP session, prepend active rules & any compacted summary context cleanly (except on slash commands which must start with '/')
         if (!reusableCliSessionId && !isSlashCmd) {
           const prefixParts: string[] = [];
           if (rules.combinedPrompt) prefixParts.push(rules.combinedPrompt.trim());
           if (secretsHint) prefixParts.push(secretsHint.trim());
           if (session.messages.length > 1) {
+            const maxPriorChars = this.config.ai?.maxPriorContextChars ?? 0;
             const priorSummary = session.messages
               .slice(0, -1)
-              .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 1500)}`)
+              .map((m) => {
+                const body = maxPriorChars > 0 ? m.content.slice(0, maxPriorChars) : m.content;
+                return `${m.role === 'user' ? 'User' : 'Assistant'}: ${body}`;
+              })
               .join('\n\n');
             prefixParts.push(`Prior conversation context:\n${priorSummary}`);
           }
@@ -849,6 +912,7 @@ export class AiManager {
           initialMessages: providerMessages,
           workspaceRoot: this.workspaceRoot,
           maxIterations: this.config.ai?.maxAgentIterations ?? 0,
+          maxToolOutputChars: this.config.ai?.maxToolOutputChars ?? 0,
           toolRegistry: this.toolRegistry,
           mcpManager: this.mcpManager,
           mcpTools,

@@ -13,6 +13,7 @@ import { ProjectSwitcherPanel } from './components/ProjectSwitcherPanel.js';
 import { PythonEnvModal } from './components/PythonEnvModal.js';
 import { QuickOpenModal, type PaletteCommand } from './components/QuickOpenModal.js';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
+import { UpdateUiController } from './components/UpdateBanner.js';
 import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { openCloneRepoModal, WelcomeView } from './components/WelcomeView.js';
@@ -1919,6 +1920,12 @@ async function bootstrapApp() {
       }
     }
     const welcomeRootEl = document.getElementById('welcome-root')!;
+    const updateUi = new UpdateUiController({
+      getToken: () => new URLSearchParams(window.location.search).get('token') || '',
+      getLanguage: () => (store.get().config?.editor?.language === 'pt-BR' ? 'pt-BR' : 'en'),
+      onNotify: (msg) => notify(msg),
+    });
+    updateUi.start();
 
     if (!boot.hasWorkspace) {
       store.set({

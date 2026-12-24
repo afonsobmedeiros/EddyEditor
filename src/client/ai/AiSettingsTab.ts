@@ -63,11 +63,17 @@ export function renderAiSettingsTab(
       chatStorageScope: st.scope || 'workspace',
       includeActiveFileByDefault: true,
       loadRulesFiles: true,
-      maxAgentIterations: 12,
+      maxAgentIterations: 0,
+      maxHistoryMessages: 0,
+      maxAttachmentChars: 0,
+      maxToolOutputChars: 0,
+      maxRuleFileChars: 0,
+      maxPriorContextChars: 0,
       autoApproveEdits: false,
       autoApproveCommands: false,
       autoApproveMcpTools: false,
       notifyWhenUnfocused: true,
+      preferEddyToolsOverMcp: false,
       mcpServers: [],
       systemPrompt: '',
       profiles: [],
@@ -221,8 +227,33 @@ export function renderAiSettingsTab(
         </div>
 
         <div class="form-field">
-          <label>Max Agent Iterations (API loop)</label>
-          <input type="number" id="cfg-ai-max-iter" min="1" max="30" value="${draft.ai.maxAgentIterations || 12}" />
+          <label>Max Agent Iterations (0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-iter" min="0" value="${draft.ai.maxAgentIterations ?? 0}" />
+        </div>
+
+        <div class="form-field">
+          <label>Max History Messages (0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-history" min="0" value="${draft.ai.maxHistoryMessages ?? 0}" />
+        </div>
+
+        <div class="form-field">
+          <label>Max Attachment Chars (0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-attachment" min="0" step="1000" value="${draft.ai.maxAttachmentChars ?? 0}" />
+        </div>
+
+        <div class="form-field">
+          <label>Max Tool Output Chars (0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-tool-output" min="0" step="1000" value="${draft.ai.maxToolOutputChars ?? 0}" />
+        </div>
+
+        <div class="form-field">
+          <label>Max Rule File Chars (0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-rule-chars" min="0" step="1000" value="${draft.ai.maxRuleFileChars ?? 0}" />
+        </div>
+
+        <div class="form-field">
+          <label>Max Prior Context Chars (ACP, 0 = unlimited)</label>
+          <input type="number" id="cfg-ai-max-prior-chars" min="0" step="500" value="${draft.ai.maxPriorContextChars ?? 0}" />
         </div>
 
         <label class="checkbox-row full">
@@ -250,7 +281,7 @@ export function renderAiSettingsTab(
           <span>Auto-approve MCP server tool calls</span>
         </label>
         <label class="checkbox-row">
-          <input type="checkbox" id="cfg-ai-prefer-eddy" ${draft.ai.preferEddyToolsOverMcp !== false ? 'checked' : ''} />
+          <input type="checkbox" id="cfg-ai-prefer-eddy" ${Boolean(draft.ai.preferEddyToolsOverMcp) ? 'checked' : ''} />
           <span>Prefer Eddy native tools &amp; CLI over external MCPs (save tokens)</span>
         </label>
 
@@ -280,8 +311,13 @@ export function renderAiSettingsTab(
         </div>
 
         <div class="form-field full">
-          <label>System Prompt</label>
-          <textarea id="cfg-ai-system-prompt" rows="2" style="width:100%;font-family:var(--font-mono);font-size:11.5px;padding:6px 8px;background:var(--bg-app);color:var(--fg);border:1px solid var(--border);border-radius:4px">${escapeHtml(draft.ai.systemPrompt || '')}</textarea>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+            <label style="margin:0">System Prompt (Markdown)</label>
+            <button type="button" class="btn" id="cfg-ai-open-system-prompt" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+          </div>
+          <span class="settings-hint" id="cfg-ai-system-prompt-path" style="font-family:var(--font-mono);font-size:11px;display:block">
+            ${escapeHtml(draft.ai.systemPromptFile || '~/.eddy/ai-system-prompt.md')}
+          </span>
         </div>
       </div>
     </div>
@@ -742,7 +778,38 @@ export function renderAiSettingsTab(
   });
 
   container.querySelector<HTMLInputElement>('#cfg-ai-max-iter')?.addEventListener('change', (e) => {
-    draft.ai.maxAgentIterations = Math.max(1, Math.min(30, Number((e.target as HTMLInputElement).value) || 12));
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxAgentIterations = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-max-history')?.addEventListener('change', (e) => {
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxHistoryMessages = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-max-attachment')?.addEventListener('change', (e) => {
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxAttachmentChars = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-max-tool-output')?.addEventListener('change', (e) => {
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxToolOutputChars = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-max-rule-chars')?.addEventListener('change', (e) => {
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxRuleFileChars = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    onDraftMutated();
+  });
+
+  container.querySelector<HTMLInputElement>('#cfg-ai-max-prior-chars')?.addEventListener('change', (e) => {
+    const val = Number((e.target as HTMLInputElement).value);
+    draft.ai.maxPriorContextChars = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
     onDraftMutated();
   });
 
@@ -908,9 +975,19 @@ export function renderAiSettingsTab(
     });
   });
 
-  container.querySelector<HTMLTextAreaElement>('#cfg-ai-system-prompt')?.addEventListener('change', (e) => {
-    draft.ai.systemPrompt = (e.target as HTMLTextAreaElement).value;
-    onDraftMutated();
+  container.querySelector<HTMLButtonElement>('#cfg-ai-open-system-prompt')?.addEventListener('click', async () => {
+    try {
+      const res = await aiClient.ensureSystemPromptFile(draft.ai.systemPromptFile, draft.ai.systemPrompt);
+      draft.ai.systemPromptFile = res.filePath;
+      draft.ai.systemPrompt = '';
+      onDraftMutated();
+      const pathEl = container.querySelector<HTMLElement>('#cfg-ai-system-prompt-path');
+      if (pathEl) pathEl.textContent = res.filePath;
+      onOpenFile?.(res.openPath);
+      onNotify(res.created ? 'Prompt criado e aberto no editor.' : 'Prompt aberto no editor.');
+    } catch (err) {
+      onNotify(`Falha ao abrir prompt: ${(err as Error).message}`);
+    }
   });
 
   // Table field updates

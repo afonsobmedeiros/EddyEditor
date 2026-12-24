@@ -91,7 +91,7 @@ export async function streamAnthropic(
     max_tokens:
       typeof req.profile.maxTokens === 'number' && req.profile.maxTokens > 0
         ? req.profile.maxTokens
-        : 4096,
+        : 16384,
     messages: anthropicMessages,
     stream: true,
   };

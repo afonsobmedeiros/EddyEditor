@@ -13,12 +13,14 @@ import type {
 } from './debugTypes.js';
 import type { JiraConfig } from './jiraTypes.js';
 import type { PluginsConfig, PluginWsServerMessage } from './pluginTypes.js';
+import type { UpdatesConfig } from './updateTypes.js';
 
 export type * from './aiTypes.js';
 export type * from './debugTypes.js';
 export type * from './gitTypes.js';
 export type * from './jiraTypes.js';
 export type * from './pluginTypes.js';
+export type * from './updateTypes.js';
 
 export type BrowserMode = 'default' | 'custom' | 'none';
 
@@ -167,6 +169,7 @@ export interface EddyConfig {
     shutdownOnClose?: boolean;
   };
   privacy?: PrivacyConfig;
+  updates?: UpdatesConfig;
   browser: BrowserConfig;
   editor: EditorConfig;
   autocomplete: AutocompleteConfig;

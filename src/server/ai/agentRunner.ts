@@ -27,6 +27,7 @@ export interface AgentLoopOptions {
   initialMessages: ProviderConversationMessage[];
   workspaceRoot: string;
   maxIterations: number;
+  maxToolOutputChars?: number;
   toolRegistry: WorkspaceToolRegistry;
   mcpManager?: AiMcpManager;
   mcpTools?: ExposedMcpTool[];
@@ -79,7 +80,7 @@ export async function runHttpAgentLoop(opts: AgentLoopOptions): Promise<AgentLoo
       mcpToolMap.size > 0 ? ', plus connected MCP tools' : ''
     }) ` +
     `to inspect files before editing them, make targeted edits, and verify your changes when appropriate. ` +
-    `Keep explanations concise and reference relative file paths.`;
+    `Reference relative file paths clearly.`;
 
   let combinedText = '';
 
@@ -188,7 +189,12 @@ export async function runHttpAgentLoop(opts: AgentLoopOptions): Promise<AgentLoo
           ? await opts.mcpManager.executeExposedTool(mcpTool, tc.args || {}, opts.signal)
           : await opts.toolRegistry.executeTool(tc.name, tc.args || {}, opts.signal);
       record.status = execRes.ok ? 'completed' : 'failed';
-      record.output = execRes.output ? execRes.output.slice(0, 12_000) : undefined;
+      const maxOut = opts.maxToolOutputChars ?? 0;
+      record.output = execRes.output
+        ? maxOut > 0 && execRes.output.length > maxOut
+          ? execRes.output.slice(0, maxOut)
+          : execRes.output
+        : undefined;
       record.error = execRes.error;
       if (execRes.filePath) record.filePath = execRes.filePath;
       if (execRes.diff) record.diff = execRes.diff;

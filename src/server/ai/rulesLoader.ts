@@ -22,7 +22,7 @@ export function getWorkspaceRulesPath(workspaceRoot: string): string {
  * Loads global (~/.eddy/rules.md) and workspace (.eddy/rules.md, AGENTS.md, CLAUDE.md)
  * instruction files to inject into AI Agent system prompts.
  */
-export function loadAiRules(workspaceRoot: string, enabled = true): LoadedRulesResult {
+export function loadAiRules(workspaceRoot: string, enabled = true, maxRuleFileChars = 0): LoadedRulesResult {
   if (!enabled) {
     return { files: [], combinedPrompt: '' };
   }
@@ -63,8 +63,8 @@ export function loadAiRules(workspaceRoot: string, enabled = true): LoadedRulesR
       const raw = fs.readFileSync(cand.absPath, 'utf8').trim();
       if (!raw) continue;
       const content =
-        raw.length > MAX_RULE_FILE_CHARS
-          ? `${raw.slice(0, MAX_RULE_FILE_CHARS)}\n... [truncated]`
+        maxRuleFileChars > 0 && raw.length > maxRuleFileChars
+          ? `${raw.slice(0, maxRuleFileChars)}\n... [truncated]`
           : raw;
       files.push({
         scope: cand.scope,

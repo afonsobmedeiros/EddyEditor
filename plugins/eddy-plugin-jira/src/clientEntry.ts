@@ -9,6 +9,53 @@ import { setClientBridgeContext, type ClientPluginContext } from './client/runti
 export function activate(ctx: ClientPluginContext) {
   setClientBridgeContext(ctx);
 
+  const JIRA_PROMPT_TAGS = [
+    { token: '{{KEY}}', description: 'Chave da task no Jira (ex: PROJ-123)' },
+    { token: '{{SUMMARY}}', description: 'Título/resumo da task no Jira' },
+    { token: '{{INSIGHTS_DIR}}', description: 'Pasta não trackeada .insights/<KEY>' },
+    { token: '{{SNAPSHOT_FILE}}', description: 'Caminho do snapshot .insights/<KEY>/00-jira-task.md' },
+    { token: '{{PROJECT_MD_FILES}}', description: 'Lista dos arquivos .md de contexto do projeto' },
+    { token: '{{EXISTING_INSIGHTS}}', description: 'Lista dos arquivos .md já gerados em .insights/<KEY>' },
+    { token: '{{TEAM_STANDARDS}}', description: 'Bloco completo de Configurações e Padrões da Equipe' },
+    { token: '{{CONTEXT_SECTION}}', description: 'Bloco completo de Arquivos de Contexto Disponíveis' },
+    { token: '{{BASE_BRANCH}}', description: 'Branch base configurada (ex: develop)' },
+    { token: '{{BRANCH_PATTERN}}', description: 'Padrão de nome de branch configurado' },
+    { token: '{{SUGGESTED_BRANCH}}', description: 'Nome de branch sugerido para esta task' },
+    { token: '{{COMMIT_PATTERN}}', description: 'Padrão de commit configurado' },
+    { token: '{{TEST_COMMAND}}', description: 'Comando de testes configurado' },
+    { token: '{{PR_TEMPLATE}}', description: 'Template/padrão de PR configurado' },
+    { token: '{{REVIEWERS}}', description: 'Revisores padrão configurados' },
+  ];
+
+  const normPath = (p?: string) => (p || '').replace(/^ext:/i, '').replace(/\\/g, '/').toLowerCase().trim();
+
+  ctx.editor.registerCompletionProvider(['markdown'], (c) => {
+    const fileNorm = normPath(c.filePath);
+    if (!fileNorm) return [];
+    const base = fileNorm.split('/').pop() || '';
+    const wf = getJiraConfig()?.workflow;
+    const configuredPaths = [
+      normPath(wf?.customInsightsPromptFile),
+      normPath(wf?.customDevelopPromptFile),
+    ].filter(Boolean);
+
+    const isJiraPrompt =
+      base === 'jira-insights-prompt.md' ||
+      base === 'jira-develop-prompt.md' ||
+      configuredPaths.includes(fileNorm);
+    if (!isJiraPrompt) return [];
+    if (!c.explicit && !c.prefix.startsWith('{{')) return [];
+
+    return JIRA_PROMPT_TAGS.map((t) => ({
+      label: t.token,
+      detail: 'Jira prompt tag',
+      info: t.description,
+      apply: t.token,
+      type: 'variable',
+      boost: 20,
+    }));
+  });
+
   const openIssueViews = new Map<string, { view: JiraIssueView; handle: { setTitle: (t: string) => void; close: () => void } }>();
 
   const getJiraConfig = (): JiraConfig | undefined => {
@@ -219,6 +266,7 @@ export function activate(ctx: ClientPluginContext) {
         onNotify: (msg) => ctx.ui.notify(msg),
         getAiProfiles: () => ctx.host.ai.getProfiles(),
         onOpenAiSettings: () => ctx.ui.openSettings('ai'),
+        onOpenFile: (relPath) => void ctx.editor.openFile(relPath),
       });
     },
   });

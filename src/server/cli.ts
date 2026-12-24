@@ -23,6 +23,7 @@ import { startTrayIcon } from './tray.js';
 import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
 import { launchEddyInWsl, parseWslUncPath } from './wslService.js';
 import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
+import { runStartupAutoUpdate } from './updates/updateWorker.js';
 
 const EDDY_VERSION = '0.7.0-beta.1';
 
@@ -161,6 +162,29 @@ Options:
 
 async function main() {
   const rawArgs = process.argv.slice(2);
+  // Pre-launch auto-update check (only runs when autoUpdate is enabled, never while editor is open)
+  if (!rawArgs.includes('--no-update-check')) {
+    const bootCfg = loadConfig('');
+    if (bootCfg.updates?.autoUpdate || rawArgs.includes('--apply-update')) {
+      const installDir = path.resolve(path.dirname(process.argv[1] || ''), '../..');
+      let currentVersion = '0.7.0';
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(installDir, 'package.json'), 'utf8')) as { version?: string };
+        if (pkg.version) currentVersion = pkg.version;
+      } catch {
+        // fallback
+      }
+      const updRes = await runStartupAutoUpdate({
+        currentVersion,
+        config: bootCfg,
+        installDir,
+        cliEntryPath: process.argv[1] || '',
+      });
+      if (updRes.relaunchRequired) {
+        process.exit(0);
+      }
+    }
+  }
   if (rawArgs[0] && (rawArgs[0].toLowerCase() === 'plugin' || rawArgs[0].toLowerCase() === 'plugins')) {
     const exitCode = await runPluginCli(rawArgs.slice(1), process.cwd());
     process.exit(exitCode);

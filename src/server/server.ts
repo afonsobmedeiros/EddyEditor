@@ -23,6 +23,7 @@ import type {
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
 import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import { createUpdateHandler } from './updates/index.js';
 import {
   getDocumentationContent,
   listDocumentationSections,
@@ -241,6 +242,15 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   };
   let switchingWorkspace = false;
   const publicDir = path.resolve(__dirname, '../public');
+  const installDir = path.resolve(__dirname, '../..');
+  let appVersion = '0.7.0';
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(installDir, 'package.json'), 'utf8')) as { version?: string };
+    if (pkg.version) appVersion = pkg.version;
+  } catch {
+    // fallback version
+  }
+  const updateHandler = createUpdateHandler(appVersion, runtime.config, installDir);
   const clients = new Set<WebSocket>();
   const disconnectGraceMs = options.disconnectGraceMs ?? 2500;
   let hasHadClient = false;
@@ -693,6 +703,10 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           return;
         }
 
+        if (await updateHandler.handleRequest(req, res, pathname, readJsonBody, sendJson)) {
+          return;
+        }
+
         if (pathname === '/api/config' && req.method === 'GET') {
           const paths = getConfigPaths(runtime.workspaceRoot);
           sendJson(res, 200, {
@@ -713,6 +727,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           runtime.terminalHooks?.onConfigChanged?.(runtime.config);
           runtime.lspHooks?.onConfigChanged?.(runtime.config);
           runtime.debugHooks?.onConfigChanged?.(runtime.config);
+          updateHandler.onConfigChanged(runtime.config);
           runtime.aiHooks?.onConfigChanged?.(runtime.config);
           runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
           sendJson(res, 200, {
@@ -731,6 +746,7 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           runtime.terminalHooks?.onConfigChanged?.(runtime.config);
           runtime.lspHooks?.onConfigChanged?.(runtime.config);
           runtime.debugHooks?.onConfigChanged?.(runtime.config);
+          updateHandler.onConfigChanged(runtime.config);
           runtime.aiHooks?.onConfigChanged?.(runtime.config);
           runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
           sendJson(res, 200, { config: runtime.config });

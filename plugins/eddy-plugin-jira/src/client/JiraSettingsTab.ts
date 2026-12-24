@@ -31,6 +31,7 @@ export interface JiraSettingsTabOptions {
   onNotify: (msg: string) => void;
   getAiProfiles: () => AiProfileStatus[];
   onOpenAiSettings: () => void;
+  onOpenFile?: (relPath: string) => void;
 }
 
 export function renderJiraSettingsTab(
@@ -38,7 +39,7 @@ export function renderJiraSettingsTab(
   draft: EddyConfigLike,
   opts: JiraSettingsTabOptions,
 ): void {
-  const { onMutate, onNotify, getAiProfiles, onOpenAiSettings } = opts;
+  const { onMutate, onNotify, getAiProfiles, onOpenAiSettings, onOpenFile } = opts;
   if (!draft.jira) {
     draft.jira = {
       enabled: true,
@@ -284,26 +285,32 @@ export function renderJiraSettingsTab(
 
           <div class="form-field full" style="margin-top:4px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <label style="margin:0">Prompt Personalizado — <strong>Gerar Insights</strong> (vazio = modelo padrão do Eddy)</label>
+              <label style="margin:0">Prompt Personalizado — <strong>Gerar Insights</strong> (Markdown)</label>
               <div style="display:flex;gap:5px">
-                <button type="button" class="btn" id="jira-wf-load-insights-tpl" style="height:22px;font-size:11px;padding:0 7px">Carregar Modelo Padrão</button>
-                <button type="button" class="btn" id="jira-wf-clear-insights-tpl" style="height:22px;font-size:11px;padding:0 7px">Restaurar Padrão</button>
+                <button type="button" class="btn" id="jira-wf-edit-insights-tpl" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+                <button type="button" class="btn" id="jira-wf-load-insights-tpl" style="height:24px;font-size:11px;padding:0 7px">Carregar Modelo Padrão</button>
+                <button type="button" class="btn" id="jira-wf-clear-insights-tpl" style="height:24px;font-size:11px;padding:0 7px">Restaurar Padrão</button>
               </div>
             </div>
-            <textarea id="jira-wf-custom-insights" style="min-height:110px;font-family:var(--font-mono);font-size:11.5px" placeholder="Deixe vazio para usar o modelo padrão, ou escreva seu próprio prompt usando {{KEY}}, {{SUMMARY}}, {{INSIGHTS_DIR}}, {{SNAPSHOT_FILE}}, {{PROJECT_MD_FILES}}, {{TEAM_STANDARDS}}...">${escapeHtml(wf.customInsightsPrompt || '')}</textarea>
+            <span class="settings-hint" id="jira-wf-insights-path" style="font-family:var(--font-mono);font-size:11px;display:block">
+              ${escapeHtml(wf.customInsightsPromptFile || '~/.eddy/jira-insights-prompt.md (usando padrão do Eddy)')}
+            </span>
           </div>
 
           <div class="form-field full">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <label style="margin:0">Prompt Personalizado — <strong>Desenvolver Task</strong> (vazio = modelo padrão do Eddy)</label>
+              <label style="margin:0">Prompt Personalizado — <strong>Desenvolver Task</strong> (Markdown)</label>
               <div style="display:flex;gap:5px">
-                <button type="button" class="btn" id="jira-wf-load-develop-tpl" style="height:22px;font-size:11px;padding:0 7px">Carregar Modelo Padrão</button>
-                <button type="button" class="btn" id="jira-wf-clear-develop-tpl" style="height:22px;font-size:11px;padding:0 7px">Restaurar Padrão</button>
+                <button type="button" class="btn" id="jira-wf-edit-develop-tpl" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+                <button type="button" class="btn" id="jira-wf-load-develop-tpl" style="height:24px;font-size:11px;padding:0 7px">Carregar Modelo Padrão</button>
+                <button type="button" class="btn" id="jira-wf-clear-develop-tpl" style="height:24px;font-size:11px;padding:0 7px">Restaurar Padrão</button>
               </div>
             </div>
-            <textarea id="jira-wf-custom-develop" style="min-height:110px;font-family:var(--font-mono);font-size:11.5px" placeholder="Deixe vazio para usar o modelo padrão (Etapas 1–5 com Checkpoints), ou escreva seu próprio prompt usando {{KEY}}, {{INSIGHTS_DIR}}, {{EXISTING_INSIGHTS}}, {{TEAM_STANDARDS}}, {{BASE_BRANCH}}, {{TEST_COMMAND}}...">${escapeHtml(wf.customDevelopPrompt || '')}</textarea>
+            <span class="settings-hint" id="jira-wf-develop-path" style="font-family:var(--font-mono);font-size:11px;display:block">
+              ${escapeHtml(wf.customDevelopPromptFile || '~/.eddy/jira-develop-prompt.md (usando padrão do Eddy)')}
+            </span>
             <div class="jira-tpl-vars" style="margin-top:6px">
-              <span style="font-size:10.5px;color:var(--fg-dim)">Variáveis (clique para copiar):</span>
+              <span style="font-size:10.5px;color:var(--fg-dim)">Variáveis (autocomplete <code>{{</code> ativo no editor):</span>
               ${['{{KEY}}', '{{SUMMARY}}', '{{INSIGHTS_DIR}}', '{{SNAPSHOT_FILE}}', '{{PROJECT_MD_FILES}}', '{{EXISTING_INSIGHTS}}', '{{TEAM_STANDARDS}}', '{{CONTEXT_SECTION}}', '{{BASE_BRANCH}}', '{{BRANCH_PATTERN}}', '{{COMMIT_PATTERN}}', '{{TEST_COMMAND}}', '{{PR_TEMPLATE}}']
                 .map((v) => `<button type="button" class="jira-var-chip" data-copy-var="${v}">${v}</button>`)
                 .join('')}
@@ -353,65 +360,48 @@ export function renderJiraSettingsTab(
     wf.testCommand = (container.querySelector('#jira-wf-test-cmd') as HTMLInputElement).value.trim();
     wf.defaultReviewers = (container.querySelector('#jira-wf-reviewers') as HTMLInputElement).value.trim();
     wf.prTemplate = (container.querySelector('#jira-wf-pr-template') as HTMLInputElement).value.trim();
-    wf.customInsightsPrompt = (container.querySelector('#jira-wf-custom-insights') as HTMLTextAreaElement).value;
-    wf.customDevelopPrompt = (container.querySelector('#jira-wf-custom-develop') as HTMLTextAreaElement).value;
 
     onMutate();
   };
 
-  container.querySelectorAll('textarea').forEach((el) => {
-    el.addEventListener('change', sync);
-    el.addEventListener('input', sync);
-  });
+  const openJiraPromptFile = async (kind: 'insights' | 'develop', action: 'open' | 'loadDefault' | 'reset') => {
+    try {
+      const currentPath = kind === 'insights' ? wf.customInsightsPromptFile : wf.customDevelopPromptFile;
+      const inlineFallback = kind === 'insights' ? wf.customInsightsPrompt : wf.customDevelopPrompt;
+      const res = await jiraClient.ensurePromptFile({ kind, action, filePath: currentPath, inlineFallback });
+      if (kind === 'insights') {
+        wf.customInsightsPromptFile = action === 'reset' ? '' : res.filePath;
+        wf.customInsightsPrompt = '';
+        const el = container.querySelector<HTMLElement>('#jira-wf-insights-path');
+        if (el) el.textContent = wf.customInsightsPromptFile || '~/.eddy/jira-insights-prompt.md (usando padrão do Eddy)';
+      } else {
+        wf.customDevelopPromptFile = action === 'reset' ? '' : res.filePath;
+        wf.customDevelopPrompt = '';
+        const el = container.querySelector<HTMLElement>('#jira-wf-develop-path');
+        if (el) el.textContent = wf.customDevelopPromptFile || '~/.eddy/jira-develop-prompt.md (usando padrão do Eddy)';
+      }
+      onMutate();
+      if (action === 'reset') {
+        onNotify(`Prompt de ${kind === 'insights' ? 'Insights' : 'Desenvolver Task'} restaurado para o padrão do Eddy.`);
+      } else {
+        onOpenFile?.(res.openPath);
+        onNotify(
+          action === 'loadDefault'
+            ? `Modelo padrão de ${kind === 'insights' ? 'Insights' : 'Desenvolver Task'} carregado no editor.`
+            : `Prompt de ${kind === 'insights' ? 'Insights' : 'Desenvolver Task'} aberto no editor.`,
+        );
+      }
+    } catch (err) {
+      onNotify(`Falha ao abrir prompt: ${(err as Error).message}`);
+    }
+  };
 
-  const loadInsightsBtn = container.querySelector('#jira-wf-load-insights-tpl') as HTMLButtonElement | null;
-  loadInsightsBtn?.addEventListener('click', async () => {
-    loadInsightsBtn.disabled = true;
-    try {
-      const t = await jiraClient.fetchWorkflowTemplates();
-      if (!t || typeof t.insightsTemplate !== 'string') {
-        throw new Error('Resposta inválida do servidor para o modelo de Insights.');
-      }
-      const ta = container.querySelector('#jira-wf-custom-insights') as HTMLTextAreaElement;
-      ta.value = t.insightsTemplate;
-      sync();
-      onNotify('Modelo padrão de Insights carregado para edição.');
-    } catch (err) {
-      onNotify(`Falha ao carregar modelo: ${(err as Error).message}`);
-    } finally {
-      loadInsightsBtn.disabled = false;
-    }
-  });
-  container.querySelector('#jira-wf-clear-insights-tpl')?.addEventListener('click', () => {
-    const ta = container.querySelector('#jira-wf-custom-insights') as HTMLTextAreaElement;
-    ta.value = '';
-    sync();
-    onNotify('Prompt de Insights restaurado para o padrão do Eddy.');
-  });
-  const loadDevelopBtn = container.querySelector('#jira-wf-load-develop-tpl') as HTMLButtonElement | null;
-  loadDevelopBtn?.addEventListener('click', async () => {
-    loadDevelopBtn.disabled = true;
-    try {
-      const t = await jiraClient.fetchWorkflowTemplates();
-      if (!t || typeof t.developTemplate !== 'string') {
-        throw new Error('Resposta inválida do servidor para o modelo de Desenvolver Task.');
-      }
-      const ta = container.querySelector('#jira-wf-custom-develop') as HTMLTextAreaElement;
-      ta.value = t.developTemplate;
-      sync();
-      onNotify('Modelo padrão de Desenvolver Task carregado para edição.');
-    } catch (err) {
-      onNotify(`Falha ao carregar modelo: ${(err as Error).message}`);
-    } finally {
-      loadDevelopBtn.disabled = false;
-    }
-  });
-  container.querySelector('#jira-wf-clear-develop-tpl')?.addEventListener('click', () => {
-    const ta = container.querySelector('#jira-wf-custom-develop') as HTMLTextAreaElement;
-    ta.value = '';
-    sync();
-    onNotify('Prompt de Desenvolver Task restaurado para o padrão do Eddy.');
-  });
+  container.querySelector('#jira-wf-edit-insights-tpl')?.addEventListener('click', () => void openJiraPromptFile('insights', 'open'));
+  container.querySelector('#jira-wf-load-insights-tpl')?.addEventListener('click', () => void openJiraPromptFile('insights', 'loadDefault'));
+  container.querySelector('#jira-wf-clear-insights-tpl')?.addEventListener('click', () => void openJiraPromptFile('insights', 'reset'));
+  container.querySelector('#jira-wf-edit-develop-tpl')?.addEventListener('click', () => void openJiraPromptFile('develop', 'open'));
+  container.querySelector('#jira-wf-load-develop-tpl')?.addEventListener('click', () => void openJiraPromptFile('develop', 'loadDefault'));
+  container.querySelector('#jira-wf-clear-develop-tpl')?.addEventListener('click', () => void openJiraPromptFile('develop', 'reset'));
   container.querySelectorAll<HTMLButtonElement>('[data-copy-var]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const token = btn.dataset.copyVar || '';
