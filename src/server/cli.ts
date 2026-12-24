@@ -23,6 +23,7 @@ import { startTrayIcon } from './tray.js';
 import { resolveDotnetSolutionWorkspace } from './projectDiscovery.js';
 import { launchEddyInWsl, parseWslUncPath } from './wslService.js';
 import { createDesktopShortcut, recordRecentWorkspace } from './workspaceRegistry.js';
+import { tryOpenFileInRunningInstance } from './instanceRegistry.js';
 import { runStartupAutoUpdate } from './updates/updateWorker.js';
 
 const EDDY_VERSION = '0.7.0-beta.1';
@@ -362,6 +363,12 @@ async function main() {
     const stat = fs.statSync(resolvedTarget);
     let workspaceRoot = stat.isDirectory() ? resolvedTarget : path.dirname(resolvedTarget);
     let initialFile = stat.isFile() ? path.basename(resolvedTarget) : undefined;
+    if (stat.isFile() && !args.noOpen) {
+      const delegated = await tryOpenFileInRunningInstance(resolvedTarget);
+      if (delegated) {
+        process.exit(0);
+      }
+    }
     let activeSolution: WorkspaceRuntime['activeSolution'] = null;
 
     // Option A: If opening a .NET Solution (.sln / .slnx), parse its referenced projects and

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -23,6 +24,7 @@ import type {
 } from '../shared/types.js';
 import { detectInstalledBrowsers } from './browser.js';
 import { deepMerge, getConfigPaths, loadConfig, readJsonFileSafe, saveConfig } from './config.js';
+import { clearActiveInstance, writeActiveInstance } from './instanceRegistry.js';
 import { createUpdateHandler } from './updates/index.js';
 import {
   getDocumentationContent,
@@ -703,6 +705,36 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           return;
         }
 
+        if (pathname === '/api/instance/open-file' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawPath = typeof body.filePath === 'string' ? body.filePath.trim() : '';
+          if (!rawPath) {
+            sendJson(res, 400, { ok: false, error: 'Missing filePath' });
+            return;
+          }
+          const abs = path.resolve(rawPath);
+          const fsAny = runtime.fsHooks as unknown as { allowExternalFile?: (p: string) => string } | undefined;
+          const openPath = fsAny?.allowExternalFile ? fsAny.allowExternalFile(abs) : `ext:${abs}`;
+          broadcast({ type: 'instance:openFile', path: openPath });
+          sendJson(res, 200, { ok: true, path: openPath });
+          return;
+        }
+
+        if (pathname === '/api/system/open-default-apps' && req.method === 'POST') {
+          if (process.platform === 'win32') {
+            const child = spawn('cmd.exe', ['/c', 'start', '', 'ms-settings:defaultapps'], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            });
+            child.unref();
+            sendJson(res, 200, { ok: true });
+          } else {
+            sendJson(res, 400, { ok: false, error: 'Only supported on Windows' });
+          }
+          return;
+        }
+
         if (await updateHandler.handleRequest(req, res, pathname, readJsonBody, sendJson)) {
           return;
         }
@@ -953,6 +985,13 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
   });
 
   const address = server.address();
+  const activePort = typeof address === 'object' && address ? address.port : requestedPort;
+  writeActiveInstance({
+    pid: process.pid,
+    port: activePort,
+    token: authToken,
+    startedAt: new Date().toISOString(),
+  });
   const actualPort = typeof address === 'object' && address ? address.port : requestedPort;
   const launchUrl = `http://127.0.0.1:${actualPort}/?token=${authToken}`;
 
@@ -963,6 +1002,8 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     broadcast,
     close: async () => {
       cancelIdleShutdown();
+      clearActiveInstance();
+      updateHandler.dispose();
       runtime.terminalHooks?.closeAll();
       runtime.lspHooks?.closeAll();
       runtime.debugHooks?.closeAll();

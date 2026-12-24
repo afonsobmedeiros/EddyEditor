@@ -27,6 +27,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ChangesEnvironment=yes
+ChangesAssociations=yes
 
 [Languages]
 Name: "portuguesebr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -38,6 +39,7 @@ portuguesebr.AddToPathTask=Adicionar o comando "eddy" às variáveis de ambiente
 portuguesebr.ExplorerGroupDesc=Integração com o Windows Explorer:
 portuguesebr.ContextMenuTask=Adicionar "Abrir com Eddy" no menu de contexto do Windows Explorer
 portuguesebr.OpenWithEddy=Abrir com Eddy
+portuguesebr.DefaultEditorTask=Registrar Eddy em "Abrir com" e "Aplicativos Padrão" do Windows (.txt, .md, .json, código...)
 portuguesebr.ShortcutGroupDesc=Atalhos:
 portuguesebr.DesktopShortcutTask=Criar atalho na Área de Trabalho (abre a Tela Inicial)
 portuguesebr.FinishHint=Abra pelo atalho da Área de Trabalho (Tela Inicial), pelo menu de contexto do Explorer ou execute "eddy" / "eddy ." em qualquer terminal.
@@ -46,6 +48,7 @@ english.AddToPathTask=Add "eddy" command to PATH environment variable (recommend
 english.ExplorerGroupDesc=Windows Explorer Integration:
 english.ContextMenuTask=Add "Open with Eddy" to Windows Explorer context menu
 english.OpenWithEddy=Open with Eddy
+english.DefaultEditorTask=Register Eddy in Windows "Open with" & Default Apps (.txt, .md, .json, code...)
 english.ShortcutGroupDesc=Shortcuts:
 english.DesktopShortcutTask=Create a Desktop shortcut (opens Welcome Screen)
 english.FinishHint=Launch from the Desktop shortcut (Welcome Screen), Windows Explorer context menu, or run "eddy" / "eddy ." in any terminal.
@@ -53,6 +56,7 @@ english.FinishHint=Launch from the Desktop shortcut (Welcome Screen), Windows Ex
 [Tasks]
 Name: "addtopath"; Description: "{cm:AddToPathTask}"; GroupDescription: "{cm:PathGroupDesc}"; Flags: checkedonce
 Name: "contextmenu"; Description: "{cm:ContextMenuTask}"; GroupDescription: "{cm:ExplorerGroupDesc}"; Flags: checkedonce
+Name: "defaulteditor"; Description: "{cm:DefaultEditorTask}"; GroupDescription: "{cm:ExplorerGroupDesc}"; Flags: checkedonce
 Name: "desktopicon"; Description: "{cm:DesktopShortcutTask}"; GroupDescription: "{cm:ShortcutGroupDesc}"; Flags: checkedonce
 
 [Icons]
@@ -74,6 +78,39 @@ Root: HKA; Subkey: "Software\Classes\Directory\shell\Eddy\command"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithEddy}"; Tasks: contextmenu; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\assets\eddy.ico"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Eddy\command"; ValueType: string; ValueName: ""; ValueData: """{sys}\wscript.exe"" ""{app}\bin\eddy-open.vbs"" ""%V"""; Tasks: contextmenu
+
+; Windows Default Apps & "Open with" Registration (Capabilities + ProgID)
+Root: HKA; Subkey: "Software\Classes\Eddy.File"; ValueType: string; ValueName: ""; ValueData: "Eddy Text/Code File"; Tasks: defaulteditor; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Eddy.File\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\assets\eddy.ico,0"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Classes\Eddy.File\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{sys}\wscript.exe"" ""{app}\bin\eddy-open.vbs"" ""%1"""; Tasks: defaulteditor
+
+Root: HKA; Subkey: "Software\Eddy\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Eddy"; Tasks: defaulteditor; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Eddy\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lightweight, customizable, reading-focused code & text editor"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".txt"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".md"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".json"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".yaml"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".yml"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xml"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".log"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ini"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".env"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".csv"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ts"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".tsx"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".js"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".jsx"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".py"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".cs"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".html"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".css"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".sql"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".http"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".rest"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".sh"; ValueData: "Eddy.File"; Tasks: defaulteditor
+Root: HKA; Subkey: "Software\Eddy\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ps1"; ValueData: "Eddy.File"; Tasks: defaulteditor
+
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Eddy"; ValueData: "Software\Eddy\Capabilities"; Tasks: defaulteditor; Flags: uninsdeletevalue
 
 [Files]
 Source: "..\build-stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

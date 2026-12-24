@@ -670,9 +670,34 @@ export class SettingsModal {
                   : ''
               }
             </div>
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:12.5px;font-weight:600">${d.editor.language === 'pt-BR' ? 'Editor de Texto Padrão (Windows)' : 'Default Text Editor (Windows)'}</div>
+                <div style="font-size:11.5px;color:var(--fg-dim)">${d.editor.language === 'pt-BR' ? 'Abra as configurações do Windows para associar .txt, .md, .json e código ao Eddy.' : 'Open Windows Default Apps settings to associate .txt, .md, .json and code files with Eddy.'}</div>
+              </div>
+              <button type="button" class="btn" id="cfg-open-default-apps" style="height:26px;font-size:11.5px;padding:0 10px">${d.editor.language === 'pt-BR' ? 'Abrir Aplicativos Padrão' : 'Open Default Apps'}</button>
+            </div>
           </div>
         </div>
       `;
+
+      body.querySelector<HTMLButtonElement>('#cfg-open-default-apps')?.addEventListener('click', async () => {
+        try {
+          const token = new URLSearchParams(window.location.search).get('token') || '';
+          const res = await fetch('/api/system/open-default-apps', {
+            method: 'POST',
+            headers: { 'X-Eddy-Token': token },
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          this.onNotify(
+            d.editor.language === 'pt-BR'
+              ? 'Configurações de Aplicativos Padrão do Windows abertas.'
+              : 'Opened Windows Default Apps settings.',
+          );
+        } catch (err) {
+          this.onNotify(`Failed to open Default Apps: ${(err as Error).message}`);
+        }
+      });
 
       body.querySelectorAll<HTMLButtonElement>('[data-theme-pick]').forEach((btn) => {
         btn.addEventListener('click', () => {

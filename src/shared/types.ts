@@ -494,6 +494,7 @@ export type WsClientMessage =
   | AiWsClientMessage;
 
 export type WsServerMessage =
+  | { type: 'instance:openFile'; path: string }
   | { type: 'terminal:created'; requestId?: string; session: TerminalSessionInfo }
   | { type: 'terminal:output'; id: string; data: string }
   | { type: 'terminal:buffer'; id: string; data: string }

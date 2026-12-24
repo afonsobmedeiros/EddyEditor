@@ -1836,6 +1836,16 @@ async function bootstrapApp() {
       return;
     }
 
+    if (msg.type === 'instance:openFile') {
+      void openFile(msg.path, false);
+      try {
+        window.focus();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (msg.type === 'fs:change') {
       gitFeature?.scheduleRefresh(450);
       pluginsFeature?.onFsChange(msg.event, msg.path);

@@ -6,6 +6,12 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 
 ## [Unreleased]
 
+### Adicionado (Added)
+- **Eddy como Editor de Texto Padrão do Windows (`installer/eddy.iss`, `instanceRegistry.ts`):**
+  - Registro oficial no instalador Inno Setup (`Capabilities`, `RegisteredApplications` e `Eddy.File` ProgID) para 23 extensões de texto e código (`.txt`, `.md`, `.json`, `.yaml`, `.xml`, `.log`, `.ts`, `.js`, `.py`, `.cs`, `.html`, `.css`, `.sql`, `.http`, etc.) com `ChangesAssociations=yes`.
+  - **Instância única para abertura de arquivos avulsos (`~/.eddy/active-instance.json` + `/api/instance/open-file`):** ao dar duplo-clique em um arquivo no Explorer ou executar `eddy arquivo.txt` com o Eddy aberto, o arquivo abre instantaneamente em uma nova aba na janela existente.
+  - Botão **Abrir Aplicativos Padrão / Open Default Apps** nas Configurações Gerais (`POST /api/system/open-default-apps` → `ms-settings:defaultapps`).
+
 ---
 
 ## [v0.8.0-beta.1] — 2026-12-24
