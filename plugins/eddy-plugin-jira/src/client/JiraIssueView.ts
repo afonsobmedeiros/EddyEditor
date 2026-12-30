@@ -5,6 +5,7 @@ import type {
   JiraWorkflowConfig,
 } from '../jiraTypes.js';
 import { iconSvg, renderExtensionSlot } from './runtimeBridge.js';
+import { jt } from './i18n.js';
 import { jiraClient } from './jiraClient.js';
 import { openJiraAttachmentModal } from './JiraAttachmentModal.js';
 import { renderJiraDescription } from './jiraDescriptionRenderer.js';
@@ -585,29 +586,29 @@ export class JiraIssueView {
         <div class="jira-view-toolbar">
           ${
             showInsightsBtn
-              ? `<button type="button" class="jira-btn jira-btn-insights" id="jira-v-gen-insights" ${this.runningWorkflow ? 'disabled' : ''} title="Cria .insights/${escapeHtml(issue.key)}/ (não trackeada) e executa o prompt de Insights com a CLI de IA configurada">
-                  ${iconSvg('sparkles', 13)} ${this.runningWorkflow === 'insights' ? 'Gerando Insights...' : 'Gerar Insights'}
+              ? `<button type="button" class="jira-btn jira-btn-insights" id="jira-v-gen-insights" ${this.runningWorkflow ? 'disabled' : ''}>
+                  ${iconSvg('sparkles', 13)} ${escapeHtml(this.runningWorkflow === 'insights' ? jt('issue.generatingInsights') : jt('issue.generateInsights'))}
                 </button>`
               : ''
           }
           ${
             showDevelopBtn
-              ? `<button type="button" class="jira-btn jira-btn-develop" id="jira-v-develop-task" ${canDevelop ? '' : 'disabled'} title="${canDevelop ? `Executa o fluxo de desenvolvimento para ${escapeHtml(issue.key)} usando os insights aprovados` : !hasInsights ? 'Bloqueado: gere os insights primeiro na seção Insights & Contexto' : 'Bloqueado: marque a flag "Insights revisados e aprovados" na seção Insights & Contexto'}">
-                  ${iconSvg('code', 13)} ${this.runningWorkflow === 'develop' ? 'Iniciando Dev...' : 'Desenvolver Task'}
+              ? `<button type="button" class="jira-btn jira-btn-develop" id="jira-v-develop-task" ${canDevelop ? '' : 'disabled'}>
+                  ${iconSvg('code', 13)} ${escapeHtml(this.runningWorkflow === 'develop' ? jt('issue.startingDevelop') : jt('issue.developTask'))}
                 </button>`
               : ''
           }
-          <button type="button" class="jira-btn jira-btn-primary" id="jira-v-create" ${canCreate ? '' : 'disabled'} title="${canCreate ? 'Create a new Jira task' : 'Requires CREATE_ISSUES permission'}">
-            ${iconSvg('plus', 13)} Create Task
+          <button type="button" class="jira-btn jira-btn-primary" id="jira-v-create" ${canCreate ? '' : 'disabled'}>
+            ${iconSvg('plus', 13)} ${escapeHtml(jt('sidebar.newIssue'))}
           </button>
-          <button type="button" class="jira-btn" id="jira-v-log-work" ${canLogWork ? '' : 'disabled'} title="${canLogWork ? 'Log work hours on this issue' : 'Requires WORK_ON_ISSUES permission & write actions enabled'}">
-            ${iconSvg('history', 13)} Log Work
+          <button type="button" class="jira-btn" id="jira-v-log-work" ${canLogWork ? '' : 'disabled'}>
+            ${iconSvg('history', 13)} ${escapeHtml(jt('issue.worklog'))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-link-branch" ${issue.git.isRepo ? '' : 'disabled'}>
-            ${iconSvg('gitBranch', 13)} Link Branch
+            ${iconSvg('gitBranch', 13)} ${escapeHtml(jt('issue.createBranch'))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-open-browser">
-            ${iconSvg('externalLink', 13)} Open in Browser
+            ${iconSvg('externalLink', 13)} ${escapeHtml(jt('issue.openInBrowser'))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-refresh">
             ${iconSvg('refresh', 13)} Refresh

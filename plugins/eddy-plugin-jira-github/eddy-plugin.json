@@ -21,6 +21,17 @@
     ],
     "settings": [
       {
+        "key": "language",
+        "label": "Language / Idioma",
+        "type": "select",
+        "default": "pt-BR",
+        "options": [
+          { "value": "pt-BR", "label": "Português (Brasil)" },
+          { "value": "en", "label": "English" }
+        ],
+        "description": "Display language for this plugin (independent of the editor language)."
+      },
+      {
         "key": "githubRepo",
         "label": "GitHub Repository Override (owner/repo)",
         "type": "string",

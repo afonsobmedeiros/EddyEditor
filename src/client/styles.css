@@ -647,6 +647,15 @@ textarea:focus {
   color: var(--fg);
 }
 
+.tree-row.is-hidden {
+  opacity: 0.56;
+}
+
+.tree-row.is-hidden:hover,
+.tree-row.is-hidden.selected {
+  opacity: 0.85;
+}
+
 .tree-chevron {
   width: 14px;
   height: 14px;
@@ -3342,4 +3351,54 @@ body.terminal-dock-dragging {
 }
 .status-remote-pill.hidden {
   display: none;
+}
+
+/* Visual Studio 2026-style Git Blame Gutter */
+.cm-blame-gutter {
+  min-width: 156px;
+  max-width: 190px;
+  border-right: 1px solid var(--border);
+  background: rgba(97, 175, 239, 0.03);
+  font-size: 11px;
+  user-select: none;
+}
+
+.cm-blame-marker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 7px;
+  height: 100%;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cm-blame-marker.cont {
+  justify-content: center;
+  opacity: 0.35;
+}
+
+.cm-blame-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+
+.cm-blame-link {
+  background: transparent;
+  border: none;
+  padding: 0 3px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  cursor: pointer;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.cm-blame-link:hover {
+  text-decoration: underline;
+  background: rgba(97, 175, 239, 0.14);
 }

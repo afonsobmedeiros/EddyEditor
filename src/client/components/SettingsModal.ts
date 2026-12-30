@@ -591,9 +591,53 @@ export class SettingsModal {
         <div class="stv-card">
           <div class="stv-card-header">Explorer &amp; Window Lifecycle</div>
           <div class="stv-card-body">
-            ${this.renderSwitchRow('cfg-showhidden', 'Show Hidden Files', 'Include dotfiles and dotfolders in the Explorer tree.', d.explorer.showHidden)}
+            ${this.renderSwitchRow('cfg-showhidden', 'Show Hidden Files', 'Display hidden files and folders in the Explorer tree with reduced opacity.', d.explorer.showHidden)}
+            ${this.renderSwitchRow('cfg-hide-common-dotpaths', 'Treat Common Dot-Paths as Hidden (Windows)', 'On Windows, native Hidden attributes are always detected. Enable this to also treat common dot-prefixed paths (.venv, .env, .config, .git, .vscode, .eddy, .insights, etc.) as hidden.', d.explorer.hideCommonDotPaths !== false)}
+            <label class="field" style="margin-top:8px">
+              <span>Additional Hidden Paths (comma-separated)</span>
+              <input type="text" id="cfg-extra-hidden-paths" value="${escapeHtml((d.explorer.extraHiddenPaths || []).join(', '))}" placeholder=".mycache, .local, build/tmp" />
+            </label>
             ${this.renderSwitchRow('cfg-gitignore', 'Respect .gitignore', 'Hide files ignored by local and parent .gitignore rules.', d.explorer.respectGitignore)}
             ${this.renderSwitchRow('cfg-shutdown-close', 'Auto-Shutdown Server on Window Close', 'Cleanly stop the local Eddy server, tray icon, LSPs, and terminals when closing the last window.', d.server.shutdownOnClose !== false)}
+          </div>
+        </div>
+
+        <div class="stv-card">
+          <div class="stv-card-header">${d.editor.language === 'pt-BR' ? 'Segredos Locais e Injeção no Código' : 'Local Secrets & Code Injection'}</div>
+          <div class="stv-card-body padded" style="display:flex;flex-direction:column;gap:10px">
+            <div style="font-size:12px;color:var(--fg-muted);line-height:1.5">
+              ${
+                d.editor.language === 'pt-BR'
+                  ? `Para usar segredos do cofre local no código, prepare sua aplicação para ler <strong>variáveis de ambiente</strong> no formato da sua linguagem. A opção de menu de contexto <em>"Incluir string nos segredos..."</em> não cobre todas as linguagens automaticamente — personalize abaixo como cada linguagem deve injetar a referência usando <code>{{KEY}}</code>.<br/>
+                  <strong>Exemplos:</strong><br/>
+                  &bull; <strong>Python:</strong> <code>os.environ["{{KEY}}"]</code> ou <code>config("{{KEY}}")</code> <em>(pode exigir importar <code>import os</code> ou <code>from decouple import config</code>)</em>.<br/>
+                  &bull; <strong>JavaScript / TypeScript:</strong> <code>process.env.{{KEY}}</code> <em>(em front-end/Vite pode exigir <code>import.meta.env.VITE_{{KEY}}</code> ou uma biblioteca como <code>dotenv</code>)</em>.<br/>
+                  <strong>Impacto na publicação (Deploy / CI):</strong> o cofre criptografado do Eddy (<code>~/.eddy/secrets.json</code>) existe apenas na sua máquina local e <strong>nunca</strong> é enviado ao Git ou publicado com o projeto. Ao publicar em produção/homologação, configure as mesmas chaves de variáveis de ambiente no provedor de hospedagem ou CI/CD (ex.: Azure Key Vault, AWS Secrets Manager, GitHub Actions Secrets, Docker/Kubernetes).`
+                  : `To use local vault secrets in your code, prepare your application to read <strong>environment variables</strong> idiomatically for your language. The context menu action <em>"Move string to Secrets..."</em> does not cover every language out of the box — customize below how each language injects the reference using <code>{{KEY}}</code>.<br/>
+                  <strong>Examples:</strong><br/>
+                  &bull; <strong>Python:</strong> <code>os.environ["{{KEY}}"]</code> or <code>config("{{KEY}}")</code> <em>(may require importing <code>import os</code> or <code>from decouple import config</code>)</em>.<br/>
+                  &bull; <strong>JavaScript / TypeScript:</strong> <code>process.env.{{KEY}}</code> <em>(browser/Vite apps may require <code>import.meta.env.VITE_{{KEY}}</code> or a library like <code>dotenv</code>)</em>.<br/>
+                  <strong>Publishing / Deployment impact:</strong> Eddy's encrypted vault (<code>~/.eddy/secrets.json</code>) lives strictly on your local machine and is <strong>never</strong> committed or deployed with your project. When publishing to staging/production, configure the same environment variable keys in your hosting provider or CI/CD secret manager (e.g. Azure Key Vault, AWS Secrets Manager, GitHub Actions Secrets, Docker/Kubernetes).`
+              }
+            </div>
+            <label class="field">
+              <span>${d.editor.language === 'pt-BR' ? 'Templates de injeção por linguagem (uma por linha: linguagem = expressão)' : 'Per-language injection templates (one per line: language = expression)'}</span>
+              <textarea id="cfg-secrets-templates" rows="7" style="font-family:var(--font-mono);font-size:12px">${escapeHtml(
+                Object.entries(
+                  d.secrets?.injectionTemplates || {
+                    python: 'os.environ["{{KEY}}"]',
+                    javascript: 'process.env.{{KEY}}',
+                    typescript: 'process.env.{{KEY}}',
+                    csharp: 'Environment.GetEnvironmentVariable("{{KEY}}")',
+                    json: '"${secret:{{KEY}}}"',
+                    powershell: '$env:{{KEY}}',
+                    shell: '"${{KEY}}"',
+                  },
+                )
+                  .map(([k, v]) => `${k} = ${v}`)
+                  .join('\n'),
+              )}</textarea>
+            </label>
           </div>
         </div>
 
@@ -1324,19 +1368,19 @@ export class SettingsModal {
             <p>Todas as documentações do núcleo <strong>Editor</strong> e dos <strong>Plugins</strong> instalados. Também disponível para IAs via <code>/eddydoc</code> e pelo CLI <code>eddy doc</code>.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <input type="text" id="stv-docs-filter" placeholder="Filtrar documentações..." style="padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--fg);font-size:12px;width:220px" />
+            <input type="text" id="stv-docs-filter" placeholder="${d.editor.language === 'pt-BR' ? 'Filtrar documentações...' : 'Filter documentation...'}" style="padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--fg);font-size:12px;width:220px" />
           </div>
         </div>
         <div id="stv-docs-sections" style="display:flex;flex-direction:column;gap:14px">
-          <div class="stv-card"><div class="stv-card-body padded">Carregando documentações...</div></div>
+          <div class="stv-card"><div class="stv-card-body padded">${d.editor.language === 'pt-BR' ? 'Carregando documentações...' : 'Loading documentation...'}</div></div>
         </div>
         <div id="stv-docs-reader" class="stv-card hidden" style="margin-top:14px">
           <div class="stv-card-body padded">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px">
               <strong id="stv-docs-reader-title" style="font-size:13.5px"></strong>
               <div style="display:flex;gap:6px">
-                <button type="button" class="btn-secondary" id="stv-docs-copy-cmd" title="Copiar comando /eddydoc">Copiar /eddydoc</button>
-                <button type="button" class="btn-secondary" id="stv-docs-reader-close">Fechar</button>
+                <button type="button" class="btn-secondary" id="stv-docs-copy-cmd" title="${d.editor.language === 'pt-BR' ? 'Copiar comando /eddydoc' : 'Copy /eddydoc command'}">${d.editor.language === 'pt-BR' ? 'Copiar /eddydoc' : 'Copy /eddydoc'}</button>
+                <button type="button" class="btn-secondary" id="stv-docs-reader-close">${d.editor.language === 'pt-BR' ? 'Fechar' : 'Close'}</button>
               </div>
             </div>
             <pre id="stv-docs-reader-body" style="max-height:420px;overflow:auto;padding:12px;border-radius:6px;background:var(--bg-app);border:1px solid var(--border);font-family:var(--font-mono);font-size:12px;line-height:1.5;white-space:pre-wrap"></pre>
@@ -1405,7 +1449,8 @@ export class SettingsModal {
           .join('');
 
         sectionsEl.innerHTML =
-          html || '<div class="stv-card"><div class="stv-card-body padded">Nenhuma documentação encontrada.</div></div>';
+          html ||
+          `<div class="stv-card"><div class="stv-card-body padded">${d.editor.language === 'pt-BR' ? 'Nenhuma documentação encontrada.' : 'No documentation found.'}</div></div>`;
 
         sectionsEl.querySelectorAll<HTMLElement>('[data-doc-id]').forEach((row) => {
           row.addEventListener('click', async () => {
@@ -1567,8 +1612,26 @@ export class SettingsModal {
       d.editor.stickyScroll = Boolean(q<HTMLInputElement>('#cfg-stickyscroll')?.checked);
       d.editor.readOnlyByDefault = Boolean(q<HTMLInputElement>('#cfg-readonly')?.checked);
       d.explorer.showHidden = Boolean(q<HTMLInputElement>('#cfg-showhidden')?.checked);
+      d.explorer.hideCommonDotPaths = Boolean(q<HTMLInputElement>('#cfg-hide-common-dotpaths')?.checked);
+      const extraHiddenRaw = q<HTMLInputElement>('#cfg-extra-hidden-paths')?.value ?? '';
+      d.explorer.extraHiddenPaths = extraHiddenRaw
+        .split(/[,\r\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       d.explorer.respectGitignore = Boolean(q<HTMLInputElement>('#cfg-gitignore')?.checked);
       d.server.shutdownOnClose = Boolean(q<HTMLInputElement>('#cfg-shutdown-close')?.checked);
+      const templatesRaw = q<HTMLTextAreaElement>('#cfg-secrets-templates')?.value;
+      if (typeof templatesRaw === 'string') {
+        const parsedTemplates: Record<string, string> = {};
+        for (const line of templatesRaw.split(/\r?\n/)) {
+          const eq = line.indexOf('=');
+          if (eq <= 0) continue;
+          const lang = line.slice(0, eq).trim().toLowerCase();
+          const expr = line.slice(eq + 1).trim();
+          if (lang && expr) parsedTemplates[lang] = expr;
+        }
+        d.secrets = { injectionTemplates: parsedTemplates };
+      }
       const thirdPartyEl = q<HTMLInputElement>('#cfg-privacy-thirdparty');
       const aiCliEl = q<HTMLInputElement>('#cfg-privacy-aicli');
       d.privacy = {

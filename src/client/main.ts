@@ -17,6 +17,8 @@ import { UpdateUiController } from './components/UpdateBanner.js';
 import { TabBar } from './components/TabBar.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { openCloneRepoModal, WelcomeView } from './components/WelcomeView.js';
+import { openEnvViewerModal } from './components/EnvViewerModal.js';
+import { openMoveToSecretModal } from './components/MoveToSecretModal.js';
 import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
@@ -99,6 +101,7 @@ function createLayout(): HTMLElement {
               <button id="btn-new-file" title="New File">${iconSvg('plus', 14)}</button>
               <button id="btn-new-dir" title="New Folder">${iconSvg('folderPlus', 14)}</button>
               <button id="btn-open-external" title="Open External File (Ctrl+O)">${iconSvg('folderOpen', 14)}</button>
+              <button id="btn-toggle-hidden" title="Show Hidden Files">${iconSvg('eyeOff', 13)}</button>
               <button id="btn-refresh-tree" title="Refresh Explorer">${iconSvg('refresh', 13)}</button>
               <button id="btn-expand-tree" title="Expand All Folders">${iconSvg('chevronDown', 14)}</button>
               <button id="btn-collapse-tree" title="Collapse All Folders">${iconSvg('collapseAll', 14)}</button>
@@ -466,6 +469,97 @@ async function bootstrapApp() {
     ...(gitFeature ? [gitFeature.getEditorExtension(filePath)] : []),
   ];
 
+  const formatCodeText = (text: string, languageId: string): string => {
+    const tabSize = store.get().config?.editor.tabSize || 2;
+    if (languageId === 'json') {
+      try {
+        return JSON.stringify(JSON.parse(text), null, tabSize) + (text.endsWith('\n') ? '\n' : '');
+      } catch {
+        // fall through to whitespace cleanup
+      }
+    }
+    return text
+      .split(/\r?\n/)
+      .map((l) => l.replace(/[ \t]+$/g, ''))
+      .join('\n');
+  };
+
+  const handleGoToDefinition = async (filePath: string, line: number, col: number) => {
+    try {
+      const tab = store.get().tabs.find((t) => t.path === filePath);
+      const langId = tab?.languageId || detectLanguage(filePath).id;
+      const loc = await lspClient.requestDefinition(filePath, langId, line - 1, col - 1);
+      if (!loc) {
+        notify(
+          store.get().config?.editor.language === 'pt-BR'
+            ? 'Nenhuma definição encontrada pelo LSP para este símbolo.'
+            : 'No definition found by LSP for this symbol.',
+        );
+        return;
+      }
+      await openFile(loc.path, true, loc.line + 1, loc.character + 1);
+    } catch (err) {
+      notify(`Go to Definition: ${(err as Error).message}`);
+    }
+  };
+
+  const handleToggleGitBlame = async (pane: EditorPane, filePath: string, currentlyActive: boolean) => {
+    if (currentlyActive) {
+      pane.setGitBlame(null);
+      return;
+    }
+    try {
+      const res = await api.getGitBlame(filePath);
+      if (!res.lines.length) {
+        notify(
+          store.get().config?.editor.language === 'pt-BR'
+            ? 'Sem informações de Git Blame para este arquivo.'
+            : 'No Git Blame information available for this file.',
+        );
+        return;
+      }
+      pane.setGitBlame(res.lines);
+    } catch (err) {
+      notify(`Git Blame: ${(err as Error).message}`);
+    }
+  };
+
+  const handleOpenGitCommit = (hash: string) => {
+    const shortHash = hash.slice(0, 7);
+    store.set({ sidebarVisible: true, sidebarTab: 'git' });
+    gitFeature?.refresh();
+    window.setTimeout(() => {
+      const rows = document.querySelectorAll<HTMLElement>('.git-commit-row');
+      for (const row of rows) {
+        if (row.textContent?.includes(shortHash)) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          row.style.outline = '1px solid var(--accent)';
+          window.setTimeout(() => {
+            row.style.outline = '';
+          }, 2500);
+          break;
+        }
+      }
+    }, 350);
+    notify(`Commit ${shortHash}`);
+  };
+
+  const handleMoveSelectionToSecret = (
+    selectedText: string,
+    languageId: string,
+    replaceFn: (replacement: string) => void,
+  ) => {
+    const cfg = store.get().config;
+    openMoveToSecretModal({
+      selectedText,
+      languageId,
+      config: cfg,
+      isPt: cfg?.editor.language === 'pt-BR',
+      onApplyReplacement: replaceFn,
+      onNotify: notify,
+    });
+  };
+
   const editorPane = new EditorPane(
     document.getElementById('editor-mount')!,
     document.getElementById('empty-state')!,
@@ -477,6 +571,17 @@ async function bootstrapApp() {
         }
       },
       onSaveRequest: (path) => void saveFile(path),
+      onMoveSelectionToSecret: handleMoveSelectionToSecret,
+      onFormatDocument: (_path, content, langId, applyFn) => {
+        applyFn(formatCodeText(content, langId));
+      },
+      onFormatSelection: (_path, selected, langId, replaceFn) => {
+        replaceFn(formatCodeText(selected, langId));
+      },
+      onGoToDefinition: (path, line, col) => void handleGoToDefinition(path, line, col),
+      onToggleGitBlame: (path, active) => void handleToggleGitBlame(getFocusedEditorPane(), path, active),
+      onOpenGitCommit: handleOpenGitCommit,
+      isPtBr: () => store.get().config?.editor.language === 'pt-BR',
       onFocus: () => {
         if (store.get().focusedPane !== 'primary') store.set({ focusedPane: 'primary' });
       },
@@ -510,6 +615,17 @@ async function bootstrapApp() {
         }
       },
       onSaveRequest: (path) => void saveFile(path),
+      onMoveSelectionToSecret: handleMoveSelectionToSecret,
+      onFormatDocument: (_path, content, langId, applyFn) => {
+        applyFn(formatCodeText(content, langId));
+      },
+      onFormatSelection: (_path, selected, langId, replaceFn) => {
+        replaceFn(formatCodeText(selected, langId));
+      },
+      onGoToDefinition: (path, line, col) => void handleGoToDefinition(path, line, col),
+      onToggleGitBlame: (path, active) => void handleToggleGitBlame(getFocusedEditorPane(), path, active),
+      onOpenGitCommit: handleOpenGitCommit,
+      isPtBr: () => store.get().config?.editor.language === 'pt-BR',
       onFocus: () => {
         if (store.get().focusedPane !== 'secondary') store.set({ focusedPane: 'secondary' });
       },
@@ -773,6 +889,8 @@ async function bootstrapApp() {
         }));
       },
       onNotify: notify,
+      getShowHidden: () => Boolean(store.get().config?.explorer.showHidden),
+      onToggleShowHidden: () => void toggleShowHidden(),
     },
   );
 
@@ -1454,6 +1572,7 @@ async function bootstrapApp() {
     { id: 'sidebar', label: 'View: Toggle Explorer Sidebar', shortcut: 'Ctrl+B', run: () => store.set({ sidebarVisible: !store.get().sidebarVisible }) },
     { id: 'terminal', label: 'View: Toggle Terminal Panel', shortcut: "Ctrl+'", run: () => store.set({ terminalVisible: !store.get().terminalVisible }) },
     { id: 'zen', label: 'View: Toggle Zen Reading Mode', shortcut: 'Alt+Z', run: () => store.set({ zenMode: !store.get().zenMode }) },
+    { id: 'env-viewer', label: 'Secrets: View Environment Variables & Secrets', run: () => void openEnvViewerModal({ isPt: store.get().config?.editor.language === 'pt-BR', onNotify: notify }) },
     { id: 'readonly', label: 'Editor: Toggle Read-Only Mode', run: () => store.set({ readOnly: !store.get().readOnly }) },
     { id: 'settings', label: 'Preferences: Open Eddy Settings', shortcut: 'Ctrl+,', run: () => void settingsModal?.open() },
     { id: 'lsp-servers', label: 'LSP: Configure Language Servers', run: () => void settingsModal?.open('lsp') },
@@ -1730,6 +1849,40 @@ async function bootstrapApp() {
     }
   });
 
+  const toggleHiddenBtn = document.getElementById('btn-toggle-hidden') as HTMLButtonElement | null;
+  const syncToggleHiddenButton = (showHidden: boolean) => {
+    if (!toggleHiddenBtn) return;
+    toggleHiddenBtn.innerHTML = iconSvg(showHidden ? 'eye' : 'eyeOff', 13);
+    toggleHiddenBtn.title = showHidden ? 'Hide Hidden Files' : 'Show Hidden Files';
+    toggleHiddenBtn.classList.toggle('active', showHidden);
+    toggleHiddenBtn.setAttribute('aria-pressed', showHidden ? 'true' : 'false');
+  };
+  const toggleShowHidden = async () => {
+    const cfg = store.get().config;
+    if (!cfg) return;
+    const next = !cfg.explorer.showHidden;
+    const updated: EddyConfig = {
+      ...cfg,
+      explorer: {
+        ...cfg.explorer,
+        showHidden: next,
+      },
+    };
+    try {
+      const saved = await api.saveConfig('global', updated as unknown as Record<string, unknown>);
+      store.set({ config: saved.config });
+      syncToggleHiddenButton(Boolean(saved.config.explorer.showHidden));
+      void fileTree.refresh('');
+      notify(next ? 'Showing hidden files' : 'Hiding hidden files');
+    } catch (err) {
+      notify(`Could not update Show Hidden Files: ${(err as Error).message}`);
+    }
+  };
+  toggleHiddenBtn?.addEventListener('click', () => void toggleShowHidden());
+  store.subscribe((s) => {
+    syncToggleHiddenButton(Boolean(s.config?.explorer.showHidden));
+  });
+
   document.getElementById('btn-refresh-tree')!.addEventListener('click', () => void fileTree.refresh(''));
   document.getElementById('btn-expand-tree')!.addEventListener('click', () => void fileTree.expandAll());
   document.getElementById('btn-collapse-tree')!.addEventListener('click', () => fileTree.collapseAll());
@@ -1784,6 +1937,24 @@ async function bootstrapApp() {
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
       e.preventDefault();
       store.set({ sidebarVisible: true, sidebarTab: 'explorer' });
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      const cfg = store.get().config;
+      if (cfg) {
+        const next = !cfg.editor.wordWrap;
+        const updated: EddyConfig = {
+          ...cfg,
+          editor: {
+            ...cfg.editor,
+            wordWrap: next,
+          },
+        };
+        store.set({ config: updated });
+        notify(next ? 'Word Wrap: ON (Alt+E)' : 'Word Wrap: OFF (Alt+E)');
+        void api.saveConfig('global', updated as unknown as Record<string, unknown>).catch(() => {
+          // keep local visual toggle even if config save fails
+        });
+      }
     } else if (e.altKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       store.set({ zenMode: !store.get().zenMode });

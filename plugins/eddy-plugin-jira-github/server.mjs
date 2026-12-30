@@ -297,6 +297,80 @@ async function fetchGitHubPrs(cwd, repoInfo, cfg, token) {
   }
 }
 
+function annotateResolvedReviews(reviews, prState, resolvedAuthorsSet) {
+  const list = Array.isArray(reviews) ? reviews : [];
+  return list.map((rv, idx) => {
+    const state = String(rv.state || '').toUpperCase();
+    let resolved = false;
+    if (state === 'CHANGES_REQUESTED') {
+      if (prState === 'MERGED') {
+        resolved = true;
+      } else {
+        const author = String(rv.author || '').toLowerCase();
+        const rvTime = rv.submittedAt ? Date.parse(rv.submittedAt) : NaN;
+        const superseded = list.some((other, j) => {
+          if (j === idx) return false;
+          if (String(other.author || '').toLowerCase() !== author) return false;
+          const otherState = String(other.state || '').toUpperCase();
+          if (otherState !== 'APPROVED' && otherState !== 'DISMISSED') return false;
+          const otherTime = other.submittedAt ? Date.parse(other.submittedAt) : NaN;
+          if (!Number.isNaN(rvTime) && !Number.isNaN(otherTime)) {
+            return otherTime >= rvTime;
+          }
+          return j > idx;
+        });
+        if (superseded || (resolvedAuthorsSet && resolvedAuthorsSet.has(author))) {
+          resolved = true;
+        }
+      }
+    }
+    return { ...rv, state, resolved };
+  });
+}
+
+async function fetchResolvedReviewThreadAuthors(cwd, repoInfo, prNumber) {
+  const resolvedAuthors = new Set();
+  try {
+    const query = `query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$num){reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
+    const r = await runCmd(
+      'gh',
+      [
+        'api',
+        'graphql',
+        '-f',
+        `query=${query}`,
+        '-F',
+        `owner=${repoInfo.owner}`,
+        '-F',
+        `repo=${repoInfo.repo}`,
+        '-F',
+        `num=${prNumber}`,
+      ],
+      cwd,
+      10000,
+    );
+    const data = JSON.parse(r.stdout || '{}');
+    const threads = data?.data?.repository?.pullRequest?.reviewThreads?.nodes || [];
+    const byAuthor = new Map();
+    for (const th of threads) {
+      const login = String(th?.comments?.nodes?.[0]?.author?.login || '').toLowerCase();
+      if (!login) continue;
+      const prev = byAuthor.get(login) || { total: 0, resolved: 0 };
+      prev.total += 1;
+      if (th.isResolved) prev.resolved += 1;
+      byAuthor.set(login, prev);
+    }
+    for (const [login, counts] of byAuthor.entries()) {
+      if (counts.total > 0 && counts.resolved === counts.total) {
+        resolvedAuthors.add(login);
+      }
+    }
+  } catch {
+    // optional enhancement; ignore if graphql is unavailable
+  }
+  return resolvedAuthors;
+}
+
 async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
   if (!repoInfo) throw new Error('No GitHub repository detected for this workspace.');
   const num = Number(prNumber);
@@ -322,11 +396,19 @@ async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
     const files = filesRes.ok ? await filesRes.json() : [];
     const reviews = reviewsRes.ok ? await reviewsRes.json() : [];
     const diff = diffRes.ok ? await diffRes.text() : '';
+    const prState = p.merged_at ? 'MERGED' : String(p.state || 'OPEN').toUpperCase();
+    const mappedReviews = (Array.isArray(reviews) ? reviews : []).map((rv) => ({
+      author: rv.user?.login || '',
+      state: rv.state || '',
+      body: rv.body || '',
+      submittedAt: rv.submitted_at || '',
+    }));
     return {
+      language: String(cfg.language || 'pt-BR'),
       number: p.number,
       title: p.title || '',
       body: p.body || '',
-      state: p.merged_at ? 'MERGED' : String(p.state || 'OPEN').toUpperCase(),
+      state: prState,
       isDraft: Boolean(p.draft),
       url: p.html_url || '',
       headRefName: p.head?.ref || '',
@@ -344,27 +426,31 @@ async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
         additions: f.additions || 0,
         deletions: f.deletions || 0,
       })),
-      reviews: (Array.isArray(reviews) ? reviews : []).map((rv) => ({
-        author: rv.user?.login || '',
-        state: rv.state || '',
-        body: rv.body || '',
-        submittedAt: rv.submitted_at || '',
-      })),
+      reviews: annotateResolvedReviews(mappedReviews, prState, null),
       diff: diff.slice(0, 120_000),
     };
   }
 
   const fields = 'number,title,body,state,isDraft,url,headRefName,baseRefName,author,createdAt,updatedAt,mergedAt,additions,deletions,changedFiles,files,reviews,reviewDecision';
-  const [viewRes, diffRes] = await Promise.all([
+  const [viewRes, diffRes, resolvedAuthors] = await Promise.all([
     runCmd('gh', ['pr', 'view', String(num), '--repo', repoInfo.slug, '--json', fields], cwd, 20000),
     runCmd('gh', ['pr', 'diff', String(num), '--repo', repoInfo.slug], cwd, 20000).catch(() => ({ stdout: '' })),
+    fetchResolvedReviewThreadAuthors(cwd, repoInfo, num),
   ]);
   const p = JSON.parse(viewRes.stdout || '{}');
+  const prState = p.mergedAt ? 'MERGED' : String(p.state || 'OPEN').toUpperCase();
+  const mappedReviews = (p.reviews || []).map((rv) => ({
+    author: rv.author?.login || '',
+    state: rv.state || '',
+    body: rv.body || '',
+    submittedAt: rv.submittedAt || '',
+  }));
   return {
+    language: String(cfg.language || 'pt-BR'),
     number: p.number,
     title: p.title || '',
     body: p.body || '',
-    state: p.mergedAt ? 'MERGED' : String(p.state || 'OPEN').toUpperCase(),
+    state: prState,
     isDraft: Boolean(p.isDraft),
     url: p.url || '',
     headRefName: p.headRefName || '',
@@ -383,12 +469,7 @@ async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
       additions: f.additions || 0,
       deletions: f.deletions || 0,
     })),
-    reviews: (p.reviews || []).map((rv) => ({
-      author: rv.author?.login || '',
-      state: rv.state || '',
-      body: rv.body || '',
-      submittedAt: rv.submittedAt || '',
-    })),
+    reviews: annotateResolvedReviews(mappedReviews, prState, resolvedAuthors),
     diff: (diffRes.stdout || '').slice(0, 120_000),
   };
 }
@@ -512,6 +593,7 @@ export async function buildIssueOverview(ctx, rawKey) {
   return {
     ok: true,
     key,
+    language: String(cfg.language || 'pt-BR'),
     summary: issue.summary,
     status: issue.status?.name || '',
     issueUrl: jiraSvc.getIssueUrl ? jiraSvc.getIssueUrl(key) : '',

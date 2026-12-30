@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -11,6 +11,106 @@ import { findEnclosingGitRoot } from './projectDiscovery.js';
 import type { FsHandlerHooks } from './server.js';
 
 const TREE_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * Common dot-prefixed folders/files treated as hidden on Windows when
+ * `explorer.hideCommonDotPaths` is enabled (in addition to native Windows
+ * FILE_ATTRIBUTE_HIDDEN entries and `explorer.extraHiddenPaths`).
+ */
+export const COMMON_DOT_HIDDEN_NAMES = new Set([
+  '.venv',
+  '.env',
+  '.config',
+  '.git',
+  '.github',
+  '.githooks',
+  '.vscode',
+  '.vs',
+  '.idea',
+  '.eddy',
+  '.agents',
+  '.insights',
+  '.cache',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.parcel-cache',
+  '.svelte-kit',
+  '.yarn',
+  '.pnpm-store',
+  '.docker',
+  '.devcontainer',
+  '.husky',
+  '.ds_store',
+  '.npm',
+  '.gradle',
+  '.mvn',
+  '.terraform',
+]);
+
+const WIN_HIDDEN_CACHE_TTL_MS = 2000;
+const winHiddenCache = new Map<string, { ts: number; names: Set<string> }>();
+
+function parseDirHiddenOutput(output: string): Set<string> {
+  const set = new Set<string>();
+  for (const raw of output.split(/\r?\n/)) {
+    const name = raw.trim();
+    if (name) set.add(name.toLowerCase());
+  }
+  return set;
+}
+
+function getWindowsHiddenNamesAsync(absDir: string): Promise<Set<string>> {
+  if (process.platform !== 'win32') return Promise.resolve(new Set());
+  const key = absDir.toLowerCase();
+  const cached = winHiddenCache.get(key);
+  const now = Date.now();
+  if (cached && now - cached.ts < WIN_HIDDEN_CACHE_TTL_MS) {
+    return Promise.resolve(cached.names);
+  }
+  return new Promise((resolve) => {
+    execFile(
+      'cmd.exe',
+      ['/d', '/u', '/c', 'dir', '/a:h', '/b', absDir],
+      { encoding: 'utf16le', windowsHide: true, timeout: 3000, maxBuffer: 2 * 1024 * 1024 },
+      (err, stdout) => {
+        // `dir /a:h /b` exits with code 1 when no hidden files exist in the folder
+        const names = !err && stdout ? parseDirHiddenOutput(stdout) : new Set<string>();
+        winHiddenCache.set(key, { ts: Date.now(), names });
+        if (winHiddenCache.size > 500) winHiddenCache.clear();
+        resolve(names);
+      },
+    );
+  });
+}
+
+function getWindowsHiddenNamesSync(absDir: string): Set<string> {
+  if (process.platform !== 'win32') return new Set();
+  const key = absDir.toLowerCase();
+  const cached = winHiddenCache.get(key);
+  const now = Date.now();
+  if (cached && now - cached.ts < WIN_HIDDEN_CACHE_TTL_MS) {
+    return cached.names;
+  }
+  try {
+    const stdout = execFileSync(
+      'cmd.exe',
+      ['/d', '/u', '/c', 'dir', '/a:h', '/b', absDir],
+      { encoding: 'utf16le', windowsHide: true, timeout: 3000, maxBuffer: 2 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const names = stdout ? parseDirHiddenOutput(stdout) : new Set<string>();
+    winHiddenCache.set(key, { ts: Date.now(), names });
+    if (winHiddenCache.size > 500) winHiddenCache.clear();
+    return names;
+  } catch {
+    const empty = new Set<string>();
+    winHiddenCache.set(key, { ts: Date.now(), names: empty });
+    return empty;
+  }
+}
 
 const WATCHER_IGNORED_SEGMENTS = new Set([
   '.git',
@@ -207,9 +307,49 @@ export class FsService {
     return toPosix(rel);
   }
 
-  private isExcluded(relPosix: string, name: string, isDirectory: boolean): boolean {
+  private matchesExtraHiddenPath(relPosix: string, name: string): boolean {
+    const extras = this.config.explorer.extraHiddenPaths;
+    if (!extras || extras.length === 0) return false;
+    const isWin = process.platform === 'win32';
+    const relCmp = isWin ? relPosix.toLowerCase() : relPosix;
+    const nameCmp = isWin ? name.toLowerCase() : name;
+    for (const raw of extras) {
+      const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!cleaned) continue;
+      const pattern = isWin ? cleaned.toLowerCase() : cleaned;
+      if (pattern.includes('/')) {
+        if (relCmp === pattern || relCmp.startsWith(`${pattern}/`)) return true;
+      } else if (nameCmp === pattern || relCmp === pattern) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isEntryHidden(relPosix: string, name: string, winHiddenNames?: Set<string>): boolean {
     if (!relPosix) return false;
-    if (!this.config.explorer.showHidden && name.startsWith('.') && name !== '.env') {
+    if (this.matchesExtraHiddenPath(relPosix, name)) return true;
+
+    if (process.platform === 'win32') {
+      if (winHiddenNames?.has(name.toLowerCase())) return true;
+      if (
+        this.config.explorer.hideCommonDotPaths !== false &&
+        name.startsWith('.') &&
+        COMMON_DOT_HIDDEN_NAMES.has(name.toLowerCase())
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    // Linux / macOS: standard dot-prefix hidden convention (plus extraHiddenPaths checked above)
+    return name.startsWith('.');
+  }
+
+  private isExcluded(relPosix: string, name: string, isDirectory: boolean, isHidden?: boolean): boolean {
+    if (!relPosix) return false;
+    const hidden = isHidden ?? this.isEntryHidden(relPosix, name);
+    if (!this.config.explorer.showHidden && hidden) {
       return true;
     }
     if (isDirectory) {
@@ -227,6 +367,7 @@ export class FsService {
       throw new Error(`Directory not found: ${relDir || '.'}`);
     }
 
+    const winHiddenNames = await getWindowsHiddenNamesAsync(absDir);
     const prefix = relDir ? `${relDir.replace(/^[/\\]+|[/\\]+$/g, '').replace(/\\/g, '/')}/` : '';
     const entries: FileEntry[] = [];
 
@@ -240,12 +381,14 @@ export class FsService {
         }
       }
       const relPosix = `${prefix}${dirent.name}`;
-      if (this.isExcluded(relPosix, dirent.name, isDirectory)) continue;
+      const isHidden = this.isEntryHidden(relPosix, dirent.name, winHiddenNames);
+      if (this.isExcluded(relPosix, dirent.name, isDirectory, isHidden)) continue;
 
       entries.push({
         name: dirent.name,
         path: relPosix,
         isDirectory,
+        ...(isHidden ? { isHidden: true } : {}),
       });
     }
 
@@ -264,19 +407,22 @@ export class FsService {
     }
 
     const dirents = fs.readdirSync(absDir, { withFileTypes: true });
+    const winHiddenNames = getWindowsHiddenNamesSync(absDir);
     const prefix = relDir ? `${relDir.replace(/^[/\\]+|[/\\]+$/g, '').replace(/\\/g, '/')}/` : '';
     const entries: FileEntry[] = [];
 
     for (const dirent of dirents) {
       const relPosix = `${prefix}${dirent.name}`;
       const isDirectory = dirent.isDirectory();
+      const isHidden = this.isEntryHidden(relPosix, dirent.name, winHiddenNames);
 
-      if (this.isExcluded(relPosix, dirent.name, isDirectory)) continue;
+      if (this.isExcluded(relPosix, dirent.name, isDirectory, isHidden)) continue;
 
       entries.push({
         name: dirent.name,
         path: relPosix,
         isDirectory,
+        ...(isHidden ? { isHidden: true } : {}),
       });
     }
 

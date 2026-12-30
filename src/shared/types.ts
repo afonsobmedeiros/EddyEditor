@@ -150,6 +150,10 @@ export interface PythonEnvironment {
 
 export interface ExplorerConfig {
   showHidden: boolean;
+  /** On Windows, also treat common dot-prefixed paths (.venv, .env, .config, .git, .vscode, etc.) as hidden */
+  hideCommonDotPaths?: boolean;
+  /** Additional file/folder names or relative paths treated as hidden */
+  extraHiddenPaths?: string[];
   respectGitignore: boolean;
   excludePatterns: string[];
 }
@@ -161,6 +165,19 @@ export interface PrivacyConfig {
   disableAiCliTelemetry: boolean;
 }
 
+export interface SecretsConfig {
+  /** Per-language code injection templates for "Move string to Secrets" (uses {{KEY}} placeholder) */
+  injectionTemplates: Record<string, string>;
+}
+
+export interface EnvVarEntry {
+  key: string;
+  source: 'vault:project' | 'vault:global' | '.env' | 'process.env';
+  isSecret: boolean;
+  /** Present only for non-secret entries; secrets are always masked as ***** until explicitly revealed locally */
+  value?: string;
+}
+
 export interface EddyConfig {
   server: {
     port: number;
@@ -169,6 +186,7 @@ export interface EddyConfig {
     shutdownOnClose?: boolean;
   };
   privacy?: PrivacyConfig;
+  secrets?: SecretsConfig;
   updates?: UpdatesConfig;
   browser: BrowserConfig;
   editor: EditorConfig;
@@ -192,6 +210,8 @@ export interface FileEntry {
   /** Relative POSIX-style path from workspace root */
   path: string;
   isDirectory: boolean;
+  /** True when the entry is hidden (Windows Hidden attribute, common dot-path, or extraHiddenPaths) */
+  isHidden?: boolean;
   size?: number;
   mtimeMs?: number;
 }

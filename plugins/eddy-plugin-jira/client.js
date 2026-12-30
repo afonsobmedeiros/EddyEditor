@@ -671,6 +671,161 @@ var JiraModals = class {
   }
 };
 
+// plugins/eddy-plugin-jira/src/client/i18n.ts
+var currentLang = "pt-BR";
+function setJiraLanguage(lang) {
+  currentLang = lang === "en" ? "en" : "pt-BR";
+}
+var DICT = {
+  "pt-BR": {
+    // Settings
+    "settings.language": "Idioma do Plugin Jira",
+    "settings.languageHint": "Define o idioma exclusivo da interface deste plugin (independente do idioma do editor).",
+    "settings.enableIntegration": "Habilitar Integra\xE7\xE3o com Jira",
+    "settings.enableIntegrationHint": "(Aba lateral, abas de Issues no editor e CLI <code>eddy jira</code>)",
+    "settings.vaultTitle": "Cofre Criptografado",
+    "settings.baseUrl": "URL Base do Jira",
+    "settings.instanceType": "Tipo de Inst\xE2ncia",
+    "settings.instanceAuto": "Detectar automaticamente",
+    "settings.instanceServer": "Jira Server / Data Center (PAT / v2)",
+    "settings.instanceCloud": "Jira Cloud (Atlassian.net)",
+    "settings.authType": "Autentica\xE7\xE3o",
+    "settings.authPat": "Personal Access Token (PAT \u2014 Bearer)",
+    "settings.authBasic": "E-mail + API Token (Basic)",
+    "settings.email": "E-mail (Jira Cloud / Basic)",
+    "settings.tokenStored": "Token armazenado com seguran\xE7a ({source})",
+    "settings.tokenSourceVault": "Criptografado em ~/.eddy/secrets.json",
+    "settings.tokenSourceEnv": "Vari\xE1vel de ambiente",
+    "settings.tokenMissing": "Nenhum token salvo ainda",
+    "settings.useActiveAiProfile": "Usar perfil/CLI ativo do AI Chat",
+    // Sidebar
+    "sidebar.title": "Jira",
+    "sidebar.searchPlaceholder": "Buscar issues ou digitar chave (ex: PROJ-123)...",
+    "sidebar.newIssue": "Nova Issue",
+    "sidebar.refresh": "Atualizar",
+    "sidebar.settings": "Configura\xE7\xF5es do Jira",
+    "sidebar.notConfigured": "Jira ainda n\xE3o configurado.",
+    "sidebar.configureNow": "Configurar Jira",
+    "sidebar.loading": "Carregando issues...",
+    "sidebar.noIssues": "Nenhuma issue encontrada.",
+    "sidebar.filterMy": "Minhas Issues",
+    "sidebar.filterAll": "Todas",
+    "sidebar.filterOpen": "Abertas",
+    // Issue View
+    "issue.loading": "Carregando {key}...",
+    "issue.generateInsights": "Gerar Insights",
+    "issue.generatingInsights": "Gerando Insights...",
+    "issue.developTask": "Desenvolver Task",
+    "issue.startingDevelop": "Iniciando...",
+    "issue.insightsTitle": "Insights & Contexto",
+    "issue.insightsApproved": "Insights revisados e aprovados",
+    "issue.insightsApprovedHint": "habilitar bot\xE3o Desenvolver Task",
+    "issue.noInsightsYet": "Nenhum insight gerado ainda para {key}.",
+    "issue.description": "Descri\xE7\xE3o",
+    "issue.noDescription": "Sem descri\xE7\xE3o.",
+    "issue.comments": "Coment\xE1rios",
+    "issue.addComment": "Adicionar Coment\xE1rio",
+    "issue.commentPlaceholder": "Escreva um coment\xE1rio...",
+    "issue.sendComment": "Enviar",
+    "issue.attachments": "Anexos",
+    "issue.subtasks": "Subtarefas",
+    "issue.worklog": "Registro de Trabalho",
+    "issue.createBranch": "Criar Branch",
+    "issue.openInBrowser": "Abrir no Jira",
+    "issue.status": "Status",
+    "issue.priority": "Prioridade",
+    "issue.assignee": "Respons\xE1vel",
+    "issue.reporter": "Relator",
+    "issue.unassigned": "N\xE3o atribu\xEDdo",
+    // Modals
+    "modal.createIssue": "Criar Issue no Jira",
+    "modal.project": "Projeto",
+    "modal.issueType": "Tipo",
+    "modal.summary": "Resumo",
+    "modal.cancel": "Cancelar",
+    "modal.create": "Criar",
+    "modal.close": "Fechar"
+  },
+  en: {
+    // Settings
+    "settings.language": "Jira Plugin Language",
+    "settings.languageHint": "Sets the display language exclusively for this plugin (independent of the editor language).",
+    "settings.enableIntegration": "Enable Jira Integration",
+    "settings.enableIntegrationHint": "(Sidebar tab, Issue Editor tabs &amp; <code>eddy jira</code> CLI)",
+    "settings.vaultTitle": "Encrypted Vault",
+    "settings.baseUrl": "Jira Base URL",
+    "settings.instanceType": "Instance Type",
+    "settings.instanceAuto": "Auto-detect",
+    "settings.instanceServer": "Jira Server / Data Center (PAT / v2)",
+    "settings.instanceCloud": "Jira Cloud (Atlassian.net)",
+    "settings.authType": "Authentication",
+    "settings.authPat": "Personal Access Token (PAT \u2014 Bearer)",
+    "settings.authBasic": "Email + API Token (Basic)",
+    "settings.email": "Email (Jira Cloud / Basic)",
+    "settings.tokenStored": "Token stored securely ({source})",
+    "settings.tokenSourceVault": "Encrypted in ~/.eddy/secrets.json",
+    "settings.tokenSourceEnv": "Environment variable",
+    "settings.tokenMissing": "No token stored yet",
+    "settings.useActiveAiProfile": "Use active AI Chat profile/CLI",
+    // Sidebar
+    "sidebar.title": "Jira",
+    "sidebar.searchPlaceholder": "Search issues or enter key (e.g. PROJ-123)...",
+    "sidebar.newIssue": "New Issue",
+    "sidebar.refresh": "Refresh",
+    "sidebar.settings": "Jira Settings",
+    "sidebar.notConfigured": "Jira is not configured yet.",
+    "sidebar.configureNow": "Configure Jira",
+    "sidebar.loading": "Loading issues...",
+    "sidebar.noIssues": "No issues found.",
+    "sidebar.filterMy": "My Issues",
+    "sidebar.filterAll": "All",
+    "sidebar.filterOpen": "Open",
+    // Issue View
+    "issue.loading": "Loading {key}...",
+    "issue.generateInsights": "Generate Insights",
+    "issue.generatingInsights": "Generating Insights...",
+    "issue.developTask": "Develop Task",
+    "issue.startingDevelop": "Starting...",
+    "issue.insightsTitle": "Insights & Context",
+    "issue.insightsApproved": "Insights reviewed and approved",
+    "issue.insightsApprovedHint": "enable Develop Task button",
+    "issue.noInsightsYet": "No insights generated yet for {key}.",
+    "issue.description": "Description",
+    "issue.noDescription": "No description.",
+    "issue.comments": "Comments",
+    "issue.addComment": "Add Comment",
+    "issue.commentPlaceholder": "Write a comment...",
+    "issue.sendComment": "Send",
+    "issue.attachments": "Attachments",
+    "issue.subtasks": "Subtasks",
+    "issue.worklog": "Worklog",
+    "issue.createBranch": "Create Branch",
+    "issue.openInBrowser": "Open in Jira",
+    "issue.status": "Status",
+    "issue.priority": "Priority",
+    "issue.assignee": "Assignee",
+    "issue.reporter": "Reporter",
+    "issue.unassigned": "Unassigned",
+    // Modals
+    "modal.createIssue": "Create Jira Issue",
+    "modal.project": "Project",
+    "modal.issueType": "Issue Type",
+    "modal.summary": "Summary",
+    "modal.cancel": "Cancel",
+    "modal.create": "Create",
+    "modal.close": "Close"
+  }
+};
+function jt(key, vars) {
+  let text = DICT[currentLang]?.[key] ?? DICT.en[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      text = text.replaceAll(`{${k}}`, String(v ?? ""));
+    }
+  }
+  return text;
+}
+
 // plugins/eddy-plugin-jira/src/client/JiraAttachmentModal.ts
 var IMAGE_EXTS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]);
 var VIDEO_EXTS = /* @__PURE__ */ new Set([".mp4", ".webm", ".ogg", ".mov", ".mkv", ".m4v"]);
@@ -1775,23 +1930,23 @@ var JiraIssueView = class {
         ${titleSection}
 
         <div class="jira-view-toolbar">
-          ${showInsightsBtn ? `<button type="button" class="jira-btn jira-btn-insights" id="jira-v-gen-insights" ${this.runningWorkflow ? "disabled" : ""} title="Cria .insights/${escapeHtml3(issue.key)}/ (n\xE3o trackeada) e executa o prompt de Insights com a CLI de IA configurada">
-                  ${iconSvg("sparkles", 13)} ${this.runningWorkflow === "insights" ? "Gerando Insights..." : "Gerar Insights"}
+          ${showInsightsBtn ? `<button type="button" class="jira-btn jira-btn-insights" id="jira-v-gen-insights" ${this.runningWorkflow ? "disabled" : ""}>
+                  ${iconSvg("sparkles", 13)} ${escapeHtml3(this.runningWorkflow === "insights" ? jt("issue.generatingInsights") : jt("issue.generateInsights"))}
                 </button>` : ""}
-          ${showDevelopBtn ? `<button type="button" class="jira-btn jira-btn-develop" id="jira-v-develop-task" ${canDevelop ? "" : "disabled"} title="${canDevelop ? `Executa o fluxo de desenvolvimento para ${escapeHtml3(issue.key)} usando os insights aprovados` : !hasInsights ? "Bloqueado: gere os insights primeiro na se\xE7\xE3o Insights & Contexto" : 'Bloqueado: marque a flag "Insights revisados e aprovados" na se\xE7\xE3o Insights & Contexto'}">
-                  ${iconSvg("code", 13)} ${this.runningWorkflow === "develop" ? "Iniciando Dev..." : "Desenvolver Task"}
+          ${showDevelopBtn ? `<button type="button" class="jira-btn jira-btn-develop" id="jira-v-develop-task" ${canDevelop ? "" : "disabled"}>
+                  ${iconSvg("code", 13)} ${escapeHtml3(this.runningWorkflow === "develop" ? jt("issue.startingDevelop") : jt("issue.developTask"))}
                 </button>` : ""}
-          <button type="button" class="jira-btn jira-btn-primary" id="jira-v-create" ${canCreate ? "" : "disabled"} title="${canCreate ? "Create a new Jira task" : "Requires CREATE_ISSUES permission"}">
-            ${iconSvg("plus", 13)} Create Task
+          <button type="button" class="jira-btn jira-btn-primary" id="jira-v-create" ${canCreate ? "" : "disabled"}>
+            ${iconSvg("plus", 13)} ${escapeHtml3(jt("sidebar.newIssue"))}
           </button>
-          <button type="button" class="jira-btn" id="jira-v-log-work" ${canLogWork ? "" : "disabled"} title="${canLogWork ? "Log work hours on this issue" : "Requires WORK_ON_ISSUES permission & write actions enabled"}">
-            ${iconSvg("history", 13)} Log Work
+          <button type="button" class="jira-btn" id="jira-v-log-work" ${canLogWork ? "" : "disabled"}>
+            ${iconSvg("history", 13)} ${escapeHtml3(jt("issue.worklog"))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-link-branch" ${issue.git.isRepo ? "" : "disabled"}>
-            ${iconSvg("gitBranch", 13)} Link Branch
+            ${iconSvg("gitBranch", 13)} ${escapeHtml3(jt("issue.createBranch"))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-open-browser">
-            ${iconSvg("externalLink", 13)} Open in Browser
+            ${iconSvg("externalLink", 13)} ${escapeHtml3(jt("issue.openInBrowser"))}
           </button>
           <button type="button" class="jira-btn" id="jira-v-refresh">
             ${iconSvg("refresh", 13)} Refresh
@@ -2393,40 +2548,52 @@ function renderJiraSettingsTab(container, draft, opts) {
     };
   }
   const j = draft.jira;
+  setJiraLanguage(j.language);
   const wf = j.workflow;
   const status = jiraClient.getState().status;
   const aiProfiles = getAiProfiles();
   const profileOpts = [
-    `<option value="" ${!wf.aiProfileId ? "selected" : ""}>Usar perfil/CLI ativo do AI Chat</option>`,
+    `<option value="" ${!wf.aiProfileId ? "selected" : ""}>${escapeHtml4(jt("settings.useActiveAiProfile"))}</option>`,
     ...aiProfiles.map((p) => {
       const tag = p.provider === "cli-agent" ? `[CLI: ${p.cliCommand || p.cliPreset || "cli"}]` : `[${p.provider}]`;
       return `<option value="${escapeAttr2(p.id)}" ${wf.aiProfileId === p.id ? "selected" : ""}>${escapeHtml4(tag)} ${escapeHtml4(p.name)}</option>`;
     })
   ].join("");
-  const vaultBadgeHtml = status?.vault ? `<span class="jira-vault-badge">${iconSvg("shield", 13)} Encrypted Vault: ${escapeHtml4(status.vault.algorithm.toUpperCase())} (${escapeHtml4(status.vault.keyProtection)})</span>` : `<span class="jira-vault-badge">${iconSvg("shield", 13)} Encrypted Vault: AES-256-GCM (OS-Protected Master Key)</span>`;
-  const tokenStatusText = status?.hasToken ? `Token stored securely (${status.tokenSource === "vault" ? "Encrypted in ~/.eddy/secrets.json" : "Environment variable"})` : "No token stored yet";
+  const vaultBadgeHtml = status?.vault ? `<span class="jira-vault-badge">${iconSvg("shield", 13)} ${escapeHtml4(jt("settings.vaultTitle"))}: ${escapeHtml4(status.vault.algorithm.toUpperCase())} (${escapeHtml4(status.vault.keyProtection)})</span>` : `<span class="jira-vault-badge">${iconSvg("shield", 13)} ${escapeHtml4(jt("settings.vaultTitle"))}: AES-256-GCM (OS-Protected Master Key)</span>`;
+  const tokenStatusText = status?.hasToken ? jt("settings.tokenStored", {
+    source: status.tokenSource === "vault" ? jt("settings.tokenSourceVault") : jt("settings.tokenSourceEnv")
+  }) : jt("settings.tokenMissing");
   container.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <label class="checkbox-row">
           <input type="checkbox" id="jira-cfg-enabled" ${j.enabled !== false ? "checked" : ""} />
-          <strong>Enable Jira Integration</strong> (Sidebar tab, Issue Editor tabs &amp; <code>eddy jira</code> CLI)
+          <strong>${escapeHtml4(jt("settings.enableIntegration"))}</strong> ${jt("settings.enableIntegrationHint")}
         </label>
         ${vaultBadgeHtml}
       </div>
 
       <div class="form-grid">
         <div class="form-field full">
-          <label>Jira Base URL</label>
+          <label>${escapeHtml4(jt("settings.language"))}</label>
+          <select id="jira-cfg-language">
+            <option value="pt-BR" ${(j.language || "pt-BR") === "pt-BR" ? "selected" : ""}>Portugu\xEAs (Brasil)</option>
+            <option value="en" ${j.language === "en" ? "selected" : ""}>English</option>
+          </select>
+          <span class="settings-hint">${escapeHtml4(jt("settings.languageHint"))}</span>
+        </div>
+
+        <div class="form-field full">
+          <label>${escapeHtml4(jt("settings.baseUrl"))}</label>
           <input type="text" id="jira-cfg-url" value="${escapeAttr2(j.baseUrl || "")}" placeholder="https://jira.company.com or https://company.atlassian.net" />
         </div>
 
         <div class="form-field">
-          <label>Instance Type</label>
+          <label>${escapeHtml4(jt("settings.instanceType"))}</label>
           <select id="jira-cfg-instance">
-            <option value="auto" ${(j.instanceType || "auto") === "auto" ? "selected" : ""}>Auto-detect</option>
-            <option value="server" ${j.instanceType === "server" ? "selected" : ""}>Jira Server / Data Center (PAT / v2)</option>
-            <option value="cloud" ${j.instanceType === "cloud" ? "selected" : ""}>Jira Cloud (Atlassian.net)</option>
+            <option value="auto" ${(j.instanceType || "auto") === "auto" ? "selected" : ""}>${escapeHtml4(jt("settings.instanceAuto"))}</option>
+            <option value="server" ${j.instanceType === "server" ? "selected" : ""}>${escapeHtml4(jt("settings.instanceServer"))}</option>
+            <option value="cloud" ${j.instanceType === "cloud" ? "selected" : ""}>${escapeHtml4(jt("settings.instanceCloud"))}</option>
           </select>
         </div>
 
@@ -2629,6 +2796,18 @@ function renderJiraSettingsTab(container, draft, opts) {
   `;
   const sync = () => {
     j.enabled = Boolean(container.querySelector("#jira-cfg-enabled").checked);
+    const langSel = container.querySelector("#jira-cfg-language");
+    if (langSel) {
+      const nextLang = langSel.value === "en" ? "en" : "pt-BR";
+      if (j.language !== nextLang) {
+        j.language = nextLang;
+        setJiraLanguage(nextLang);
+        onMutate();
+        renderJiraSettingsTab(container, draft, opts);
+        return;
+      }
+      j.language = nextLang;
+    }
     j.baseUrl = container.querySelector("#jira-cfg-url").value.trim();
     j.instanceType = container.querySelector("#jira-cfg-instance").value;
     j.authType = container.querySelector("#jira-cfg-auth").value;

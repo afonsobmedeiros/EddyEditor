@@ -88,6 +88,17 @@ export function createGitPlugin(workspaceRoot: string): GitHandlerHooks {
           return true;
         }
 
+        if (pathname === '/api/git/blame' && req.method === 'GET') {
+          const filePath = url.searchParams.get('path') || '';
+          if (!filePath) {
+            sendJson(res, 400, { error: 'Missing path parameter' });
+            return true;
+          }
+          const lines = await git.getBlame(filePath);
+          sendJson(res, 200, { path: filePath, lines });
+          return true;
+        }
+
         if (pathname === '/api/git/init' && req.method === 'POST') {
           const body = await readBody();
           const defaultBranch = typeof body.branch === 'string' ? body.branch : 'main';

@@ -64,6 +64,8 @@ export interface FileTreeCallbacks {
   onFileDeleted: (path: string) => void;
   onFileRenamed: (oldPath: string, newPath: string) => void;
   onNotify: (msg: string) => void;
+  getShowHidden?: () => boolean;
+  onToggleShowHidden?: () => void;
 }
 
 export class FileTree {
@@ -436,7 +438,9 @@ export class FileTree {
       const gitPres = gitFile ? gitStatusPresentation(gitFile) : null;
       const selectedCls = !isDir && this.selectedPath === entry.path ? ' selected' : '';
       const gitCls = gitPres ? ` git-st-${gitPres.cls}` : '';
-      const title = gitPres ? `${entry.path} — ${gitPres.label}` : entry.path;
+      const hiddenCls = entry.isHidden ? ' is-hidden' : '';
+      const hiddenSuffix = entry.isHidden ? ' (Hidden)' : '';
+      const title = gitPres ? `${entry.path}${hiddenSuffix} — ${gitPres.label}` : `${entry.path}${hiddenSuffix}`;
 
       let badgeHtml: string;
       let chevronHtml = '';
@@ -456,7 +460,7 @@ export class FileTree {
       }
 
       out.push(
-        `<div class="tree-row${selectedCls}${gitCls}" data-path="${esc(entry.path)}" data-name="${esc(entry.name)}" data-is-dir="${isDir ? '1' : '0'}" style="padding-left:${padLeft}px" title="${esc(title)}">` +
+        `<div class="tree-row${selectedCls}${gitCls}${hiddenCls}" data-path="${esc(entry.path)}" data-name="${esc(entry.name)}" data-is-dir="${isDir ? '1' : '0'}" style="padding-left:${padLeft}px" title="${esc(title)}">` +
           `<span class="tree-chevron">${chevronHtml}</span>` +
           badgeHtml +
           `<span class="tree-label">${esc(entry.name)}</span>` +
@@ -497,6 +501,14 @@ export class FileTree {
 
     addItem('filePlus', 'New File...', () => void this.promptCreate('file', ''));
     addItem('folderPlus', 'New Folder...', () => void this.promptCreate('dir', ''));
+    if (this.callbacks.onToggleShowHidden) {
+      const showing = Boolean(this.callbacks.getShowHidden?.());
+      addItem(
+        showing ? 'eyeOff' : 'eye',
+        showing ? 'Hide Hidden Files' : 'Show Hidden Files',
+        () => this.callbacks.onToggleShowHidden?.(),
+      );
+    }
     const sep = document.createElement('div');
     sep.className = 'context-menu-sep';
     menu.appendChild(sep);
@@ -557,6 +569,14 @@ export class FileTree {
       void navigator.clipboard.writeText(entry.path);
       this.callbacks.onNotify(`Copied: ${entry.path}`);
     });
+    if (this.callbacks.onToggleShowHidden) {
+      const showing = Boolean(this.callbacks.getShowHidden?.());
+      addItem(
+        showing ? 'eyeOff' : 'eye',
+        showing ? 'Hide Hidden Files' : 'Show Hidden Files',
+        () => this.callbacks.onToggleShowHidden?.(),
+      );
+    }
     addSep();
     addItem('pencil', 'Rename...', async () => {
       const next = window.prompt('Rename to:', entry.path);

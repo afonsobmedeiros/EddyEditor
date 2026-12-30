@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  GitBlameLine,
   GitBranchInfo,
   GitChangedFile,
   GitCommitInfo,
@@ -621,6 +622,70 @@ export class GitService {
       }
     }
     return hunks;
+  }
+
+  public async getBlame(relPath: string): Promise<GitBlameLine[]> {
+    const cleanRel = relPath.replace(/^[/\\]+/, '').replace(/\\/g, '/');
+    if (!cleanRel) return [];
+    const res = await this.execGit(['blame', '--line-porcelain', '--', cleanRel]);
+    if (res.code !== 0 || !res.stdout) return [];
+
+    const lines: GitBlameLine[] = [];
+    const rawLines = res.stdout.split(/\r?\n/);
+    const commitMeta = new Map<string, { author: string; date: string; summary: string }>();
+
+    let curHash = '';
+    let curLine = 0;
+    let curAuthor = '';
+    let curTime = 0;
+    let curSummary = '';
+
+    for (const raw of rawLines) {
+      if (raw.startsWith('\t')) {
+        if (curHash && curLine > 0) {
+          const uncommitted = /^0+$/.test(curHash);
+          const prev = commitMeta.get(curHash);
+          const author = curAuthor || prev?.author || (uncommitted ? 'Not Committed Yet' : 'Unknown');
+          const date =
+            curTime > 0
+              ? new Date(curTime * 1000).toISOString().slice(0, 10)
+              : prev?.date || '';
+          const summary = curSummary || prev?.summary || '';
+          commitMeta.set(curHash, { author, date, summary });
+          lines.push({
+            line: curLine,
+            hash: curHash,
+            shortHash: uncommitted ? 'uncommitted' : curHash.slice(0, 7),
+            author,
+            date,
+            summary,
+            ...(uncommitted ? { uncommitted: true } : {}),
+          });
+        }
+        curHash = '';
+        curLine = 0;
+        curAuthor = '';
+        curTime = 0;
+        curSummary = '';
+        continue;
+      }
+
+      const headerMatch = raw.match(/^([0-9a-f]{40})\s+\d+\s+(\d+)/);
+      if (headerMatch) {
+        curHash = headerMatch[1];
+        curLine = Number(headerMatch[2]);
+        continue;
+      }
+      if (raw.startsWith('author ')) {
+        curAuthor = raw.slice('author '.length).trim();
+      } else if (raw.startsWith('author-time ')) {
+        curTime = Number(raw.slice('author-time '.length).trim()) || 0;
+      } else if (raw.startsWith('summary ')) {
+        curSummary = raw.slice('summary '.length).trim();
+      }
+    }
+
+    return lines;
   }
 
   private async buildResult(

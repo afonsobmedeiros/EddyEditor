@@ -31,6 +31,12 @@ import {
   listDocumentationSections,
   searchDocumentations,
 } from './docsService.js';
+import {
+  deleteUserSecret,
+  listEnvAndSecrets,
+  revealEnvOrSecret,
+  setUserSecret,
+} from './userSecretsService.js';
 import { detectEnvironmentCapabilities, isProcessElevated } from './environmentCapabilities.js';
 import { getLspInstallPlans, installManagedLsp } from './lspInstaller.js';
 import { detectInstalledShells } from './shells.js';
@@ -782,6 +788,55 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           runtime.aiHooks?.onConfigChanged?.(runtime.config);
           runtime.pluginsHooks?.onConfigChanged?.(runtime.config);
           sendJson(res, 200, { config: runtime.config });
+          return;
+        }
+
+        if (pathname === '/api/secrets/overview' && req.method === 'GET') {
+          res.setHeader('Cache-Control', 'no-store');
+          sendJson(res, 200, listEnvAndSecrets(runtime.workspaceRoot));
+          return;
+        }
+
+        if (pathname === '/api/secrets/reveal' && req.method === 'POST') {
+          res.setHeader('Cache-Control', 'no-store');
+          const body = (await readJsonBody(req)) as { source?: string; key?: string };
+          const source = body.source as 'vault:project' | 'vault:global' | '.env' | 'process.env' | undefined;
+          const key = String(body.key || '');
+          if (!source || !key) {
+            sendJson(res, 400, { error: 'Missing source or key' });
+            return;
+          }
+          const value = revealEnvOrSecret(runtime.workspaceRoot, source, key);
+          sendJson(res, 200, { key, value: value ?? '' });
+          return;
+        }
+
+        if (pathname === '/api/secrets/set' && req.method === 'POST') {
+          res.setHeader('Cache-Control', 'no-store');
+          const body = (await readJsonBody(req)) as { scope?: 'project' | 'global'; key?: string; value?: string };
+          const scope = body.scope === 'global' ? 'global' : 'project';
+          const key = String(body.key || '').trim();
+          const value = typeof body.value === 'string' ? body.value : '';
+          if (!key) {
+            sendJson(res, 400, { error: 'Secret key is required' });
+            return;
+          }
+          setUserSecret(runtime.workspaceRoot, scope, key, value);
+          sendJson(res, 200, { ok: true, key, scope });
+          return;
+        }
+
+        if (pathname === '/api/secrets/delete' && req.method === 'POST') {
+          res.setHeader('Cache-Control', 'no-store');
+          const body = (await readJsonBody(req)) as { scope?: 'project' | 'global'; key?: string };
+          const scope = body.scope === 'global' ? 'global' : 'project';
+          const key = String(body.key || '').trim();
+          if (!key) {
+            sendJson(res, 400, { error: 'Secret key is required' });
+            return;
+          }
+          deleteUserSecret(runtime.workspaceRoot, scope, key);
+          sendJson(res, 200, { ok: true });
           return;
         }
 

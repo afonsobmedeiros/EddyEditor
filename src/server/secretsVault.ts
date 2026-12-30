@@ -379,6 +379,23 @@ export function setSecret(namespace: string, key: string, plaintext: string): vo
   writeVaultFile(vault);
 }
 
+/**
+ * Stores a secret preserving exact UTF-8 bytes/whitespace (no trimming).
+ * Deletes the entry only when plaintext is empty string.
+ */
+export function setSecretExact(namespace: string, key: string, plaintext: string): void {
+  const { masterKey, protection } = getOrCreateMasterKey();
+  const vault = readAndMigrateVault();
+  vault.keyProtection = protection;
+  const fk = makeFullKey(namespace, key);
+  if (plaintext.length === 0) {
+    delete vault.entries[fk];
+  } else {
+    vault.entries[fk] = encryptEntry(fk, plaintext, masterKey);
+  }
+  writeVaultFile(vault);
+}
+
 export function getSecret(namespace: string, key: string): string | null {
   const vault = readAndMigrateVault();
   const fk = makeFullKey(namespace, key);

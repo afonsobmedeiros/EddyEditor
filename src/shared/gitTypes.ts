@@ -106,6 +106,16 @@ export interface GitDiffHunkLine {
   kind: 'added' | 'modified' | 'deleted';
 }
 
+export interface GitBlameLine {
+  line: number;
+  hash: string;
+  shortHash: string;
+  author: string;
+  date: string;
+  summary: string;
+  uncommitted?: boolean;
+}
+
 export interface GitFileDiffResponse {
   path: string;
   staged: boolean;

@@ -13,6 +13,8 @@ import {
   drawSelection,
   dropCursor,
   EditorView,
+  gutter,
+  GutterMarker,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -20,7 +22,7 @@ import {
   rectangularSelection,
   tooltips,
 } from '@codemirror/view';
-import type { EddyConfig } from '../../shared/types.js';
+import type { EddyConfig, GitBlameLine } from '../../shared/types.js';
 import { detectLanguage } from '../editor/languages.js';
 import { lspClient } from '../editor/lspClient.js';
 import { extractSymbols, getStickyScopes, getSymbolBadge, type DocumentSymbol } from '../editor/outline.js';
@@ -36,6 +38,58 @@ export interface EditorPaneCallbacks {
   getAutocompleteExtension?: (filePath: string, languageId: string, config: EddyConfig) => Extension;
   getLspExtension?: (path: string, languageId: string, config: EddyConfig) => Extension;
   getDebugExtension?: (filePath: string, config: EddyConfig) => Extension;
+  onMoveSelectionToSecret?: (selectedText: string, languageId: string, replaceFn: (replacement: string) => void) => void;
+  onFormatDocument?: (path: string, content: string, languageId: string, applyFn: (formatted: string) => void) => void;
+  onFormatSelection?: (path: string, selectedText: string, languageId: string, replaceFn: (formatted: string) => void) => void;
+  onGoToDefinition?: (path: string, line: number, col: number) => void;
+  onToggleGitBlame?: (path: string, currentlyActive: boolean) => void;
+  onOpenGitCommit?: (hash: string) => void;
+  isPtBr?: () => boolean;
+}
+
+class BlameGutterMarker extends GutterMarker {
+  constructor(
+    private readonly info: GitBlameLine,
+    private readonly isContinuation: boolean,
+    private readonly onOpenCommit?: (hash: string) => void,
+  ) {
+    super();
+  }
+
+  public override toDOM(): HTMLElement {
+    const el = document.createElement('div');
+    el.className = `cm-blame-marker${this.isContinuation ? ' cont' : ''}`;
+    el.title = this.info.uncommitted
+      ? 'Not Committed Yet'
+      : `${this.info.shortHash} • ${this.info.author} (${this.info.date})\n${this.info.summary}`;
+
+    if (this.isContinuation) {
+      el.textContent = '·';
+      return el;
+    }
+
+    const authorSpan = document.createElement('span');
+    authorSpan.className = 'cm-blame-author';
+    const shortAuthor =
+      this.info.author.length > 13 ? `${this.info.author.slice(0, 12)}…` : this.info.author;
+    authorSpan.textContent = shortAuthor;
+    el.appendChild(authorSpan);
+
+    if (!this.info.uncommitted) {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'cm-blame-link';
+      link.textContent = this.info.shortHash;
+      link.title = `Open commit ${this.info.shortHash} in Git tab`;
+      link.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onOpenCommit?.(this.info.hash);
+      });
+      el.appendChild(link);
+    }
+
+    return el;
+  }
 }
 
 export class EditorPane {
@@ -69,6 +123,8 @@ export class EditorPane {
   private autocompleteComp = new Compartment();
   private lspComp = new Compartment();
   private debugComp = new Compartment();
+  private blameComp = new Compartment();
+  private blameActivePath: string | null = null;
 
   // Preserve scroll/cursor/undo state per open file path (contentRef enables O(1) cache validation)
   private savedStates = new Map<
@@ -89,6 +145,138 @@ export class EditorPane {
     this.cmHost = document.createElement('div');
     this.cmHost.className = 'cm-host';
     this.mount.append(this.stickyBar, this.cmHost);
+
+    this.cmHost.addEventListener('contextmenu', (e) => {
+      if (!this.view || !this.activePath) return;
+      const view = this.view;
+      const filePath = this.activePath;
+      const sel = view.state.selection.main;
+      const hasSelection = !sel.empty;
+      const selectedText = hasSelection ? view.state.sliceDoc(sel.from, sel.to) : '';
+      const posInfo = view.state.doc.lineAt(sel.head);
+      const curLine = posInfo.number;
+      const curCol = sel.head - posInfo.from + 1;
+
+      e.preventDefault();
+      document.querySelectorAll('.eddy-editor-ctx-menu').forEach((el) => el.remove());
+
+      const menu = document.createElement('div');
+      menu.className = 'context-menu eddy-editor-ctx-menu';
+      menu.style.left = `${Math.min(e.clientX, window.innerWidth - 250)}px`;
+      menu.style.top = `${Math.min(e.clientY, window.innerHeight - 220)}px`;
+
+      const isPt = Boolean(this.callbacks.isPtBr?.());
+      const addItem = (label: string, onClick: () => void) => {
+        const btn = document.createElement('button');
+        btn.textContent = label;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          onClick();
+        });
+        menu.appendChild(btn);
+      };
+      const addSep = () => {
+        const sep = document.createElement('div');
+        sep.className = 'context-menu-sep';
+        menu.appendChild(sep);
+      };
+
+      if (this.callbacks.onFormatDocument) {
+        addItem(isPt ? 'Formatar Documento' : 'Format Document', () => {
+          const fullText = view.state.doc.toString();
+          this.callbacks.onFormatDocument?.(filePath, fullText, this.activeLangId, (formatted) => {
+            if (formatted !== fullText) {
+              view.dispatch({
+                changes: { from: 0, to: view.state.doc.length, insert: formatted },
+              });
+            }
+          });
+        });
+      }
+
+      if (hasSelection && this.callbacks.onFormatSelection) {
+        addItem(isPt ? 'Formatar Seleção' : 'Format Selection', () => {
+          const from = sel.from;
+          const to = sel.to;
+          this.callbacks.onFormatSelection?.(filePath, selectedText, this.activeLangId, (formatted) => {
+            if (formatted !== selectedText) {
+              view.dispatch({ changes: { from, to, insert: formatted } });
+            }
+          });
+        });
+      }
+
+      if (this.callbacks.onGoToDefinition) {
+        addItem(isPt ? 'Encontrar Definição' : 'Go to Definition', () => {
+          this.callbacks.onGoToDefinition?.(filePath, curLine, curCol);
+        });
+      }
+
+      if (this.callbacks.onToggleGitBlame) {
+        const blameOn = this.isGitBlameActive();
+        addItem(
+          blameOn
+            ? isPt
+              ? 'Git Blame: Ocultar'
+              : 'Git Blame: Hide'
+            : isPt
+              ? 'Git Blame: Exibir'
+              : 'Git Blame: Show',
+          () => {
+            this.callbacks.onToggleGitBlame?.(filePath, blameOn);
+          },
+        );
+      }
+
+      if (hasSelection && selectedText.trim() && this.callbacks.onMoveSelectionToSecret) {
+        addSep();
+        addItem(isPt ? 'Incluir string nos segredos...' : 'Move string to Secrets...', () => {
+          const from = sel.from;
+          const to = sel.to;
+          this.callbacks.onMoveSelectionToSecret?.(selectedText, this.activeLangId, (replacement) => {
+            view.dispatch({ changes: { from, to, insert: replacement } });
+          });
+        });
+      }
+
+      document.body.appendChild(menu);
+
+      const dismiss = () => {
+        menu.remove();
+        document.removeEventListener('click', dismiss);
+      };
+      window.setTimeout(() => document.addEventListener('click', dismiss), 0);
+    });
+  }
+
+  public isGitBlameActive(): boolean {
+    return Boolean(this.activePath && this.blameActivePath === this.activePath);
+  }
+
+  public setGitBlame(lines: GitBlameLine[] | null): void {
+    if (!this.view) return;
+    if (!lines || lines.length === 0) {
+      this.blameActivePath = null;
+      this.view.dispatch({ effects: this.blameComp.reconfigure([]) });
+      return;
+    }
+    this.blameActivePath = this.activePath;
+    const byLine = new Map<number, GitBlameLine>();
+    for (const item of lines) byLine.set(item.line, item);
+
+    const blameGutter = gutter({
+      class: 'cm-blame-gutter',
+      lineMarker: (view, lineBlock) => {
+        const lineNo = view.state.doc.lineAt(lineBlock.from).number;
+        const info = byLine.get(lineNo);
+        if (!info) return null;
+        const prev = byLine.get(lineNo - 1);
+        const isCont = Boolean(prev && prev.hash === info.hash);
+        return new BlameGutterMarker(info, isCont, this.callbacks.onOpenGitCommit);
+      },
+    });
+    this.view.dispatch({ effects: this.blameComp.reconfigure(blameGutter) });
   }
 
   public getActivePath(): string | null {
@@ -363,6 +551,7 @@ export class EditorPane {
       this.wrapComp.of(config.editor.wordWrap ? EditorView.lineWrapping : []),
       this.readOnlyComp.of(EditorState.readOnly.of(readOnly)),
       this.lineNumComp.of(config.editor.lineNumbers ? lineNumbers() : []),
+      this.blameComp.of([]),
       this.foldComp.of(config.editor.codeFolding ? foldGutter() : []),
       this.activeLineComp.of(
         config.editor.highlightActiveLine

@@ -3,8 +3,10 @@ import type {
   DetectedDebugAdapter,
   DetectedLspServer,
   EddyConfig,
+  EnvVarEntry,
   EnvironmentCapabilities,
   FileEntry,
+  GitBlameLine,
   FileReadResult,
   InstallableLspId,
   LspInstallPlan,
@@ -175,6 +177,45 @@ class EddyApiClient {
       regex: String(Boolean(opts?.regex)),
     });
     return this.request(`/api/fs/search?${params.toString()}`);
+  }
+
+  public getEnvAndSecrets(): Promise<{
+    entries: EnvVarEntry[];
+    vault: { path: string; algorithm: string; keyProtection: string; entryCount: number };
+  }> {
+    return this.request('/api/secrets/overview');
+  }
+
+  public revealEnvOrSecret(
+    source: EnvVarEntry['source'],
+    key: string,
+  ): Promise<{ key: string; value: string }> {
+    return this.request('/api/secrets/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ source, key }),
+    });
+  }
+
+  public setUserSecret(
+    scope: 'project' | 'global',
+    key: string,
+    value: string,
+  ): Promise<{ ok: boolean; key: string; scope: string }> {
+    return this.request('/api/secrets/set', {
+      method: 'POST',
+      body: JSON.stringify({ scope, key, value }),
+    });
+  }
+
+  public deleteUserSecret(scope: 'project' | 'global', key: string): Promise<{ ok: boolean }> {
+    return this.request('/api/secrets/delete', {
+      method: 'POST',
+      body: JSON.stringify({ scope, key }),
+    });
+  }
+
+  public getGitBlame(relPath: string): Promise<{ path: string; lines: GitBlameLine[] }> {
+    return this.request(`/api/git/blame?path=${encodeURIComponent(relPath)}`);
   }
 
   public getConfig(): Promise<{

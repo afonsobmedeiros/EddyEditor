@@ -90,9 +90,13 @@ export interface JiraPreparedWorkflowResponse {
   terminalCwd?: string;
 }
 
+export type JiraPluginLanguage = 'pt-BR' | 'en';
+
 export interface JiraConfig {
   /** Master kill-switch for Jira integration */
   enabled: boolean;
+  /** Independent display language for the Jira plugin UI */
+  language?: JiraPluginLanguage;
   /** Base URL of the Jira instance (e.g. https://jira.company.com or https://company.atlassian.net) */
   baseUrl: string;
   /** 'auto' detects Server/DC (v2) vs Cloud (v3) from URL/serverInfo */

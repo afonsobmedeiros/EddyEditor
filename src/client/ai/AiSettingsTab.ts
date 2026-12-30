@@ -313,7 +313,7 @@ export function renderAiSettingsTab(
         <div class="form-field full">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
             <label style="margin:0">System Prompt (Markdown)</label>
-            <button type="button" class="btn" id="cfg-ai-open-system-prompt" style="height:24px;font-size:11.5px;padding:0 10px">Editar no Editor</button>
+            <button type="button" class="btn" id="cfg-ai-open-system-prompt" style="height:24px;font-size:11.5px;padding:0 10px">${draft.editor?.language === 'pt-BR' ? 'Editar no Editor' : 'Edit in Editor'}</button>
           </div>
           <span class="settings-hint" id="cfg-ai-system-prompt-path" style="font-family:var(--font-mono);font-size:11px;display:block">
             ${escapeHtml(draft.ai.systemPromptFile || '~/.eddy/ai-system-prompt.md')}
@@ -984,9 +984,19 @@ export function renderAiSettingsTab(
       const pathEl = container.querySelector<HTMLElement>('#cfg-ai-system-prompt-path');
       if (pathEl) pathEl.textContent = res.filePath;
       onOpenFile?.(res.openPath);
-      onNotify(res.created ? 'Prompt criado e aberto no editor.' : 'Prompt aberto no editor.');
+      const isPt = draft.editor?.language === 'pt-BR';
+      onNotify(
+        res.created
+          ? isPt
+            ? 'Prompt criado e aberto no editor.'
+            : 'Prompt created and opened in editor.'
+          : isPt
+            ? 'Prompt aberto no editor.'
+            : 'Prompt opened in editor.',
+      );
     } catch (err) {
-      onNotify(`Falha ao abrir prompt: ${(err as Error).message}`);
+      const isPt = draft.editor?.language === 'pt-BR';
+      onNotify(`${isPt ? 'Falha ao abrir prompt' : 'Failed to open prompt'}: ${(err as Error).message}`);
     }
   });
 

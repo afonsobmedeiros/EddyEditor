@@ -116,8 +116,21 @@ export const DEFAULT_CONFIG: EddyConfig = {
   },
   explorer: {
     showHidden: false,
+    hideCommonDotPaths: true,
+    extraHiddenPaths: [],
     respectGitignore: true,
     excludePatterns: ['.git', 'node_modules', '__pycache__', '.vs', 'dist', 'obj'],
+  },
+  secrets: {
+    injectionTemplates: {
+      python: 'os.environ["{{KEY}}"]',
+      javascript: 'process.env.{{KEY}}',
+      typescript: 'process.env.{{KEY}}',
+      csharp: 'Environment.GetEnvironmentVariable("{{KEY}}")',
+      json: '"${secret:{{KEY}}}"',
+      powershell: '$env:{{KEY}}',
+      shell: '"${{KEY}}"',
+    },
   },
 };
 

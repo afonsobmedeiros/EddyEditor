@@ -1,4 +1,161 @@
 // Frontend ESM entry for Jira × Git & GitHub Intelligence (depends on plugin "jira")
+// Self-contained i18n engine (independent of Eddy Editor core i18n).
+
+const JGH_STRINGS = {
+  'pt-BR': {
+    pluginTitle: 'Git & GitHub Intelligence',
+    noDiff: 'Nenhum diff disponível.',
+    loadingPr: 'Carregando Pull Request #{number}...',
+    noReviews: 'Nenhuma revisão enviada ainda.',
+    by: 'por',
+    filesCount: '{count} arquivo(s)',
+    openOnGitHub: 'Abrir no GitHub',
+    description: 'Descrição',
+    reviews: 'Revisões ({count})',
+    changedFiles: 'Arquivos Alterados ({count})',
+    noFilesListed: 'Nenhum arquivo listado.',
+    unifiedDiff: 'Diff Unificado',
+    failedLoadPr: 'Falha ao carregar PR #{number}: {error}',
+    createPrTitle: 'Criar Pull Request para {key}',
+    prTitle: 'Título do PR',
+    headBranch: 'Branch de origem (head)',
+    baseBranch: 'Branch de destino (base)',
+    createAsDraft: 'Criar como Rascunho (Draft Pull Request)',
+    descriptionMd: 'Descrição (Markdown)',
+    openInBrowser: 'Abrir no Navegador ↗',
+    cancel: 'Cancelar',
+    createPrBtn: 'Criar Pull Request',
+    creatingPr: 'Criando...',
+    prTitleRequired: 'Título, branch de origem e branch de destino são obrigatórios.',
+    prCreatedOk: 'PR #{number} criado com sucesso!',
+    loadingOverview: 'Carregando branches, Sub-Jiras, PRs e merges...',
+    current: 'atual',
+    local: 'local',
+    remote: 'remota',
+    checkout: 'Checkout',
+    noBranchesLinked: 'Nenhuma branch vinculada a {key}.',
+    subJirasTitle: 'Sub-Jiras ({count})',
+    noPendingPrs: 'Nenhum Pull Request pendente para {key}.',
+    viewPr: 'Ver PR',
+    gitMergesTitle: 'Merges no Git para {key} ({count})',
+    mergedPrsTitle: 'Pull Requests Mergeados ({count})',
+    createPrShort: '+ Criar PR',
+    refresh: 'Atualizar',
+    retry: 'Tentar novamente',
+    taskBranches: 'Branches da Task',
+    pendingPrs: 'PRs Pendentes',
+    totalMerges: 'Total de Merges',
+    subJiras: 'Sub-Jiras',
+    branchesFor: 'Branches de {key}',
+    pendingPrsSection: 'Pull Requests Pendentes ({count})',
+    switchedBranch: 'Alternado para a branch {branch}',
+    checkoutFailed: 'Falha no checkout: {error}',
+    // PR & Review states
+    state_OPEN: 'Aberto',
+    state_DRAFT: 'Rascunho',
+    state_MERGED: 'Mergeado',
+    state_CLOSED: 'Fechado',
+    review_APPROVED: 'Aprovado',
+    review_CHANGES_REQUESTED: 'Alterações Solicitadas',
+    review_CHANGES_REQUESTED_RESOLVED: 'Alterações Solicitadas • Resolvido',
+    review_COMMENTED: 'Comentado',
+    review_DISMISSED: 'Dispensado',
+    review_PENDING: 'Pendente',
+    review_REVIEW_REQUIRED: 'Revisão Necessária',
+  },
+  en: {
+    pluginTitle: 'Git & GitHub Intelligence',
+    noDiff: 'No diff available.',
+    loadingPr: 'Loading Pull Request #{number}...',
+    noReviews: 'No reviews submitted yet.',
+    by: 'by',
+    filesCount: '{count} file(s)',
+    openOnGitHub: 'Open on GitHub',
+    description: 'Description',
+    reviews: 'Reviews ({count})',
+    changedFiles: 'Changed Files ({count})',
+    noFilesListed: 'No files listed.',
+    unifiedDiff: 'Unified Diff',
+    failedLoadPr: 'Failed to load PR #{number}: {error}',
+    createPrTitle: 'Create Pull Request for {key}',
+    prTitle: 'PR Title',
+    headBranch: 'Head Branch (source)',
+    baseBranch: 'Base Branch (target)',
+    createAsDraft: 'Create as Draft Pull Request',
+    descriptionMd: 'Description (Markdown)',
+    openInBrowser: 'Open in Browser ↗',
+    cancel: 'Cancel',
+    createPrBtn: 'Create Pull Request',
+    creatingPr: 'Creating...',
+    prTitleRequired: 'Title, head branch, and base branch are required.',
+    prCreatedOk: 'PR #{number} created successfully!',
+    loadingOverview: 'Loading branches, Sub-Jiras, PRs & merges...',
+    current: 'current',
+    local: 'local',
+    remote: 'remote',
+    checkout: 'Checkout',
+    noBranchesLinked: 'No branches linked to {key}.',
+    subJirasTitle: 'Sub-Jiras ({count})',
+    noPendingPrs: 'No pending Pull Requests for {key}.',
+    viewPr: 'View PR',
+    gitMergesTitle: 'Git Merges for {key} ({count})',
+    mergedPrsTitle: 'Merged Pull Requests ({count})',
+    createPrShort: '+ Create PR',
+    refresh: 'Refresh',
+    retry: 'Retry',
+    taskBranches: 'Task Branches',
+    pendingPrs: 'Pending PRs',
+    totalMerges: 'Total Merges',
+    subJiras: 'Sub-Jiras',
+    branchesFor: 'Branches for {key}',
+    pendingPrsSection: 'Pending Pull Requests ({count})',
+    switchedBranch: 'Switched to branch {branch}',
+    checkoutFailed: 'Checkout failed: {error}',
+    // PR & Review states
+    state_OPEN: 'Open',
+    state_DRAFT: 'Draft',
+    state_MERGED: 'Merged',
+    state_CLOSED: 'Closed',
+    review_APPROVED: 'Approved',
+    review_CHANGES_REQUESTED: 'Changes Requested',
+    review_CHANGES_REQUESTED_RESOLVED: 'Changes Requested • Resolved',
+    review_COMMENTED: 'Commented',
+    review_DISMISSED: 'Dismissed',
+    review_PENDING: 'Pending',
+    review_REVIEW_REQUIRED: 'Review Required',
+  },
+};
+
+function createTranslator(lang) {
+  const dict = JGH_STRINGS[lang === 'en' ? 'en' : 'pt-BR'] || JGH_STRINGS['pt-BR'];
+  return (key, vars) => {
+    let text = dict[key] ?? JGH_STRINGS.en[key] ?? key;
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) {
+        text = text.replaceAll(`{${k}}`, String(v ?? ''));
+      }
+    }
+    return text;
+  };
+}
+
+function formatReviewLabel(t, state, resolved) {
+  const st = String(state || '').toUpperCase();
+  if (st === 'CHANGES_REQUESTED' && resolved) {
+    return t('review_CHANGES_REQUESTED_RESOLVED');
+  }
+  const key = `review_${st}`;
+  const translated = t(key);
+  return translated === key ? st : translated;
+}
+
+function formatPrStateLabel(t, state, isDraft) {
+  if (isDraft) return t('state_DRAFT');
+  const st = String(state || 'OPEN').toUpperCase();
+  const key = `state_${st}`;
+  const translated = t(key);
+  return translated === key ? st : translated;
+}
 
 function esc(s) {
   return String(s ?? '')
@@ -8,8 +165,8 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
-function renderColoredDiff(diffText) {
-  if (!diffText || !diffText.trim()) return '<span style="color:var(--fg-dim)">No diff available.</span>';
+function renderColoredDiff(diffText, t) {
+  if (!diffText || !diffText.trim()) return `<span style="color:var(--fg-dim)">${esc(t('noDiff'))}</span>`;
   return diffText
     .split(/\r?\n/)
     .map((line) => {
@@ -26,16 +183,21 @@ function renderColoredDiff(diffText) {
 }
 
 export function activate(ctx) {
+  let currentLang = 'pt-BR';
+
   const openPrViewerTab = (prNumber, titleHint) => {
+    const tInit = createTranslator(currentLang);
     const viewHandle = ctx.ui.openViewTab({
       id: `pr:${prNumber}`,
       title: `PR #${prNumber}${titleHint ? `: ${titleHint}` : ''}`,
       icon: 'gitBranch',
       render: (container) => {
-        container.innerHTML = `<div class="jgh-pr-view"><div style="color:var(--fg-muted)">Loading Pull Request #${prNumber}...</div></div>`;
+        container.innerHTML = `<div class="jgh-pr-view"><div style="color:var(--fg-muted)">${esc(tInit('loadingPr', { number: prNumber }))}</div></div>`;
         void ctx.api
           .fetch(`/pr/${prNumber}`)
           .then((pr) => {
+            if (pr.language) currentLang = pr.language;
+            const t = createTranslator(currentLang);
             viewHandle.setTitle(`PR #${pr.number}: ${pr.title}`);
             const stateClass = pr.state === 'MERGED' ? 'merged' : pr.isDraft ? 'draft' : 'open';
             const filesHtml = (pr.files || [])
@@ -54,54 +216,63 @@ export function activate(ctx) {
 
             const reviewsHtml = (pr.reviews || []).length
               ? (pr.reviews || [])
-                  .map(
-                    (rv) => `
+                  .map((rv) => {
+                    const pillCls =
+                      rv.state === 'APPROVED'
+                        ? 'open'
+                        : rv.state === 'CHANGES_REQUESTED'
+                          ? rv.resolved
+                            ? 'resolved'
+                            : 'changes'
+                          : '';
+                    const label = formatReviewLabel(t, rv.state, rv.resolved);
+                    return `
                       <div class="jgh-row">
                         <div class="jgh-row-left">
                           <strong>${esc(rv.author)}</strong>
-                          <span class="jgh-pill ${rv.state === 'APPROVED' ? 'open' : rv.state === 'CHANGES_REQUESTED' ? 'changes' : ''}">${esc(rv.state)}</span>
+                          <span class="jgh-pill ${pillCls}">${esc(label)}</span>
                           ${rv.body ? `<span style="color:var(--fg-muted)">${esc(rv.body)}</span>` : ''}
                         </div>
                       </div>
-                    `,
-                  )
+                    `;
+                  })
                   .join('')
-              : '<div style="font-size:12px;color:var(--fg-dim)">No reviews submitted yet.</div>';
+              : `<div style="font-size:12px;color:var(--fg-dim)">${esc(t('noReviews'))}</div>`;
 
             container.innerHTML = `
               <div class="jgh-pr-view">
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
                   <div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                      <span class="jgh-pill ${stateClass}">${esc(pr.isDraft ? 'DRAFT' : pr.state)}</span>
+                      <span class="jgh-pill ${stateClass}">${esc(formatPrStateLabel(t, pr.state, pr.isDraft))}</span>
                       <span class="jgh-mono">#${pr.number}</span>
-                      <span style="font-size:12px;color:var(--fg-muted)">by <strong>${esc(pr.author)}</strong></span>
+                      <span style="font-size:12px;color:var(--fg-muted)">${esc(t('by'))} <strong>${esc(pr.author)}</strong></span>
                     </div>
                     <h2 style="margin:6px 0 4px;font-size:19px">${esc(pr.title)}</h2>
-                    <div class="jgh-mono" style="color:var(--fg-muted)">${esc(pr.baseRefName)} &larr; ${esc(pr.headRefName)} &bull; ${pr.changedFiles} file(s) (<span style="color:#4ade80">+${pr.additions}</span> / <span style="color:#f87171">-${pr.deletions}</span>)</div>
+                    <div class="jgh-mono" style="color:var(--fg-muted)">${esc(pr.baseRefName)} &larr; ${esc(pr.headRefName)} &bull; ${esc(t('filesCount', { count: pr.changedFiles }))} (<span style="color:#4ade80">+${pr.additions}</span> / <span style="color:#f87171">-${pr.deletions}</span>)</div>
                   </div>
-                  ${pr.url ? `<button type="button" class="btn btn-primary" id="jgh-pr-open-web">${ctx.ui.iconSvg('externalLink', 13)} Open on GitHub</button>` : ''}
+                  ${pr.url ? `<button type="button" class="btn btn-primary" id="jgh-pr-open-web">${ctx.ui.iconSvg('externalLink', 13)} ${esc(t('openOnGitHub'))}</button>` : ''}
                 </div>
 
                 <div class="jgh-card">
-                  <div class="jgh-card-header">Description</div>
+                  <div class="jgh-card-header">${esc(t('description'))}</div>
                   <div class="jgh-card-body">${ctx.ui.renderMarkdown(pr.body || '')}</div>
                 </div>
 
                 <div class="jgh-card">
-                  <div class="jgh-card-header">Reviews (${(pr.reviews || []).length})</div>
+                  <div class="jgh-card-header">${esc(t('reviews', { count: (pr.reviews || []).length }))}</div>
                   <div class="jgh-card-body">${reviewsHtml}</div>
                 </div>
 
                 <div class="jgh-card">
-                  <div class="jgh-card-header">Changed Files (${(pr.files || []).length})</div>
-                  <div class="jgh-card-body">${filesHtml || '<div style="color:var(--fg-dim)">No files listed.</div>'}</div>
+                  <div class="jgh-card-header">${esc(t('changedFiles', { count: (pr.files || []).length }))}</div>
+                  <div class="jgh-card-body">${filesHtml || `<div style="color:var(--fg-dim)">${esc(t('noFilesListed'))}</div>`}</div>
                 </div>
 
                 <div class="jgh-card">
-                  <div class="jgh-card-header">Unified Diff</div>
+                  <div class="jgh-card-header">${esc(t('unifiedDiff'))}</div>
                   <div class="jgh-card-body">
-                    <pre class="jgh-diff-pre">${renderColoredDiff(pr.diff)}</pre>
+                    <pre class="jgh-diff-pre">${renderColoredDiff(pr.diff, t)}</pre>
                   </div>
                 </div>
               </div>
@@ -112,13 +283,15 @@ export function activate(ctx) {
             });
           })
           .catch((err) => {
-            container.innerHTML = `<div class="jgh-pr-view"><div class="jgh-warn-banner">Failed to load PR #${prNumber}: ${esc(err.message)}</div></div>`;
+            const t = createTranslator(currentLang);
+            container.innerHTML = `<div class="jgh-pr-view"><div class="jgh-warn-banner">${esc(t('failedLoadPr', { number: prNumber, error: err.message }))}</div></div>`;
           });
       },
     });
   };
 
   const openCreatePrModal = (overview, onCreated) => {
+    const t = createTranslator(overview.language || currentLang);
     const backdrop = ctx.ui.getModalBackdrop();
     const defaultHead = overview.mainBranches.find((b) => !b.isRemote)?.name || overview.currentBranch || '';
     const defaultBase = overview.defaultBaseBranch || 'main';
@@ -128,39 +301,39 @@ export function activate(ctx) {
     backdrop.innerHTML = `
       <div class="modal-card" style="width:min(580px, 92vw)">
         <div class="modal-header">
-          <span>Create Pull Request for ${esc(overview.key)}</span>
+          <span>${esc(t('createPrTitle', { key: overview.key }))}</span>
           <button type="button" class="icon-btn" id="jgh-m-close">✕</button>
         </div>
         <div class="modal-body">
           <div class="form-grid">
             <div class="form-field full">
-              <label>PR Title</label>
+              <label>${esc(t('prTitle'))}</label>
               <input type="text" id="jgh-pr-title" value="${esc(defaultTitle)}" />
             </div>
             <div class="form-field">
-              <label>Head Branch (source)</label>
+              <label>${esc(t('headBranch'))}</label>
               <input type="text" id="jgh-pr-head" value="${esc(defaultHead)}" />
             </div>
             <div class="form-field">
-              <label>Base Branch (target)</label>
+              <label>${esc(t('baseBranch'))}</label>
               <input type="text" id="jgh-pr-base" value="${esc(defaultBase)}" />
             </div>
             <label class="checkbox-row full">
               <input type="checkbox" id="jgh-pr-draft" />
-              <span>Create as Draft Pull Request</span>
+              <span>${esc(t('createAsDraft'))}</span>
             </label>
             <div class="form-field full">
-              <label>Description (Markdown)</label>
+              <label>${esc(t('descriptionMd'))}</label>
               <textarea id="jgh-pr-body" style="min-height:130px">${esc(defaultBody)}</textarea>
             </div>
           </div>
           <div id="jgh-pr-err" style="margin-top:8px;font-size:12px;color:#f87171"></div>
         </div>
         <div class="modal-footer">
-          ${overview.createPrWebUrl ? `<button type="button" class="btn" id="jgh-pr-web-fallback">Open in Browser ↗</button>` : '<span></span>'}
+          ${overview.createPrWebUrl ? `<button type="button" class="btn" id="jgh-pr-web-fallback">${esc(t('openInBrowser'))}</button>` : '<span></span>'}
           <div style="display:flex;gap:8px">
-            <button type="button" class="btn" id="jgh-m-cancel">Cancel</button>
-            <button type="button" class="btn btn-primary" id="jgh-pr-submit">Create Pull Request</button>
+            <button type="button" class="btn" id="jgh-m-cancel">${esc(t('cancel'))}</button>
+            <button type="button" class="btn btn-primary" id="jgh-m-submit">${esc(t('createPrBtn'))}</button>
           </div>
         </div>
       </div>
@@ -175,33 +348,37 @@ export function activate(ctx) {
     backdrop.querySelector('#jgh-m-cancel')?.addEventListener('click', close);
     backdrop.querySelector('#jgh-pr-web-fallback')?.addEventListener('click', () => {
       void ctx.api.fetch('/open-url', { method: 'POST', body: JSON.stringify({ url: overview.createPrWebUrl }) });
-      close();
     });
-    backdrop.querySelector('#jgh-pr-submit')?.addEventListener('click', async () => {
-      const btn = backdrop.querySelector('#jgh-pr-submit');
+    backdrop.querySelector('#jgh-m-submit')?.addEventListener('click', async () => {
+      const title = backdrop.querySelector('#jgh-pr-title')?.value?.trim() || '';
+      const head = backdrop.querySelector('#jgh-pr-head')?.value?.trim() || '';
+      const base = backdrop.querySelector('#jgh-pr-base')?.value?.trim() || '';
+      const body = backdrop.querySelector('#jgh-pr-body')?.value || '';
+      const draft = Boolean(backdrop.querySelector('#jgh-pr-draft')?.checked);
       const errEl = backdrop.querySelector('#jgh-pr-err');
-      btn.disabled = true;
-      btn.textContent = 'Creating...';
-      if (errEl) errEl.textContent = '';
+      const submitBtn = backdrop.querySelector('#jgh-m-submit');
+      if (!title || !head || !base) {
+        if (errEl) errEl.textContent = t('prTitleRequired');
+        return;
+      }
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = t('creatingPr');
+      }
       try {
         const res = await ctx.api.fetch('/pr/create', {
           method: 'POST',
-          body: JSON.stringify({
-            title: backdrop.querySelector('#jgh-pr-title')?.value || '',
-            head: backdrop.querySelector('#jgh-pr-head')?.value || '',
-            base: backdrop.querySelector('#jgh-pr-base')?.value || '',
-            body: backdrop.querySelector('#jgh-pr-body')?.value || '',
-            draft: Boolean(backdrop.querySelector('#jgh-pr-draft')?.checked),
-          }),
+          body: JSON.stringify({ title, head, base, body, draft }),
         });
-        ctx.ui.notify(`Pull Request created${res.number ? ` (#${res.number})` : ''}!`);
         close();
+        ctx.ui.notify(t('prCreatedOk', { number: res.number || '' }));
         onCreated?.();
-        if (res.number) openPrViewerTab(res.number, res.title);
       } catch (err) {
         if (errEl) errEl.textContent = err.message;
-        btn.disabled = false;
-        btn.textContent = 'Create Pull Request';
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = t('createPrBtn');
+        }
       }
     });
   };
@@ -220,6 +397,7 @@ export function activate(ctx) {
     const p = ctx.api
       .fetch(`/issue/${encodeURIComponent(k)}/overview`)
       .then((ov) => {
+        if (ov.language) currentLang = ov.language;
         overviewCache.set(k, ov);
         overviewInFlight.delete(k);
         return ov;
@@ -235,27 +413,29 @@ export function activate(ctx) {
   const renderIssueBridgeCard = (container, issueKey, openIssueFn) => {
     const load = async (force = false) => {
       const k = String(issueKey || '').toUpperCase();
+      const tInit = createTranslator(currentLang);
       if (force || !overviewCache.has(k)) {
         container.innerHTML = `
           <div class="jgh-card">
             <div class="jgh-card-header">
-              <span class="jgh-header-title">${ctx.ui.iconSvg('gitBranch', 14)} Git &amp; GitHub Intelligence</span>
-              <span style="font-size:11px;color:var(--fg-dim)">Loading branches, Sub-Jiras, PRs &amp; merges...</span>
+              <span class="jgh-header-title">${ctx.ui.iconSvg('gitBranch', 14)} ${esc(tInit('pluginTitle'))}</span>
+              <span style="font-size:11px;color:var(--fg-dim)">${esc(tInit('loadingOverview'))}</span>
             </div>
           </div>
         `;
       }
       try {
         const ov = await fetchOverviewCached(k, force);
+        const t = createTranslator(ov.language || currentLang);
 
         const renderBranchScopePills = (b) => {
           const hasLocal = typeof b.hasLocal === 'boolean' ? b.hasLocal : !b.isRemote;
           const hasRemote = typeof b.hasRemote === 'boolean' ? b.hasRemote : Boolean(b.isRemote);
           const remoteTitle = (b.remotes && b.remotes.length ? b.remotes : ['origin']).join(', ');
           return (
-            (b.isCurrent ? '<span class="jgh-pill current">current</span>' : '') +
-            (hasLocal ? '<span class="jgh-pill">local</span>' : '') +
-            (hasRemote ? `<span class="jgh-pill" title="Remote: ${esc(remoteTitle)}">remote</span>` : '')
+            (b.isCurrent ? `<span class="jgh-pill current">${esc(t('current'))}</span>` : '') +
+            (hasLocal ? `<span class="jgh-pill">${esc(t('local'))}</span>` : '') +
+            (hasRemote ? `<span class="jgh-pill" title="Remote: ${esc(remoteTitle)}">${esc(t('remote'))}</span>` : '')
           );
         };
 
@@ -269,30 +449,26 @@ export function activate(ctx) {
                       ${renderBranchScopePills(b)}
                       <span style="font-size:11px;color:var(--fg-dim)">${esc(b.shortHash)} &bull; ${esc(b.date)}</span>
                     </div>
-                    ${
-                      !b.isCurrent
-                        ? `<button type="button" class="jgh-mini-btn" data-jgh-checkout="${esc(b.shortName || b.name)}">Checkout</button>`
-                        : ''
-                    }
+                    ${!b.isCurrent ? `<button type="button" class="jgh-mini-btn" data-jgh-checkout="${esc(b.shortName || b.name)}">${esc(t('checkout'))}</button>` : ''}
                   </div>
                 `,
               )
               .join('')
-          : `<div style="font-size:12px;color:var(--fg-dim)">No local or remote branches matching <code>${esc(ov.key)}</code>.</div>`;
+          : `<div style="font-size:12px;color:var(--fg-dim)">${esc(t('noBranchesLinked', { key: ov.key }))}</div>`;
 
         const subtasksHtml = ov.subtaskLinks.length
           ? `
             <div class="jgh-subsec">
-              <div class="jgh-subsec-title">Sub-Jiras &amp; Branches (${ov.subtaskLinks.length})</div>
+              <div class="jgh-subsec-title">${esc(t('subJirasTitle', { count: ov.subtaskLinks.length }))}</div>
               ${ov.subtaskLinks
                 .map(
                   (st) => `
                     <div class="jgh-subtask-block">
                       <div class="jgh-subtask-head">
-                        <button type="button" class="jgh-link-btn" data-jgh-open-issue="${esc(st.key)}" data-jgh-summary="${esc(st.summary)}">${esc(st.key)}</button>
-                        <span style="color:var(--fg)">${esc(st.summary)}</span>
+                        <button type="button" class="jgh-link-btn" data-jgh-open-issue="${esc(st.key)}" data-jgh-summary="${esc(st.summary)}">
+                          <strong>${esc(st.key)}</strong> &mdash; ${esc(st.summary)}
+                        </button>
                         ${st.status ? `<span class="jgh-pill">${esc(st.status)}</span>` : ''}
-                        <span class="jgh-pill" style="margin-left:auto">${st.branches.length} branch(es) &bull; ${st.pendingPrs.length} open PR(s) &bull; ${st.mergeCount} merge(s)</span>
                       </div>
                       ${
                         st.branches.length
@@ -304,12 +480,12 @@ export function activate(ctx) {
                                       <span class="jgh-mono">${esc(b.shortName || b.name)}</span>
                                       ${renderBranchScopePills(b)}
                                     </div>
-                                    ${!b.isCurrent ? `<button type="button" class="jgh-mini-btn" data-jgh-checkout="${esc(b.shortName || b.name)}">Checkout</button>` : ''}
+                                    ${!b.isCurrent ? `<button type="button" class="jgh-mini-btn" data-jgh-checkout="${esc(b.shortName || b.name)}">${esc(t('checkout'))}</button>` : ''}
                                   </div>
                                 `,
                               )
                               .join('')
-                          : `<div style="font-size:11.5px;color:var(--fg-dim)">No branches linked to ${esc(st.key)}.</div>`
+                          : `<div style="font-size:11.5px;color:var(--fg-dim)">${esc(t('noBranchesLinked', { key: st.key }))}</div>`
                       }
                     </div>
                   `,
@@ -325,29 +501,29 @@ export function activate(ctx) {
                 (pr) => `
                   <div class="jgh-row">
                     <div class="jgh-row-left">
-                      <span class="jgh-pill ${pr.isDraft ? 'draft' : 'open'}">${pr.isDraft ? 'DRAFT' : 'OPEN'}</span>
+                      <span class="jgh-pill ${pr.isDraft ? 'draft' : 'open'}">${esc(formatPrStateLabel(t, 'OPEN', pr.isDraft))}</span>
                       <strong>#${pr.number}</strong>
                       <span>${esc(pr.title)}</span>
                       <span class="jgh-mono" style="color:var(--fg-dim)">(${esc(pr.baseRefName)} &larr; ${esc(pr.headRefName)})</span>
                       ${pr.forKey && pr.forKey !== ov.key ? `<span class="jgh-pill">${esc(pr.forKey)}</span>` : ''}
-                      ${pr.reviewDecision ? `<span class="jgh-pill ${pr.reviewDecision === 'APPROVED' ? 'open' : pr.reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : ''}">${esc(pr.reviewDecision)}</span>` : ''}
+                      ${pr.reviewDecision ? `<span class="jgh-pill ${pr.reviewDecision === 'APPROVED' ? 'open' : pr.reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : ''}">${esc(formatReviewLabel(t, pr.reviewDecision, false))}</span>` : ''}
                     </div>
                     <div style="display:flex;gap:5px">
-                      <button type="button" class="jgh-mini-btn primary" data-jgh-view-pr="${pr.number}" data-jgh-pr-title="${esc(pr.title)}">View PR</button>
+                      <button type="button" class="jgh-mini-btn primary" data-jgh-view-pr="${pr.number}" data-jgh-pr-title="${esc(pr.title)}">${esc(t('viewPr'))}</button>
                       ${pr.url ? `<button type="button" class="jgh-mini-btn" data-jgh-open-url="${esc(pr.url)}">GitHub ↗</button>` : ''}
                     </div>
                   </div>
                 `,
               )
               .join('')
-          : `<div style="font-size:12px;color:var(--fg-dim)">No pending Pull Requests for ${esc(ov.key)}.</div>`;
+          : `<div style="font-size:12px;color:var(--fg-dim)">${esc(t('noPendingPrs', { key: ov.key }))}</div>`;
 
         const gitMergesHtml =
           ov.merges.length > 0
             ? `
               <details>
                 <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--fg-muted)">
-                  Git Merges for ${esc(ov.key)} (${ov.merges.length})
+                  ${esc(t('gitMergesTitle', { key: ov.key, count: ov.merges.length }))}
                 </summary>
                 <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
                   ${ov.merges
@@ -374,7 +550,7 @@ export function activate(ctx) {
             ? `
               <details>
                 <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--fg-muted)">
-                  Merged Pull Requests (${ov.mergedPrs.length})
+                  ${esc(t('mergedPrsTitle', { count: ov.mergedPrs.length }))}
                 </summary>
                 <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
                   ${ov.mergedPrs
@@ -382,13 +558,13 @@ export function activate(ctx) {
                       (pr) => `
                         <div class="jgh-row">
                           <div class="jgh-row-left">
-                            <span class="jgh-pill merged">MERGED PR</span>
+                            <span class="jgh-pill merged">${esc(t('state_MERGED'))}</span>
                             <strong>#${pr.number}</strong>
                             <span>${esc(pr.title)}</span>
-                            <span style="font-size:11px;color:var(--fg-dim)">by ${esc(pr.author)}</span>
+                            <span style="font-size:11px;color:var(--fg-dim)">${esc(t('by'))} ${esc(pr.author)}</span>
                           </div>
                           <div style="display:flex;gap:5px">
-                            <button type="button" class="jgh-mini-btn" data-jgh-view-pr="${pr.number}" data-jgh-pr-title="${esc(pr.title)}">View PR</button>
+                            <button type="button" class="jgh-mini-btn" data-jgh-view-pr="${pr.number}" data-jgh-pr-title="${esc(pr.title)}">${esc(t('viewPr'))}</button>
                             ${pr.url ? `<button type="button" class="jgh-mini-btn" data-jgh-open-url="${esc(pr.url)}">GitHub ↗</button>` : ''}
                           </div>
                         </div>
@@ -407,13 +583,13 @@ export function activate(ctx) {
             <div class="jgh-card-header">
               <span class="jgh-header-title">
                 ${ctx.ui.iconSvg('gitBranch', 14)}
-                <span>Git &amp; GitHub Intelligence</span>
+                <span>${esc(t('pluginTitle'))}</span>
                 ${ov.repo ? `<span class="jgh-pill">${esc(ov.repo.slug)}</span>` : ''}
                 <span class="jgh-pill">${esc(ov.githubSource)}</span>
               </span>
               <div class="jgh-header-actions">
-                <button type="button" class="jgh-mini-btn primary" id="jgh-btn-create-pr">+ Create PR</button>
-                <button type="button" class="jgh-mini-btn" id="jgh-btn-refresh">Refresh</button>
+                <button type="button" class="jgh-mini-btn primary" id="jgh-btn-create-pr">${esc(t('createPrShort'))}</button>
+                <button type="button" class="jgh-mini-btn" id="jgh-btn-refresh">${esc(t('refresh'))}</button>
               </div>
             </div>
 
@@ -421,33 +597,33 @@ export function activate(ctx) {
               <div class="jgh-kpis">
                 <div class="jgh-kpi">
                   <span class="jgh-kpi-num accent">${ov.mainBranches.length}</span>
-                  <span class="jgh-kpi-label">Task Branches</span>
+                  <span class="jgh-kpi-label">${esc(t('taskBranches'))}</span>
                 </div>
                 <div class="jgh-kpi">
                   <span class="jgh-kpi-num ${ov.pendingPrs.length > 0 ? 'warn' : ''}">${ov.pendingPrs.length}</span>
-                  <span class="jgh-kpi-label">Pending PRs</span>
+                  <span class="jgh-kpi-label">${esc(t('pendingPrs'))}</span>
                 </div>
                 <div class="jgh-kpi">
                   <span class="jgh-kpi-num ${ov.mergeCount > 0 ? 'ok' : ''}">${ov.mergeCount}</span>
-                  <span class="jgh-kpi-label">Total Merges</span>
+                  <span class="jgh-kpi-label">${esc(t('totalMerges'))}</span>
                 </div>
                 <div class="jgh-kpi">
                   <span class="jgh-kpi-num">${ov.subtaskLinks.length}</span>
-                  <span class="jgh-kpi-label">Sub-Jiras</span>
+                  <span class="jgh-kpi-label">${esc(t('subJiras'))}</span>
                 </div>
               </div>
 
               ${ov.githubWarning ? `<div class="jgh-warn-banner">${esc(ov.githubWarning)}</div>` : ''}
 
               <div class="jgh-subsec">
-                <div class="jgh-subsec-title">Branches for ${esc(ov.key)}</div>
+                <div class="jgh-subsec-title">${esc(t('branchesFor', { key: ov.key }))}</div>
                 ${mainBranchesHtml}
               </div>
 
               ${subtasksHtml}
 
               <div class="jgh-subsec">
-                <div class="jgh-subsec-title">Pending Pull Requests (${ov.pendingPrs.length})</div>
+                <div class="jgh-subsec-title">${esc(t('pendingPrsSection', { count: ov.pendingPrs.length }))}</div>
                 ${pendingPrsHtml}
               </div>
 
@@ -478,12 +654,12 @@ export function activate(ctx) {
                 body: JSON.stringify({ branch: btn.dataset.jghCheckout }),
               });
               if (res.ok === false) throw new Error(res.error || 'Checkout failed');
-              ctx.ui.notify(`Switched to branch ${btn.dataset.jghCheckout}`);
+              ctx.ui.notify(t('switchedBranch', { branch: btn.dataset.jghCheckout }));
               ctx.host.git.refresh();
               ctx.host.git.onWorkspaceMutated();
               void load();
             } catch (err) {
-              ctx.ui.notify(`Checkout failed: ${err.message}`);
+              ctx.ui.notify(t('checkoutFailed', { error: err.message }));
             }
           });
         });
@@ -496,11 +672,12 @@ export function activate(ctx) {
           });
         });
       } catch (err) {
+        const t = createTranslator(currentLang);
         container.innerHTML = `
           <div class="jgh-card">
             <div class="jgh-card-header">
-              <span class="jgh-header-title">${ctx.ui.iconSvg('gitBranch', 14)} Git &amp; GitHub Intelligence</span>
-              <button type="button" class="jgh-mini-btn" id="jgh-btn-retry">Retry</button>
+              <span class="jgh-header-title">${ctx.ui.iconSvg('gitBranch', 14)} ${esc(t('pluginTitle'))}</span>
+              <button type="button" class="jgh-mini-btn" id="jgh-btn-retry">${esc(t('retry'))}</button>
             </div>
             <div class="jgh-card-body">
               <div class="jgh-warn-banner">${esc(err.message)}</div>

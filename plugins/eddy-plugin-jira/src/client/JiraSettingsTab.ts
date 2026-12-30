@@ -3,7 +3,9 @@ import type {
   JiraAuthType,
   JiraConfig,
   JiraInstanceType,
+  JiraPluginLanguage,
 } from '../jiraTypes.js';
+import { jt, setJiraLanguage } from './i18n.js';
 import { iconSvg } from './runtimeBridge.js';
 import { jiraClient } from './jiraClient.js';
 
@@ -76,12 +78,13 @@ export function renderJiraSettingsTab(
   }
 
   const j = draft.jira;
+  setJiraLanguage(j.language);
   const wf = j.workflow!;
   const status = jiraClient.getState().status;
   const aiProfiles = getAiProfiles();
 
   const profileOpts = [
-    `<option value="" ${!wf.aiProfileId ? 'selected' : ''}>Usar perfil/CLI ativo do AI Chat</option>`,
+    `<option value="" ${!wf.aiProfileId ? 'selected' : ''}>${escapeHtml(jt('settings.useActiveAiProfile'))}</option>`,
     ...aiProfiles.map((p) => {
       const tag = p.provider === 'cli-agent' ? `[CLI: ${p.cliCommand || p.cliPreset || 'cli'}]` : `[${p.provider}]`;
       return `<option value="${escapeAttr(p.id)}" ${wf.aiProfileId === p.id ? 'selected' : ''}>${escapeHtml(tag)} ${escapeHtml(p.name)}</option>`;
@@ -89,35 +92,46 @@ export function renderJiraSettingsTab(
   ].join('');
 
   const vaultBadgeHtml = status?.vault
-    ? `<span class="jira-vault-badge">${iconSvg('shield', 13)} Encrypted Vault: ${escapeHtml(status.vault.algorithm.toUpperCase())} (${escapeHtml(status.vault.keyProtection)})</span>`
-    : `<span class="jira-vault-badge">${iconSvg('shield', 13)} Encrypted Vault: AES-256-GCM (OS-Protected Master Key)</span>`;
+    ? `<span class="jira-vault-badge">${iconSvg('shield', 13)} ${escapeHtml(jt('settings.vaultTitle'))}: ${escapeHtml(status.vault.algorithm.toUpperCase())} (${escapeHtml(status.vault.keyProtection)})</span>`
+    : `<span class="jira-vault-badge">${iconSvg('shield', 13)} ${escapeHtml(jt('settings.vaultTitle'))}: AES-256-GCM (OS-Protected Master Key)</span>`;
 
   const tokenStatusText = status?.hasToken
-    ? `Token stored securely (${status.tokenSource === 'vault' ? 'Encrypted in ~/.eddy/secrets.json' : 'Environment variable'})`
-    : 'No token stored yet';
+    ? jt('settings.tokenStored', {
+        source: status.tokenSource === 'vault' ? jt('settings.tokenSourceVault') : jt('settings.tokenSourceEnv'),
+      })
+    : jt('settings.tokenMissing');
 
   container.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <label class="checkbox-row">
           <input type="checkbox" id="jira-cfg-enabled" ${j.enabled !== false ? 'checked' : ''} />
-          <strong>Enable Jira Integration</strong> (Sidebar tab, Issue Editor tabs &amp; <code>eddy jira</code> CLI)
+          <strong>${escapeHtml(jt('settings.enableIntegration'))}</strong> ${jt('settings.enableIntegrationHint')}
         </label>
         ${vaultBadgeHtml}
       </div>
 
       <div class="form-grid">
         <div class="form-field full">
-          <label>Jira Base URL</label>
+          <label>${escapeHtml(jt('settings.language'))}</label>
+          <select id="jira-cfg-language">
+            <option value="pt-BR" ${(j.language || 'pt-BR') === 'pt-BR' ? 'selected' : ''}>Português (Brasil)</option>
+            <option value="en" ${j.language === 'en' ? 'selected' : ''}>English</option>
+          </select>
+          <span class="settings-hint">${escapeHtml(jt('settings.languageHint'))}</span>
+        </div>
+
+        <div class="form-field full">
+          <label>${escapeHtml(jt('settings.baseUrl'))}</label>
           <input type="text" id="jira-cfg-url" value="${escapeAttr(j.baseUrl || '')}" placeholder="https://jira.company.com or https://company.atlassian.net" />
         </div>
 
         <div class="form-field">
-          <label>Instance Type</label>
+          <label>${escapeHtml(jt('settings.instanceType'))}</label>
           <select id="jira-cfg-instance">
-            <option value="auto" ${(j.instanceType || 'auto') === 'auto' ? 'selected' : ''}>Auto-detect</option>
-            <option value="server" ${j.instanceType === 'server' ? 'selected' : ''}>Jira Server / Data Center (PAT / v2)</option>
-            <option value="cloud" ${j.instanceType === 'cloud' ? 'selected' : ''}>Jira Cloud (Atlassian.net)</option>
+            <option value="auto" ${(j.instanceType || 'auto') === 'auto' ? 'selected' : ''}>${escapeHtml(jt('settings.instanceAuto'))}</option>
+            <option value="server" ${j.instanceType === 'server' ? 'selected' : ''}>${escapeHtml(jt('settings.instanceServer'))}</option>
+            <option value="cloud" ${j.instanceType === 'cloud' ? 'selected' : ''}>${escapeHtml(jt('settings.instanceCloud'))}</option>
           </select>
         </div>
 
@@ -323,6 +337,18 @@ export function renderJiraSettingsTab(
 
   const sync = () => {
     j.enabled = Boolean((container.querySelector('#jira-cfg-enabled') as HTMLInputElement).checked);
+    const langSel = container.querySelector('#jira-cfg-language') as HTMLSelectElement | null;
+    if (langSel) {
+      const nextLang = (langSel.value === 'en' ? 'en' : 'pt-BR') as JiraPluginLanguage;
+      if (j.language !== nextLang) {
+        j.language = nextLang;
+        setJiraLanguage(nextLang);
+        onMutate();
+        renderJiraSettingsTab(container, draft, opts);
+        return;
+      }
+      j.language = nextLang;
+    }
     j.baseUrl = (container.querySelector('#jira-cfg-url') as HTMLInputElement).value.trim();
     j.instanceType = (container.querySelector('#jira-cfg-instance') as HTMLSelectElement).value as JiraInstanceType;
     j.authType = (container.querySelector('#jira-cfg-auth') as HTMLSelectElement).value as JiraAuthType;
