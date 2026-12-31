@@ -1,5 +1,7 @@
 import type {
   JiraAddWorklogInput,
+  JiraBoard,
+  JiraBoardConfiguration,
   JiraComment,
   JiraCreateIssueInput,
   JiraInboxSnapshot,
@@ -13,6 +15,7 @@ import type {
   JiraProjectMeta,
   JiraSearchResult,
   JiraSprint,
+  JiraStatus,
   JiraStatusSnapshot,
   JiraTransition,
   JiraUpdateIssueInput,
@@ -24,7 +27,10 @@ import { pluginFetch } from './runtimeBridge.js';
 export interface JiraFilterState {
   query: string;
   assignedToMe: boolean;
+  teamScope?: boolean;
   activeSprint: boolean;
+  sprintId?: number;
+  statusName?: string;
   openOnly: boolean;
   projectKey: string;
   customJql: string;
@@ -181,8 +187,11 @@ class JiraApiClient {
       } else {
         if (f.query.trim()) params.set('q', f.query.trim());
         if (f.assignedToMe) params.set('mine', '1');
+        else if (f.teamScope) params.set('team', '1');
         if (f.openOnly) params.set('open', '1');
-        if (f.activeSprint) params.set('sprint', '1');
+        if (f.sprintId) params.set('sprintId', String(f.sprintId));
+        else if (f.activeSprint) params.set('sprint', '1');
+        if (f.statusName && f.statusName.trim()) params.set('status', f.statusName.trim());
         if (f.projectKey) params.set('project', f.projectKey);
       }
 
@@ -219,6 +228,41 @@ class JiraApiClient {
     const res = await this.request<{ priorities: JiraPriority[] }>('/api/jira/priorities');
     this.setState({ priorities: res.priorities || [] });
     return res.priorities || [];
+  }
+
+  public async fetchStatuses(projectKey?: string): Promise<JiraStatus[]> {
+    const qs = projectKey ? `?projectKey=${encodeURIComponent(projectKey)}` : '';
+    const res = await this.request<{ statuses: JiraStatus[] }>(`/api/jira/statuses${qs}`);
+    return res.statuses || [];
+  }
+
+  public async fetchBoards(projectKey?: string): Promise<JiraBoard[]> {
+    const qs = projectKey ? `?projectKey=${encodeURIComponent(projectKey)}` : '';
+    const res = await this.request<{ boards: JiraBoard[] }>(`/api/jira/boards${qs}`);
+    return res.boards || [];
+  }
+
+  public async fetchBoardConfig(boardId: number): Promise<JiraBoardConfiguration> {
+    return this.request<JiraBoardConfiguration>(`/api/jira/board/${boardId}/config`);
+  }
+
+  public async fetchBoardSprints(boardId: number): Promise<JiraSprint[]> {
+    const res = await this.request<{ sprints: JiraSprint[] }>(`/api/jira/board/${boardId}/sprints`);
+    return res.sprints || [];
+  }
+
+  public async fetchBoardIssues(
+    boardId: number,
+    opts: { assignedToMe?: boolean; activeSprint?: boolean; sprintId?: number; statusName?: string; query?: string } = {},
+  ): Promise<JiraSearchResult> {
+    const params = new URLSearchParams();
+    if (opts.assignedToMe) params.set('mine', '1');
+    if (opts.sprintId) params.set('sprintId', String(opts.sprintId));
+    else if (opts.activeSprint) params.set('sprint', '1');
+    if (opts.statusName?.trim()) params.set('status', opts.statusName.trim());
+    if (opts.query?.trim()) params.set('q', opts.query.trim());
+    const qs = params.toString();
+    return this.request<JiraSearchResult>(`/api/jira/board/${boardId}/issues${qs ? `?${qs}` : ''}`);
   }
 
   public async fetchProjectMeta(projectKey: string, force = false): Promise<JiraProjectMeta> {

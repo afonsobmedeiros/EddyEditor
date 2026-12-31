@@ -293,10 +293,44 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
     }
   };
 
+  const isLocalHostname = (host: string): boolean => {
+    const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+  };
+
+  const isValidLocalHostAndOrigin = (req: http.IncomingMessage): boolean => {
+    const hostHeader = String(req.headers.host || '').trim();
+    if (hostHeader) {
+      try {
+        const parsedHost = new URL(`http://${hostHeader}`).hostname;
+        if (!isLocalHostname(parsedHost)) return false;
+      } catch {
+        return false;
+      }
+    }
+    const originHeader = String(req.headers.origin || '').trim();
+    if (originHeader && originHeader !== 'null') {
+      try {
+        const parsedOrigin = new URL(originHeader).hostname;
+        if (!isLocalHostname(parsedOrigin)) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const isHeaderOnlyRoute = (pathname: string): boolean =>
+    pathname.startsWith('/api/secrets/') ||
+    pathname === '/api/config' ||
+    pathname === '/api/http/execute';
+
   const isAuthorizedHttp = (req: http.IncomingMessage, url: URL): boolean => {
     const headerToken = req.headers['x-eddy-token'];
+    if (headerToken === authToken) return true;
+    if (isHeaderOnlyRoute(url.pathname)) return false;
     const queryToken = url.searchParams.get('token');
-    return headerToken === authToken || queryToken === authToken;
+    return queryToken === authToken;
   };
 
   const performWorkspaceSwitch = async (
@@ -338,6 +372,10 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
       }
 
       if (pathname.startsWith('/api/')) {
+        if (!isValidLocalHostAndOrigin(req)) {
+          sendJson(res, 403, { error: 'Forbidden: non-local Host or Origin' });
+          return;
+        }
         if (!isAuthorizedHttp(req, url)) {
           sendJson(res, 401, { error: 'Unauthorized: missing or invalid Eddy session token' });
           return;
@@ -349,6 +387,22 @@ export async function startEddyServer(options: EddyServerOptions): Promise<EddyS
           const targetUrl = typeof body.url === 'string' ? body.url.trim() : '';
           if (!/^https?:\/\//i.test(targetUrl)) {
             sendJson(res, 400, { error: 'URL must start with http:// or https://' });
+            return;
+          }
+          try {
+            const parsedTarget = new URL(targetUrl);
+            const h = parsedTarget.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+            if (
+              h === '169.254.169.254' ||
+              h === '169.254.170.2' ||
+              h === 'metadata.google.internal' ||
+              h === 'fd00:ec2::254'
+            ) {
+              sendJson(res, 403, { error: 'Forbidden: cloud metadata endpoints are blocked' });
+              return;
+            }
+          } catch {
+            sendJson(res, 400, { error: 'Invalid target URL' });
             return;
           }
           const reqHeaders: Record<string, string> = {};

@@ -237,6 +237,12 @@ export async function createPluginsPlugin(
             sendJson(res, 200, { ok: true });
             return true;
           }
+
+          if (sub === 'update' && req.method === 'POST') {
+            const resUpdate = await manager.updatePlugin(pluginId);
+            sendJson(res, 200, { ok: true, ...resUpdate, overview: manager.getOverview() });
+            return true;
+          }
         }
 
         return false;

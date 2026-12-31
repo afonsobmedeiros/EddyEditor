@@ -3355,12 +3355,20 @@ body.terminal-dock-dragging {
 
 /* Visual Studio 2026-style Git Blame Gutter */
 .cm-blame-gutter {
-  min-width: 156px;
-  max-width: 190px;
+  width: 220px;
+  min-width: 220px;
+  max-width: 220px;
   border-right: 1px solid var(--border);
   background: rgba(97, 175, 239, 0.03);
   font-size: 11px;
   user-select: none;
+}
+
+.cm-blame-date {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--fg-dim);
+  flex-shrink: 0;
 }
 
 .cm-blame-marker {

@@ -237,6 +237,36 @@ export async function runPluginCli(argv: string[], workspaceRoot: string): Promi
       return 0;
     }
 
+    if (action === 'update' || action === 'upgrade') {
+      const [id] = getPositionals(rest);
+      const updateAll = hasFlag(rest, '--all', '-a') || !id;
+      const targets = updateAll
+        ? manager.getOverview().plugins.map((p) => p.id)
+        : [id];
+      const results: Array<{ id: string; ok: boolean; from?: string; to?: string; error?: string }> = [];
+      for (const tid of targets) {
+        try {
+          const r = await manager.updatePlugin(tid);
+          results.push({ id: tid, ok: true, from: r.updatedFrom, to: r.updatedTo });
+        } catch (err) {
+          results.push({ id: tid, ok: false, error: (err as Error).message });
+        }
+      }
+      if (asJson) {
+        console.log(JSON.stringify(results, null, 2));
+      } else {
+        for (const r of results) {
+          if (r.ok) {
+            console.log(`✓ Updated plugin "${r.id}" (${r.from} -> ${r.to})`);
+          } else {
+            console.log(`• Skipped "${r.id}": ${r.error}`);
+          }
+        }
+      }
+      await manager.closeAll();
+      return 0;
+    }
+
     if (action === 'remove' || action === 'uninstall' || action === 'rm') {
       const [id] = getPositionals(rest);
       if (!id) throw new Error('Usage: eddy plugin remove <id> [--scope global|workspace] [--keep-secrets]');

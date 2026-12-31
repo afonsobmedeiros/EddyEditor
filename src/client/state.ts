@@ -10,8 +10,7 @@ import type {
 export interface OpenTab {
   path: string;
   name: string;
-  kind?: 'file' | 'jira' | 'plugin' | 'settings' | 'git-diff' | 'media' | 'merge';
-  jiraKey?: string;
+  kind?: 'file' | 'plugin' | 'settings' | 'git-diff' | 'media' | 'merge' | 'git-repo';
   gitDiffPath?: string;
   mediaKind?: 'image' | 'video';
   mediaUrl?: string;

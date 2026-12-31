@@ -7,6 +7,7 @@ import type {
   EnvironmentCapabilities,
   FileEntry,
   GitBlameLine,
+  GitCommitDetail,
   FileReadResult,
   InstallableLspId,
   LspInstallPlan,
@@ -216,6 +217,10 @@ class EddyApiClient {
 
   public getGitBlame(relPath: string): Promise<{ path: string; lines: GitBlameLine[] }> {
     return this.request(`/api/git/blame?path=${encodeURIComponent(relPath)}`);
+  }
+
+  public getGitCommitDetail(hash: string): Promise<GitCommitDetail> {
+    return this.request(`/api/git/commit?hash=${encodeURIComponent(hash)}`);
   }
 
   public getConfig(): Promise<{

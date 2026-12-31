@@ -131,8 +131,11 @@ var JiraApiClient = class {
       } else {
         if (f.query.trim()) params.set("q", f.query.trim());
         if (f.assignedToMe) params.set("mine", "1");
+        else if (f.teamScope) params.set("team", "1");
         if (f.openOnly) params.set("open", "1");
-        if (f.activeSprint) params.set("sprint", "1");
+        if (f.sprintId) params.set("sprintId", String(f.sprintId));
+        else if (f.activeSprint) params.set("sprint", "1");
+        if (f.statusName && f.statusName.trim()) params.set("status", f.statusName.trim());
         if (f.projectKey) params.set("project", f.projectKey);
       }
       const data = await this.request(`/api/jira/issues?${params.toString()}`);
@@ -165,6 +168,33 @@ var JiraApiClient = class {
     const res = await this.request("/api/jira/priorities");
     this.setState({ priorities: res.priorities || [] });
     return res.priorities || [];
+  }
+  async fetchStatuses(projectKey) {
+    const qs = projectKey ? `?projectKey=${encodeURIComponent(projectKey)}` : "";
+    const res = await this.request(`/api/jira/statuses${qs}`);
+    return res.statuses || [];
+  }
+  async fetchBoards(projectKey) {
+    const qs = projectKey ? `?projectKey=${encodeURIComponent(projectKey)}` : "";
+    const res = await this.request(`/api/jira/boards${qs}`);
+    return res.boards || [];
+  }
+  async fetchBoardConfig(boardId) {
+    return this.request(`/api/jira/board/${boardId}/config`);
+  }
+  async fetchBoardSprints(boardId) {
+    const res = await this.request(`/api/jira/board/${boardId}/sprints`);
+    return res.sprints || [];
+  }
+  async fetchBoardIssues(boardId, opts = {}) {
+    const params = new URLSearchParams();
+    if (opts.assignedToMe) params.set("mine", "1");
+    if (opts.sprintId) params.set("sprintId", String(opts.sprintId));
+    else if (opts.activeSprint) params.set("sprint", "1");
+    if (opts.statusName?.trim()) params.set("status", opts.statusName.trim());
+    if (opts.query?.trim()) params.set("q", opts.query.trim());
+    const qs = params.toString();
+    return this.request(`/api/jira/board/${boardId}/issues${qs ? `?${qs}` : ""}`);
   }
   async fetchProjectMeta(projectKey, force = false) {
     const key = projectKey.toUpperCase();
@@ -2504,6 +2534,492 @@ ${sel}
   }
 };
 
+// plugins/eddy-plugin-jira/src/client/JiraKanbanView.ts
+function esc2(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function resolveJiraStatusPalette(status) {
+  const color = (status.colorName || "").toLowerCase().trim();
+  const cat = status.categoryKey;
+  if (color === "green" || color === "success" || cat === "done") {
+    return {
+      accent: "#22c55e",
+      softBg: "rgba(34, 197, 94, 0.10)",
+      border: "rgba(34, 197, 94, 0.35)",
+      badgeText: "#4ade80"
+    };
+  }
+  if (color === "yellow" || color === "inprogress" || color === "amber") {
+    return {
+      accent: "#f59e0b",
+      softBg: "rgba(245, 158, 11, 0.11)",
+      border: "rgba(245, 158, 11, 0.38)",
+      badgeText: "#fbbf24"
+    };
+  }
+  if (color === "blue" || color === "in-progress" || cat === "indeterminate") {
+    return {
+      accent: "#3b82f6",
+      softBg: "rgba(59, 130, 246, 0.11)",
+      border: "rgba(59, 130, 246, 0.38)",
+      badgeText: "#60a5fa"
+    };
+  }
+  if (color === "warm-red" || color === "red" || color === "crimson") {
+    return {
+      accent: "#ef4444",
+      softBg: "rgba(239, 68, 68, 0.11)",
+      border: "rgba(239, 68, 68, 0.38)",
+      badgeText: "#f87171"
+    };
+  }
+  if (color === "purple" || color === "violet" || color === "magenta") {
+    return {
+      accent: "#a855f7",
+      softBg: "rgba(168, 85, 247, 0.11)",
+      border: "rgba(168, 85, 247, 0.38)",
+      badgeText: "#c084fc"
+    };
+  }
+  if (color === "brown" || color === "orange") {
+    return {
+      accent: "#f97316",
+      softBg: "rgba(249, 115, 22, 0.11)",
+      border: "rgba(249, 115, 22, 0.38)",
+      badgeText: "#fb923c"
+    };
+  }
+  return {
+    accent: "#64748b",
+    softBg: "rgba(100, 116, 139, 0.12)",
+    border: "rgba(100, 116, 139, 0.35)",
+    badgeText: "#94a3b8"
+  };
+}
+function getInitials(name) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+function formatSecondsCompact(sec) {
+  if (!sec || sec <= 0) return "";
+  const hours = Math.floor(sec / 3600);
+  const mins = Math.round(sec % 3600 / 60);
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${mins}m`;
+}
+var JiraKanbanView = class {
+  container;
+  cb;
+  statuses = [];
+  boards = [];
+  selectedBoardId = null;
+  boardConfig = null;
+  boardSprints = [];
+  boardIssues = null;
+  boardLoading = false;
+  showEmptyColumns = false;
+  searchFilter = "";
+  draggingKey = null;
+  movingKeys = /* @__PURE__ */ new Set();
+  optimisticStatusByKey = /* @__PURE__ */ new Map();
+  unsub = null;
+  constructor(container, cb) {
+    this.container = container;
+    this.cb = cb;
+    try {
+      const saved = localStorage.getItem("eddy_jira_kanban_board_id");
+      if (saved && Number.isFinite(Number(saved)) && Number(saved) > 0) {
+        this.selectedBoardId = Number(saved);
+      }
+    } catch {
+    }
+    this.unsub = jiraClient.subscribe(() => {
+      if (this.selectedBoardId) {
+        void this.loadBoardData();
+      } else {
+        this.render();
+      }
+    });
+    void this.loadStatusesAndRender();
+  }
+  dispose() {
+    this.unsub?.();
+    this.unsub = null;
+  }
+  async loadStatusesAndRender() {
+    const st = jiraClient.getState();
+    const projectKey = st.filters.projectKey || st.status?.defaultProject || void 0;
+    const [statuses, boards] = await Promise.all([
+      jiraClient.fetchStatuses(projectKey).catch(() => []),
+      jiraClient.fetchBoards(projectKey).catch(() => [])
+    ]);
+    this.statuses = statuses;
+    this.boards = boards;
+    if (this.selectedBoardId) {
+      await this.loadBoardData();
+    } else {
+      this.render();
+    }
+  }
+  async loadBoardData() {
+    if (!this.selectedBoardId) {
+      this.boardConfig = null;
+      this.boardSprints = [];
+      this.boardIssues = null;
+      this.render();
+      return;
+    }
+    this.boardLoading = true;
+    this.render();
+    const st = jiraClient.getState();
+    try {
+      const [cfg, sprints, searchRes] = await Promise.all([
+        jiraClient.fetchBoardConfig(this.selectedBoardId).catch(() => null),
+        jiraClient.fetchBoardSprints(this.selectedBoardId).catch(() => []),
+        jiraClient.fetchBoardIssues(this.selectedBoardId, {
+          assignedToMe: st.filters.assignedToMe,
+          activeSprint: st.filters.activeSprint,
+          sprintId: st.filters.sprintId,
+          statusName: st.filters.statusName,
+          query: st.filters.query
+        })
+      ]);
+      this.boardConfig = cfg;
+      this.boardSprints = sprints;
+      this.boardIssues = searchRes.issues || [];
+    } catch (err) {
+      this.cb.onNotify(`Erro ao carregar quadro #${this.selectedBoardId}: ${err.message}`);
+      this.boardIssues = [];
+    } finally {
+      this.boardLoading = false;
+      this.render();
+    }
+  }
+  getEffectiveIssues(st) {
+    const source = this.selectedBoardId && this.boardIssues !== null ? this.boardIssues : st.issues;
+    const q = this.searchFilter.trim().toLowerCase();
+    return source.map((issue) => {
+      const opt = this.optimisticStatusByKey.get(issue.key);
+      return opt ? { ...issue, status: opt } : issue;
+    }).filter((issue) => {
+      if (!q) return true;
+      return issue.key.toLowerCase().includes(q) || issue.summary.toLowerCase().includes(q) || (issue.assignee?.displayName || "").toLowerCase().includes(q);
+    });
+  }
+  buildColumns(issues) {
+    if (this.selectedBoardId && this.boardConfig && this.boardConfig.columns.length > 0) {
+      const statusById = new Map(this.statuses.map((s) => [s.id, s]));
+      const cols = this.boardConfig.columns.map((col) => {
+        const matchedStatus = col.statusIds.map((id) => statusById.get(id)).find(Boolean);
+        const status = matchedStatus ? { ...matchedStatus, name: col.name } : { id: col.statusIds[0] || col.name, name: col.name, categoryKey: "indeterminate", categoryName: col.name };
+        return { status, statusIds: new Set(col.statusIds), items: [] };
+      });
+      for (const issue of issues) {
+        const target = cols.find((c) => c.statusIds.has(issue.status.id)) || cols.find((c) => c.status.name.toLowerCase() === issue.status.name.toLowerCase());
+        if (target) target.items.push(issue);
+      }
+      const mapped = cols.map(({ status, items }) => ({ status, items }));
+      if (this.showEmptyColumns) return mapped;
+      const nonEmpty2 = mapped.filter((c) => c.items.length > 0);
+      return nonEmpty2.length > 0 ? nonEmpty2 : mapped;
+    }
+    const map = /* @__PURE__ */ new Map();
+    for (const s of this.statuses) {
+      const k = s.name.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, { status: s, items: [] });
+      }
+    }
+    for (const issue of issues) {
+      const k = (issue.status?.name || "Unknown").toLowerCase();
+      let col = map.get(k);
+      if (!col) {
+        col = { status: issue.status, items: [] };
+        map.set(k, col);
+      }
+      col.items.push(issue);
+    }
+    const allCols = Array.from(map.values());
+    if (this.showEmptyColumns) return allCols;
+    const nonEmpty = allCols.filter((c) => c.items.length > 0);
+    return nonEmpty.length > 0 ? nonEmpty : allCols;
+  }
+  async handleDrop(issueKey, targetStatus) {
+    const st = jiraClient.getState();
+    const issue = st.issues.find((i) => i.key === issueKey);
+    if (!issue) return;
+    if (issue.status.name.toLowerCase() === targetStatus.name.toLowerCase()) return;
+    this.optimisticStatusByKey.set(issueKey, targetStatus);
+    this.movingKeys.add(issueKey);
+    this.render();
+    try {
+      await jiraClient.transitionIssue(issueKey, targetStatus.name);
+      this.optimisticStatusByKey.delete(issueKey);
+      this.cb.onNotify(`${issueKey} movido para "${targetStatus.name}".`);
+      void jiraClient.refreshIssues();
+    } catch (err) {
+      this.optimisticStatusByKey.delete(issueKey);
+      this.cb.onNotify(`N\xE3o foi poss\xEDvel mover ${issueKey} para "${targetStatus.name}": ${err.message}`);
+    } finally {
+      this.movingKeys.delete(issueKey);
+      this.render();
+    }
+  }
+  renderCard(issue, palette) {
+    const isMoving = this.movingKeys.has(issue.key);
+    const estimate = issue.timeTracking?.originalEstimate || "\u2014";
+    const ownerName = issue.assignee?.displayName || "Sem respons\xE1vel";
+    const ownerAvatar = issue.assignee?.avatarUrl ? `<img class="jk-avatar-img" src="${esc2(issue.assignee.avatarUrl)}" alt="${esc2(ownerName)}" />` : `<span class="jk-avatar-initials">${esc2(getInitials(issue.assignee?.displayName))}</span>`;
+    return `
+      <article
+        class="jk-card ${isMoving ? "jk-card-syncing" : ""}"
+        draggable="true"
+        data-issue-key="${esc2(issue.key)}"
+        data-issue-summary="${esc2(issue.summary)}"
+        style="--jk-card-accent:${palette.accent}"
+        title="Clique para abrir ${esc2(issue.key)} em uma nova aba ou arraste para mudar o status"
+      >
+        <div class="jk-card-top">
+          <span class="jk-card-key" style="background:${palette.softBg};color:${palette.badgeText};border-color:${palette.border}">
+            ${esc2(issue.key)}
+          </span>
+          <span class="jk-card-estimate" title="Original Estimate">
+            ${iconSvg("clock", 11)}
+            <span>${esc2(estimate)}</span>
+          </span>
+        </div>
+        <div class="jk-card-title">${esc2(issue.summary)}</div>
+        <div class="jk-card-footer">
+          <div class="jk-owner" title="Owner: ${esc2(ownerName)}">
+            ${ownerAvatar}
+            <span class="jk-owner-name">${esc2(ownerName)}</span>
+          </div>
+          ${isMoving ? '<span class="jk-sync-pill">Atualizando...</span>' : ""}
+        </div>
+      </article>
+    `;
+  }
+  render() {
+    const st = jiraClient.getState();
+    const issues = this.getEffectiveIssues(st);
+    const columns = this.buildColumns(issues);
+    const activeProject = st.filters.projectKey || "";
+    const activeStatusFilter = st.filters.statusName || "";
+    const sprintSelectValue = st.filters.sprintId ? `id:${st.filters.sprintId}` : st.filters.activeSprint ? "active" : "all";
+    this.container.innerHTML = `
+      <div class="jk-root">
+        <header class="jk-toolbar">
+          <div class="jk-toolbar-left">
+            <span class="jk-brand">${iconSvg("jira", 16)} <strong>Jira Kanban</strong></span>
+            <span class="jk-total-pill">${issues.length} ${issues.length === 1 ? "card" : "cards"}</span>
+            <div class="jk-scope-group" role="group" aria-label="Escopo de visualiza\xE7\xE3o">
+              <button type="button" class="jk-scope-btn ${st.filters.assignedToMe ? "active" : ""}" id="jk-scope-mine" title="Exibir apenas os meus Jiras (padr\xE3o)">Meus Jiras</button>
+              <button type="button" class="jk-scope-btn ${!st.filters.assignedToMe ? "active" : ""}" id="jk-scope-team" title="Exibir todos os Jiras da minha equipe/projeto">Minha Equipe</button>
+            </div>
+            <select id="jk-board-select" class="jk-select" title="Selecionar Quadro / Time oficial do Jira">
+              <option value="">Sem quadro (Por Projeto)</option>
+              ${this.boards.map(
+      (b) => `<option value="${b.id}" ${b.id === this.selectedBoardId ? "selected" : ""}>${esc2(b.name)} (${esc2(b.type)})</option>`
+    ).join("")}
+            </select>
+            <select id="jk-project-select" class="jk-select" title="Filtrar por projeto">
+              <option value="">Todos os projetos</option>
+              ${st.projects.map(
+      (p) => `<option value="${esc2(p.key)}" ${p.key === activeProject ? "selected" : ""}>${esc2(p.key)} \u2014 ${esc2(p.name)}</option>`
+    ).join("")}
+            </select>
+            <select id="jk-status-select" class="jk-select" title="Filtrar por status">
+              <option value="">Todos os status</option>
+              ${this.statuses.map(
+      (s) => `<option value="${esc2(s.name)}" ${s.name.toLowerCase() === activeStatusFilter.toLowerCase() ? "selected" : ""}>${esc2(s.name)}</option>`
+    ).join("")}
+            </select>
+            <select id="jk-sprint-select" class="jk-select" title="Filtrar por sprint">
+              <option value="all" ${sprintSelectValue === "all" ? "selected" : ""}>Todas as sprints</option>
+              <option value="active" ${sprintSelectValue === "active" ? "selected" : ""}>Sprint Ativa</option>
+              ${(this.selectedBoardId && this.boardSprints.length > 0 ? this.boardSprints : st.activeSprints).map(
+      (sp) => `<option value="id:${sp.id}" ${sprintSelectValue === `id:${sp.id}` ? "selected" : ""}>${esc2(sp.name)} (${esc2(sp.state)})</option>`
+    ).join("")}
+            </select>
+            <input
+              type="text"
+              id="jk-search-input"
+              class="jk-search"
+              placeholder="Filtrar por ID, t\xEDtulo ou owner..."
+              value="${esc2(this.searchFilter)}"
+            />
+          </div>
+          <div class="jk-toolbar-right">
+            <label class="jk-toggle">
+              <input type="checkbox" id="jk-empty-toggle" ${this.showEmptyColumns ? "checked" : ""} />
+              <span>Colunas vazias</span>
+            </label>
+            <button type="button" class="btn-secondary jk-btn" id="jk-refresh-btn" title="Sincronizar com Jira">
+              ${iconSvg("refresh", 13)} <span>Atualizar</span>
+            </button>
+            <button type="button" class="btn-primary jk-btn" id="jk-create-btn">
+              ${iconSvg("plus", 13)} <span>Nova Task</span>
+            </button>
+          </div>
+        </header>
+
+        ${st.error ? `<div class="jk-error-bar">${esc2(st.error)}</div>` : ""}
+
+        <div class="jk-board" id="jk-board">
+          ${columns.length === 0 ? `<div class="jk-empty-board">
+                  <strong>Nenhuma task encontrada para os filtros atuais.</strong>
+                  <p>Ajuste o projeto, desmarque "Minhas" ou clique em Atualizar.</p>
+                </div>` : columns.map(({ status, items }) => {
+      const palette = resolveJiraStatusPalette(status);
+      const totalSec = items.reduce((acc, it) => acc + (it.timeTracking?.originalEstimateSeconds || 0), 0);
+      const estTotal = formatSecondsCompact(totalSec);
+      return `
+                      <section
+                        class="jk-column"
+                        data-status-id="${esc2(status.id)}"
+                        data-status-name="${esc2(status.name)}"
+                        style="--jk-col-accent:${palette.accent};--jk-col-soft:${palette.softBg};--jk-col-border:${palette.border}"
+                      >
+                        <div class="jk-col-header">
+                          <div class="jk-col-title-wrap">
+                            <span class="jk-col-dot" style="background:${palette.accent}"></span>
+                            <h3 class="jk-col-title" title="${esc2(status.name)}">${esc2(status.name)}</h3>
+                            <span class="jk-col-count">${items.length}</span>
+                          </div>
+                          ${estTotal ? `<span class="jk-col-est" title="Soma de Original Estimate">${esc2(estTotal)}</span>` : ""}
+                        </div>
+                        <div class="jk-col-body" data-drop-status="${esc2(status.name)}">
+                          ${items.length === 0 ? '<div class="jk-col-empty">Solte um cart\xE3o aqui</div>' : items.map((item) => this.renderCard(item, palette)).join("")}
+                        </div>
+                      </section>
+                    `;
+    }).join("")}
+        </div>
+      </div>
+    `;
+    this.bindEvents(columns);
+  }
+  bindEvents(columns) {
+    this.container.querySelector("#jk-board-select")?.addEventListener("change", (e) => {
+      const raw = e.target.value;
+      this.selectedBoardId = raw ? Number(raw) : null;
+      try {
+        if (this.selectedBoardId) localStorage.setItem("eddy_jira_kanban_board_id", String(this.selectedBoardId));
+        else localStorage.removeItem("eddy_jira_kanban_board_id");
+      } catch {
+      }
+      void this.loadBoardData();
+    });
+    this.container.querySelector("#jk-project-select")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      jiraClient.setFilters({ projectKey: val }, true);
+      void this.loadStatusesAndRender();
+    });
+    const searchInput = this.container.querySelector("#jk-search-input");
+    searchInput?.addEventListener("input", () => {
+      this.searchFilter = searchInput.value;
+      const pos = searchInput.selectionStart ?? this.searchFilter.length;
+      this.render();
+      const restored = this.container.querySelector("#jk-search-input");
+      if (restored) {
+        restored.focus();
+        restored.setSelectionRange(pos, pos);
+      }
+    });
+    this.container.querySelector("#jk-scope-mine")?.addEventListener("click", () => {
+      jiraClient.setFilters({ assignedToMe: true, teamScope: false, customJql: "" }, true);
+    });
+    this.container.querySelector("#jk-scope-team")?.addEventListener("click", () => {
+      const cur = jiraClient.getState();
+      const firstIssue = cur.issues[0];
+      const inferredProject = cur.filters.projectKey || cur.status?.defaultProject || firstIssue?.project?.key || firstIssue?.projectKey || "";
+      jiraClient.setFilters(
+        { assignedToMe: false, teamScope: true, projectKey: inferredProject, customJql: "" },
+        true
+      );
+    });
+    this.container.querySelector("#jk-status-select")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      jiraClient.setFilters({ statusName: val || void 0 }, true);
+    });
+    this.container.querySelector("#jk-sprint-select")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val === "active") {
+        jiraClient.setFilters({ activeSprint: true, sprintId: void 0 }, true);
+      } else if (val.startsWith("id:")) {
+        const id = Number(val.slice(3));
+        jiraClient.setFilters({ activeSprint: false, sprintId: Number.isFinite(id) ? id : void 0 }, true);
+      } else {
+        jiraClient.setFilters({ activeSprint: false, sprintId: void 0 }, true);
+      }
+    });
+    this.container.querySelector("#jk-empty-toggle")?.addEventListener("change", (e) => {
+      this.showEmptyColumns = e.target.checked;
+      this.render();
+    });
+    this.container.querySelector("#jk-refresh-btn")?.addEventListener("click", async () => {
+      await jiraClient.refreshIssues();
+      await this.loadStatusesAndRender();
+    });
+    this.container.querySelector("#jk-create-btn")?.addEventListener("click", () => {
+      const proj = jiraClient.getState().filters.projectKey || void 0;
+      this.cb.onCreateTask(proj);
+    });
+    let didDrag = false;
+    this.container.querySelectorAll(".jk-card").forEach((card) => {
+      const key = card.dataset.issueKey;
+      const summary = card.dataset.issueSummary || "";
+      card.addEventListener("dragstart", (e) => {
+        didDrag = true;
+        this.draggingKey = key;
+        card.classList.add("jk-dragging");
+        e.dataTransfer?.setData("text/plain", key);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+      });
+      card.addEventListener("dragend", () => {
+        this.draggingKey = null;
+        card.classList.remove("jk-dragging");
+        this.container.querySelectorAll(".jk-column.jk-drop-over").forEach((el) => el.classList.remove("jk-drop-over"));
+        window.setTimeout(() => {
+          didDrag = false;
+        }, 50);
+      });
+      card.addEventListener("click", () => {
+        if (didDrag) return;
+        this.cb.onOpenIssue(key, summary);
+      });
+    });
+    const statusByName = new Map(columns.map((c) => [c.status.name.toLowerCase(), c.status]));
+    this.container.querySelectorAll(".jk-column").forEach((colEl) => {
+      const targetName = (colEl.dataset.statusName || "").toLowerCase();
+      colEl.addEventListener("dragover", (e) => {
+        if (!this.draggingKey) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        colEl.classList.add("jk-drop-over");
+      });
+      colEl.addEventListener("dragleave", (e) => {
+        if (!colEl.contains(e.relatedTarget)) {
+          colEl.classList.remove("jk-drop-over");
+        }
+      });
+      colEl.addEventListener("drop", (e) => {
+        e.preventDefault();
+        colEl.classList.remove("jk-drop-over");
+        const key = e.dataTransfer?.getData("text/plain") || this.draggingKey;
+        const targetStatus = statusByName.get(targetName);
+        if (key && targetStatus) {
+          void this.handleDrop(key, targetStatus);
+        }
+      });
+    });
+  }
+};
+
 // plugins/eddy-plugin-jira/src/client/JiraSettingsTab.ts
 function escapeAttr2(s) {
   return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -3186,6 +3702,9 @@ var JiraSidebar = class {
         <div class="jira-sb-header">
           <span class="jira-sb-title">MY TASKS</span>
           <div class="jira-sb-actions">
+            <button type="button" class="jira-sb-icon-btn" id="jira-sb-kanban" title="Open Jira Kanban Board">
+              ${iconSvg("layers", 13)}
+            </button>
             <button type="button" class="jira-sb-create-btn" id="jira-sb-create" ${canCreate ? "" : "disabled"} title="${canCreate ? "Create a new Jira task" : "Create Task (requires CREATE_ISSUES permission & write actions enabled)"}">
               ${iconSvg("plus", 11)}<span>Create Task</span>
             </button>
@@ -3237,6 +3756,7 @@ var JiraSidebar = class {
         this.searchInputEl.setSelectionRange(selectionStart, selectionStart);
       }
     }
+    this.container.querySelector("#jira-sb-kanban")?.addEventListener("click", () => this.callbacks.onOpenKanban?.());
     this.container.querySelector("#jira-sb-create")?.addEventListener("click", () => this.callbacks.onCreateTask());
     this.container.querySelector("#jira-sb-settings")?.addEventListener("click", () => this.callbacks.onOpenSettings());
     this.container.querySelector("#jira-sb-open-settings")?.addEventListener("click", () => this.callbacks.onOpenSettings());
@@ -3432,6 +3952,23 @@ function activate(ctx) {
     handleRef = handle;
     if (viewRef) openIssueViews.set(key, { view: viewRef, handle });
   };
+  const openKanbanTab = () => {
+    ctx.ui.openViewTab({
+      id: "kanban",
+      title: "Jira Kanban",
+      icon: "jira",
+      render: (container) => {
+        container.classList.add("jira-kanban-view-host");
+        new JiraKanbanView(container, {
+          onOpenIssue: (key, summary) => openIssueTab(key, summary),
+          onCreateTask: (projectKey) => {
+            void modals.openCreateTaskModal(projectKey);
+          },
+          onNotify: (msg) => ctx.ui.notify(msg)
+        });
+      }
+    });
+  };
   const sidebarTab = ctx.ui.registerSidebarTab({
     id: "tasks",
     title: "Jira",
@@ -3443,6 +3980,7 @@ function activate(ctx) {
       mount.appendChild(inner);
       const sidebar = new JiraSidebar(inner, {
         onOpenIssue: (issue) => openIssueTab(issue.key, issue.summary),
+        onOpenKanban: () => openKanbanTab(),
         onCreateTask: () => {
           void modals.openCreateTaskModal();
         },
@@ -3544,6 +4082,11 @@ function activate(ctx) {
     title: "Jira: Toggle Jira Tasks Sidebar",
     shortcut: "Ctrl+Shift+J",
     run: () => sidebarTab.activate()
+  });
+  ctx.ui.registerCommand({
+    id: "kanban",
+    title: "Jira: Open Kanban Board",
+    run: () => openKanbanTab()
   });
   ctx.ui.registerCommand({
     id: "create",

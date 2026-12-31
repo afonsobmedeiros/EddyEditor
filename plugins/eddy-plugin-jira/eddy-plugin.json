@@ -1,7 +1,7 @@
 {
   "id": "jira",
   "name": "Jira Integration & AI Workflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Full Jira Server/Cloud integration with sidebar, rich issue tabs, Original Estimate, Log Work, encrypted PAT vault, eddy jira CLI, customizable AI Insights/Develop workflow, and extension slots for dependent plugins.",
   "author": "Eddy Editor",
   "icon": "jira",
@@ -25,6 +25,10 @@
         "id": "jira.toggle",
         "title": "Jira: Toggle Jira Tasks Sidebar",
         "shortcut": "Ctrl+Shift+J"
+      },
+      {
+        "id": "jira.kanban",
+        "title": "Jira: Open Kanban Board"
       },
       {
         "id": "jira.create",

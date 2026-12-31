@@ -188,12 +188,12 @@ export class TabBar {
   }
 
   private syncTabNode(entry: TabNodeEntry, tab: OpenTab, isActive: boolean) {
-    const isJira = tab.kind === 'jira';
     const isPlugin = tab.kind === 'plugin';
     const isSettings = tab.kind === 'settings';
     const isGitDiff = tab.kind === 'git-diff';
     const isMerge = tab.kind === 'merge';
-    const gitFile = isJira || isPlugin || isSettings || isGitDiff || isMerge ? undefined : this.gitStatusByPath.get(tab.path);
+    const isGitRepo = tab.kind === 'git-repo';
+    const gitFile = isPlugin || isSettings || isGitDiff || isMerge || isGitRepo ? undefined : this.gitStatusByPath.get(tab.path);
     const gitPres = gitFile ? tabGitClass(gitFile) : null;
 
     const metaSig = `${tab.kind || 'file'}|${tab.name}|${tab.pluginIcon || ''}|${tab.gitDiffPath || ''}|${tab.isPreview ? 1 : 0}|${tab.dirty ? 1 : 0}|${gitPres ? `${gitPres.cls}:${gitPres.code}` : ''}`;
@@ -202,7 +202,10 @@ export class TabBar {
       const prevKindIcon = entry.metaSig.split('|').slice(0, 3).join('|');
       const nextKindIcon = `${tab.kind || 'file'}|${tab.name}|${tab.pluginIcon || ''}`;
       if (prevKindIcon !== nextKindIcon || !entry.metaSig) {
-        if (isJira) {
+        if (isGitRepo) {
+          entry.badgeEl.style.color = '#60a5fa';
+          entry.badgeEl.innerHTML = iconSvg('gitBranch', 14);
+        } else if (false) {
           entry.badgeEl.innerHTML = iconSvg('jira', 13);
           entry.badgeEl.style.color = '#3b82f6';
         } else if (isPlugin) {
@@ -228,11 +231,11 @@ export class TabBar {
 
       entry.el.className =
         'tab-item' +
-        (isJira ? ' jira-tab' : '') +
         (isPlugin ? ' plugin-tab' : '') +
         (isSettings ? ' settings-tab' : '') +
         (isGitDiff ? ' git-diff-tab' : '') +
         (isMerge ? ' git-diff-tab' : '') +
+        (isGitRepo ? ' git-diff-tab' : '') +
         (gitPres ? ` git-st-${gitPres.cls}` : '') +
         (tab.isPreview ? ' preview' : '') +
         (isActive ? ' active' : '');
@@ -241,7 +244,7 @@ export class TabBar {
         ? `Git Diff: ${tab.gitDiffPath || tab.name}`
         : isMerge
           ? `Merge Conflict Resolver: ${tab.gitDiffPath || tab.name}`
-          : isJira || isPlugin || isSettings
+          : isPlugin || isSettings || isGitRepo
           ? tab.name
           : gitPres
             ? `${tab.path} — ${gitPres.label}`
@@ -413,15 +416,8 @@ export class TabBar {
       menu.appendChild(sep);
     };
 
-    if (tab.kind === 'jira' && tab.jiraKey) {
-      if (this.callbacks.onOpenJiraInBrowser) {
-        add('externalLink', 'Open in Browser', () => this.callbacks.onOpenJiraInBrowser!(tab.jiraKey!));
-      }
-      add('copy', 'Copy Issue Key', () => {
-        void navigator.clipboard.writeText(tab.jiraKey!);
-      });
-    } else if (tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge') {
-      // Plugin / Settings / Git Diff / Merge custom view tab — Close actions added below
+    if (tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge' || tab.kind === 'git-repo') {
+      // Plugin / Settings / Git Diff / Merge / Git Repo custom view tab — Close actions added below
     } else {
       if (tab.isPreview) add('pin', 'Pin Tab', () => this.callbacks.onPin(tab.path));
       if (this.callbacks.onOpenToSide) add('split', 'Open to the Side', () => this.callbacks.onOpenToSide!(tab.path));

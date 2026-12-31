@@ -58,6 +58,7 @@ export interface GitSidebarCallbacks {
   onOpenFile: (path: string) => void;
   onOpenDiff: (filePath: string, staged: boolean, workspacePath?: string) => void;
   onOpenMerge?: (filePath: string) => void;
+  onOpenRepository?: () => void;
   onQuickAcceptMerge?: (filePath: string, side: 'x' | 'y') => void;
   onNotify: (msg: string) => void;
   onWorkspaceMutated: () => void;
@@ -68,10 +69,13 @@ export class GitSidebar {
   private modals: GitModals;
   private cb: GitSidebarCallbacks;
   private commitDraft = '';
+  private amendChecked = false;
+  private recentPushedBranch: string | null = null;
   private collapsedSections: Record<string, boolean> = {
     ops: false,
     staged: false,
     changes: false,
+    stashes: true,
     notTracked: true,
     history: true,
   };
@@ -263,9 +267,23 @@ export class GitSidebar {
           <strong>Not a Git repository</strong>
           <p>This folder is not currently tracked by Git. Initialize a repository to track changes, stage, commit, and sync.</p>
           <button type="button" class="btn-primary" id="git-btn-init">Initialize Git Repository</button>
+          <button type="button" class="btn-secondary" id="git-btn-clone-empty" style="margin-top:6px">Clone Repository...</button>
         </div>
       `;
       this.root.querySelector('#git-btn-refresh')?.addEventListener('click', () => void gitClient.refreshAll());
+      this.root.querySelector('#git-btn-clone-empty')?.addEventListener('click', async () => {
+        const url = window.prompt('Repository URL (HTTPS or SSH):');
+        if (!url) return;
+        const dir = window.prompt('Target folder name:', url.split('/').pop()?.replace(/\.git$/, '') || 'repo');
+        if (!dir) return;
+        try {
+          const res = await gitClient.cloneRepo(url, dir);
+          this.cb.onNotify(`Git: ${res.summary}`);
+          this.cb.onWorkspaceMutated();
+        } catch (err) {
+          this.cb.onNotify(`Clone failed: ${(err as Error).message}`);
+        }
+      });
       this.root.querySelector('#git-btn-init')?.addEventListener('click', async () => {
         try {
           const res = await gitClient.initRepo('main');
@@ -280,8 +298,9 @@ export class GitSidebar {
 
     const useRepoPath = s.isSubdirectory && st.repoScope === 'repo';
     const scopedFiles = s.isSubdirectory && st.repoScope === 'workspace' ? s.files.filter((f) => f.inWorkspace) : s.files;
+    const conflictedFiles = scopedFiles.filter((f) => f.conflicted);
     const stagedFiles = scopedFiles.filter((f) => f.staged);
-    const workingFilesAll = scopedFiles.filter((f) => f.unstaged || f.untracked || f.conflicted);
+    const workingFilesAll = scopedFiles.filter((f) => (f.unstaged || f.untracked) && !f.conflicted);
     const workingTrackedCount = workingFilesAll.filter((f) => f.tracked).length;
     const workingUntrackedCount = workingFilesAll.filter((f) => f.untracked).length;
     const workingFiles = workingFilesAll.filter((f) => {
@@ -302,20 +321,59 @@ export class GitSidebar {
       </div>`
       : '';
 
+    const activeFlowOp = s.inRebase
+      ? 'rebase'
+      : s.inMerge
+        ? 'merge'
+        : s.inCherryPick
+          ? 'cherry-pick'
+          : s.inRevert
+            ? 'revert'
+            : null;
+    const activeFlowLabel = s.inRebase
+      ? 'Rebase in progress'
+      : s.inMerge
+        ? 'Merge in progress'
+        : s.inCherryPick
+          ? 'Cherry-pick in progress'
+          : s.inRevert
+            ? 'Revert in progress'
+            : '';
+
     const inProgressBanner =
-      s.inMerge || s.inRebase || s.inRevert
+      activeFlowOp || conflictedFiles.length > 0
         ? `
       <div class="git-conflict-banner">
         <div class="git-conflict-title">
           ${iconSvg('alertTriangle', 13)}
-          <span>${s.inRebase ? 'Rebase in progress' : s.inMerge ? 'Merge in progress' : 'Revert in progress'}</span>
+          <span>${activeFlowLabel || 'Merge Conflicts Detected'}${conflictedFiles.length > 0 ? ` · ${conflictedFiles.length} unmerged` : ' · Ready to continue'}</span>
         </div>
-        <div class="git-conflict-actions">
-          <button type="button" class="git-tiny-btn" data-flow-op="${s.inRebase ? 'rebase' : s.inMerge ? 'merge' : 'revert'}" data-flow-act="continue">Continue</button>
-          ${s.inRebase ? '<button type="button" class="git-tiny-btn" data-flow-op="rebase" data-flow-act="skip">Skip</button>' : ''}
-          <button type="button" class="git-tiny-btn danger" data-flow-op="${s.inRebase ? 'rebase' : s.inMerge ? 'merge' : 'revert'}" data-flow-act="abort">Abort</button>
-        </div>
+        ${
+          activeFlowOp
+            ? `<div class="git-conflict-actions">
+                <button type="button" class="git-tiny-btn" data-flow-op="${activeFlowOp}" data-flow-act="continue" ${conflictedFiles.length > 0 ? 'title="Resolve all conflicts before continuing"' : ''}>Continue</button>
+                ${s.inRebase || s.inCherryPick ? `<button type="button" class="git-tiny-btn" data-flow-op="${activeFlowOp}" data-flow-act="skip">Skip</button>` : ''}
+                <button type="button" class="git-tiny-btn danger" data-flow-op="${activeFlowOp}" data-flow-act="abort">Abort</button>
+              </div>`
+            : ''
+        }
       </div>`
+        : '';
+
+    const unmergedSectionHtml =
+      conflictedFiles.length > 0
+        ? `
+        <div class="git-section git-section-unmerged">
+          <div class="git-section-hdr" data-git-sec="unmerged">
+            <span style="color:#fbbf24">${this.collapsedSections.unmerged ? '▸' : '▾'} Unmerged Changes</span>
+            <span class="git-section-right">
+              <span class="git-count-pill conflict">${conflictedFiles.length}</span>
+            </span>
+          </div>
+          <div class="git-section-body ${this.collapsedSections.unmerged ? 'hidden' : ''}">
+            ${this.renderFilesCollection(conflictedFiles, false, st.viewMode, 'unmerged', useRepoPath)}
+          </div>
+        </div>`
         : '';
 
     const sidebarGroups = GIT_OPERATION_GROUPS.filter((grp) => grp.id !== 'stage-commit');
@@ -386,6 +444,11 @@ export class GitSidebar {
           ${s.behind > 0 ? `<span class="git-sync-chip down" title="${s.behind} commit(s) behind">↓${s.behind}</span>` : ''}
         </button>
         <div class="git-header-actions">
+          <button type="button" class="git-mini-icon-btn" id="git-btn-quick-fetch" title="Fetch (--all --prune)">${iconSvg('download', 13)}</button>
+          <button type="button" class="git-mini-icon-btn" id="git-btn-quick-pull" title="Pull (${s.behind} incoming)">↓</button>
+          <button type="button" class="git-mini-icon-btn" id="git-btn-quick-push" title="Push (${s.ahead} outgoing)">↑</button>
+          <button type="button" class="git-mini-icon-btn" id="git-btn-quick-sync" title="Sync (Pull then Push)">⇅</button>
+          <button type="button" class="git-mini-icon-btn" id="git-btn-open-repo" title="Open Git Repository Window (Graph, Branches, PRs/MRs, Settings)">${iconSvg('gitBranch', 13)}</button>
           <button type="button" class="git-mini-icon-btn ${st.viewMode === 'tree' ? 'active' : ''}" id="git-btn-viewmode" title="Toggle Tree / Flat List view">${iconSvg('listTree', 13)}</button>
           <button type="button" class="git-mini-icon-btn ${st.loading ? 'spinning' : ''}" id="git-btn-refresh" title="Refresh Git status">${iconSvg('refresh', 13)}</button>
         </div>
@@ -393,16 +456,35 @@ export class GitSidebar {
 
       ${monorepoBar}
       ${inProgressBanner}
+      ${
+        this.recentPushedBranch && this.recentPushedBranch !== 'main' && this.recentPushedBranch !== 'master'
+          ? `<div class="git-conflict-banner" style="border-color:rgba(96,165,250,0.45);background:rgba(59,130,246,0.1)">
+              <div class="git-conflict-title"><span>Pushed <strong>${esc(this.recentPushedBranch)}</strong></span></div>
+              <div class="git-conflict-actions">
+                <button type="button" class="git-tiny-btn" id="git-btn-banner-pr">Create PR / MR</button>
+                <button type="button" class="git-tiny-btn" id="git-btn-banner-dismiss">×</button>
+              </div>
+            </div>`
+          : ''
+      }
 
       <div class="git-quick-commit">
         <textarea id="git-quick-commit-msg" class="git-commit-input" rows="2" placeholder="Commit message (Ctrl+Enter to commit)...">${esc(this.commitDraft)}</textarea>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--fg-muted);margin:4px 0">
+          <input type="checkbox" id="git-chk-amend" ${this.amendChecked ? 'checked' : ''} />
+          <span>Amend previous commit</span>
+        </label>
         <div class="git-quick-commit-bar">
           <button type="button" class="btn-primary git-commit-main-btn" id="git-btn-quick-commit" title="Commit staged changes (stages all if index is empty when confirmed)">
             ${iconSvg('check', 13)}<span>Commit</span>
           </button>
+          <button type="button" class="btn-secondary git-commit-sec-btn" id="git-btn-commit-push" title="Commit and Push to remote">
+            Commit &amp; Push
+          </button>
           <button type="button" class="btn-secondary git-commit-sec-btn" data-git-op="amend" title="Amend the most recent commit with new changes or message">
             Amend
           </button>
+          <button type="button" class="git-mini-icon-btn" id="git-btn-quick-stash" title="Stash All (including untracked)">${iconSvg('layers', 13)}</button>
           <button type="button" class="git-mini-icon-btn" data-git-op="commit" title="Commit with full options (-a, --signoff, --no-verify, body...)">
             ${iconSvg('settings', 13)}
           </button>
@@ -410,6 +492,7 @@ export class GitSidebar {
       </div>
 
       <div class="git-scroll-body">
+        ${unmergedSectionHtml}
         <div class="git-section">
           <div class="git-section-hdr" data-git-sec="ops">
             <span>${this.collapsedSections.ops ? '▸' : '▾'} Operations</span>
@@ -462,6 +545,38 @@ export class GitSidebar {
         ${this.renderGhostSection(st)}
 
         <div class="git-section">
+          <div class="git-section-hdr" data-git-sec="stashes">
+            <span>${this.collapsedSections.stashes ? '▸' : '▾'} Stashes</span>
+            <span class="git-section-right">
+              <span class="git-count-pill">${st.stashes.length}</span>
+              <button type="button" class="git-mini-icon-btn" id="git-btn-stash-push" title="Stash current changes (git stash push -u)">${iconSvg('plus', 12)}</button>
+            </span>
+          </div>
+          <div class="git-section-body ${this.collapsedSections.stashes ? 'hidden' : ''}">
+            ${
+              st.stashes.length === 0
+                ? '<div class="git-empty-inline">No stashes saved.</div>'
+                : st.stashes
+                    .map(
+                      (sh) => `
+                        <div class="git-commit-row git-stash-row" data-stash-ref="${esc(sh.ref)}" data-stash-msg="${esc(sh.message)}" data-stash-date="${esc(sh.date)}" style="cursor:pointer" title="${esc(`${sh.ref}\n${sh.message}\n${sh.date}\nClick to inspect • Right-click for actions`)}">
+                          <div class="git-commit-top">
+                            <code class="git-commit-hash">${esc(sh.ref)}</code>
+                            <span class="git-commit-subj">${esc(sh.message)}</span>
+                          </div>
+                          <div class="git-commit-meta">
+                            <span>${esc(sh.date)}</span>
+                            <span style="font-size:10.5px;color:var(--fg-dim)">Click / Right-click</span>
+                          </div>
+                        </div>
+                      `,
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+
+        <div class="git-section">
           <div class="git-section-hdr" data-git-sec="history">
             <span>${this.collapsedSections.history ? '▸' : '▾'} Recent Commits</span>
             <span class="git-count-pill">${st.commits.length}</span>
@@ -478,6 +593,92 @@ export class GitSidebar {
 
   private bindEvents(st: GitStoreState) {
     this.root.querySelector('#git-btn-refresh')?.addEventListener('click', () => void gitClient.refreshAll());
+    this.root.querySelector('#git-btn-quick-fetch')?.addEventListener('click', async () => {
+      try {
+        const res = await gitClient.runOperation('fetch', { all: true, prune: true });
+        this.cb.onNotify(`Git: ${res.summary}`);
+      } catch (err) {
+        this.cb.onNotify(`Fetch failed: ${(err as Error).message}`);
+      }
+    });
+    this.root.querySelector('#git-btn-quick-pull')?.addEventListener('click', async () => {
+      try {
+        const res = await gitClient.runOperation('pull', {});
+        this.cb.onNotify(`Git: ${res.summary}`);
+        this.cb.onWorkspaceMutated();
+      } catch (err) {
+        this.cb.onNotify(`Pull failed: ${(err as Error).message}`);
+      }
+    });
+    this.root.querySelector('#git-btn-quick-push')?.addEventListener('click', async () => {
+      try {
+        const res = await gitClient.runOperation('push', {});
+        this.recentPushedBranch = st.status.branch || null;
+        this.cb.onNotify(`Git: ${res.summary}`);
+        this.render(gitClient.get());
+      } catch (err) {
+        this.cb.onNotify(`Push failed: ${(err as Error).message}`);
+      }
+    });
+    this.root.querySelector('#git-btn-quick-sync')?.addEventListener('click', async () => {
+      try {
+        const pullRes = await gitClient.runOperation('pull', {});
+        this.cb.onNotify(`Git: ${pullRes.summary}`);
+        const pushRes = await gitClient.runOperation('push', {});
+        this.recentPushedBranch = st.status.branch || null;
+        this.cb.onNotify(`Git: ${pushRes.summary}`);
+        this.cb.onWorkspaceMutated();
+      } catch (err) {
+        this.cb.onNotify(`Sync failed: ${(err as Error).message}`);
+      }
+    });
+    this.root.querySelector('#git-btn-banner-pr')?.addEventListener('click', () => {
+      this.recentPushedBranch = null;
+      this.cb.onOpenRepository?.();
+    });
+    this.root.querySelector('#git-btn-banner-dismiss')?.addEventListener('click', () => {
+      this.recentPushedBranch = null;
+      this.render(gitClient.get());
+    });
+    this.root.querySelector<HTMLInputElement>('#git-chk-amend')?.addEventListener('change', (e) => {
+      this.amendChecked = (e.target as HTMLInputElement).checked;
+      if (this.amendChecked && !this.commitDraft.trim() && st.status.lastCommit?.subject) {
+        this.commitDraft = st.status.lastCommit.subject;
+        const ta = this.root.querySelector<HTMLTextAreaElement>('#git-quick-commit-msg');
+        if (ta) ta.value = this.commitDraft;
+      }
+    });
+    this.root.querySelector('#git-btn-open-repo')?.addEventListener('click', () => {
+      this.cb.onOpenRepository?.();
+    });
+    this.root.querySelector('#git-btn-quick-stash')?.addEventListener('click', async () => {
+      try {
+        const msg = (this.root.querySelector<HTMLTextAreaElement>('#git-quick-commit-msg')?.value || '').trim();
+        const res = await gitClient.pushStash(msg, true);
+        this.cb.onNotify(`Git: ${res.summary}`);
+        this.cb.onWorkspaceMutated();
+      } catch (err) {
+        this.cb.onNotify(`Stash failed: ${(err as Error).message}`);
+      }
+    });
+    this.root.querySelector('#git-btn-commit-push')?.addEventListener('click', async () => {
+      const msg = (this.root.querySelector<HTMLTextAreaElement>('#git-quick-commit-msg')?.value || '').trim();
+      if (!msg) {
+        this.cb.onNotify('Enter a commit message first.');
+        return;
+      }
+      try {
+        const hasStaged = st.status.stagedCount > 0;
+        const cRes = await gitClient.runOperation('commit', { message: msg, all: !hasStaged });
+        this.commitDraft = '';
+        this.cb.onNotify(`Git: ${cRes.summary}`);
+        const pRes = await gitClient.runOperation('push', {});
+        this.cb.onNotify(`Git: ${pRes.summary}`);
+        this.cb.onWorkspaceMutated();
+      } catch (err) {
+        this.cb.onNotify(`Commit & Push failed: ${(err as Error).message}`);
+      }
+    });
     this.root.querySelector('#git-btn-branch')?.addEventListener('click', () => void this.modals.openBranchModal());
     this.root.querySelector('#git-btn-viewmode')?.addEventListener('click', () => {
       gitClient.set({ viewMode: st.viewMode === 'tree' ? 'list' : 'tree' });
@@ -711,6 +912,250 @@ export class GitSidebar {
         void this.modals.openOperation('reset', { target: btn.dataset.commitReset || '' });
       });
     });
+    this.root.querySelector('#git-btn-stash-push')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const msg = window.prompt('Stash message (optional):', '');
+      if (msg === null) return;
+      try {
+        const res = await gitClient.pushStash(msg, true);
+        this.cb.onNotify(res.summary);
+        this.cb.onWorkspaceMutated();
+      } catch (err) {
+        this.cb.onNotify((err as Error).message);
+      }
+    });
+
+    const openStashInspector = async (ref: string, message: string, date: string) => {
+      const backdrop = document.getElementById('modal-backdrop');
+      if (!backdrop) return;
+
+      const close = () => {
+        backdrop.classList.add('hidden');
+        backdrop.innerHTML = '';
+      };
+
+      const renderDiffHtml = (diffText: string) => {
+        if (!diffText.trim()) {
+          return '<span style="color:var(--fg-dim)">No diff preview available for this file.</span>';
+        }
+        return diffText
+          .split(/\r?\n/)
+          .map((line) => {
+            const safe = esc(line);
+            if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) {
+              return `<span style="color:var(--fg-muted);font-weight:600;display:block">${safe}</span>`;
+            }
+            if (line.startsWith('@@')) return `<span style="color:var(--accent);display:block">${safe}</span>`;
+            if (line.startsWith('+')) return `<span style="color:#4ade80;background:rgba(74,222,128,0.08);display:block">${safe}</span>`;
+            if (line.startsWith('-')) return `<span style="color:#f87171;background:rgba(248,113,113,0.08);display:block">${safe}</span>`;
+            return `<span style="display:block">${safe}</span>`;
+          })
+          .join('');
+      };
+
+      backdrop.innerHTML = `
+        <div class="modal-card" style="width:min(860px, 95vw)">
+          <div class="modal-header">
+            <span>Stash Details — <code>${esc(ref)}</code></span>
+            <button type="button" class="icon-btn" id="stash-m-close">✕</button>
+          </div>
+          <div class="modal-body" style="color:var(--fg-muted);font-size:12px">Loading stash files and diff...</div>
+        </div>
+      `;
+      backdrop.classList.remove('hidden');
+      backdrop.querySelector('#stash-m-close')?.addEventListener('click', close);
+
+      try {
+        const detail = await gitClient.getStashDetail(ref);
+        let selectedPath = detail.files[0]?.path || '';
+
+        const renderInspector = () => {
+          const activeFile = detail.files.find((f) => f.path === selectedPath) || detail.files[0];
+          const filesHtml = detail.files.length
+            ? detail.files
+                .map(
+                  (f) => `
+                    <div class="git-commit-row" data-stash-file-select="${esc(f.path)}" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;${f.path === selectedPath ? 'border-color:var(--accent);background:rgba(97,175,239,0.09)' : ''}">
+                      <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
+                        <code style="font-size:10.5px;color:var(--accent)">${esc(f.status)}</code>
+                        <span style="font-family:var(--font-mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.path)}">${esc(f.path)}</span>
+                      </div>
+                      <button type="button" class="btn" data-stash-apply-file="${esc(f.path)}" style="height:22px;padding:0 8px;font-size:11px" title="Apply only this file from ${esc(ref)} (git checkout ${esc(ref)} -- file)">Apply File</button>
+                    </div>
+                  `,
+                )
+                .join('')
+            : '<div style="font-size:12px;color:var(--fg-dim);padding:8px">No files found in this stash.</div>';
+
+          backdrop.innerHTML = `
+            <div class="modal-card" style="width:min(920px, 95vw);max-height:88vh;display:flex;flex-direction:column">
+              <div class="modal-header">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                  <code class="git-commit-hash">${esc(ref)}</code>
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(message)}</span>
+                  <span style="font-size:11px;color:var(--fg-dim)">${esc(date)}</span>
+                </div>
+                <button type="button" class="icon-btn" id="stash-m-close">✕</button>
+              </div>
+              <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;overflow:hidden">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <span style="font-size:11.5px;color:var(--fg-muted)">${detail.files.length} file(s) &bull; Click a file to preview diff or use <strong>Apply File</strong> to restore a single file.</span>
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="btn" id="stash-m-apply-all">Apply All</button>
+                    <button type="button" class="btn btn-primary" id="stash-m-pop-all">Pop All</button>
+                    <button type="button" class="btn" id="stash-m-drop" style="color:#f87171">Drop</button>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:minmax(220px, 310px) 1fr;gap:10px;min-height:320px;max-height:58vh;overflow:hidden">
+                  <div style="overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">
+                    ${filesHtml}
+                  </div>
+                  <pre style="margin:0;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:10px;background:var(--bg-app);font-family:var(--font-mono);font-size:11.5px;line-height:1.45;white-space:pre">${renderDiffHtml(activeFile?.diff || detail.fullDiff)}</pre>
+                </div>
+              </div>
+              <div class="modal-footer">
+                <span style="font-size:11px;color:var(--fg-dim)">Note: Git supports single-file Apply; Pop always applies &amp; removes the entire stash.</span>
+                <button type="button" class="btn" id="stash-m-done">Close</button>
+              </div>
+            </div>
+          `;
+
+          backdrop.querySelector('#stash-m-close')?.addEventListener('click', close);
+          backdrop.querySelector('#stash-m-done')?.addEventListener('click', close);
+          backdrop.querySelector('#stash-m-apply-all')?.addEventListener('click', async () => {
+            try {
+              const res = await gitClient.applyStash(ref);
+              this.cb.onNotify(res.summary);
+              this.cb.onWorkspaceMutated();
+              close();
+            } catch (err) {
+              this.cb.onNotify((err as Error).message);
+            }
+          });
+          backdrop.querySelector('#stash-m-pop-all')?.addEventListener('click', async () => {
+            try {
+              const res = await gitClient.popStash(ref);
+              this.cb.onNotify(res.summary);
+              this.cb.onWorkspaceMutated();
+              close();
+            } catch (err) {
+              this.cb.onNotify((err as Error).message);
+            }
+          });
+          backdrop.querySelector('#stash-m-drop')?.addEventListener('click', async () => {
+            if (!window.confirm(`Drop ${ref}?`)) return;
+            try {
+              const res = await gitClient.dropStash(ref);
+              this.cb.onNotify(res.summary);
+              close();
+            } catch (err) {
+              this.cb.onNotify((err as Error).message);
+            }
+          });
+          backdrop.querySelectorAll<HTMLElement>('[data-stash-file-select]').forEach((row) => {
+            row.addEventListener('click', () => {
+              selectedPath = row.dataset.stashFileSelect || '';
+              renderInspector();
+            });
+          });
+          backdrop.querySelectorAll<HTMLButtonElement>('[data-stash-apply-file]').forEach((btn) => {
+            btn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              const fp = btn.dataset.stashApplyFile || '';
+              try {
+                const res = await gitClient.applyStashFile(ref, fp);
+                this.cb.onNotify(res.summary);
+                this.cb.onWorkspaceMutated();
+              } catch (err) {
+                this.cb.onNotify((err as Error).message);
+              }
+            });
+          });
+        };
+
+        renderInspector();
+      } catch (err) {
+        this.cb.onNotify((err as Error).message);
+        close();
+      }
+    };
+
+    this.root.querySelectorAll<HTMLElement>('.git-stash-row').forEach((row) => {
+      const ref = row.dataset.stashRef || 'stash@{0}';
+      const msg = row.dataset.stashMsg || ref;
+      const dt = row.dataset.stashDate || '';
+
+      row.addEventListener('click', () => {
+        void openStashInspector(ref, msg, dt);
+      });
+
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        document.querySelectorAll('.eddy-stash-ctx-menu').forEach((el) => el.remove());
+
+        const menu = document.createElement('div');
+        menu.className = 'context-menu eddy-stash-ctx-menu';
+        menu.style.left = `${Math.min(e.clientX, window.innerWidth - 220)}px`;
+        menu.style.top = `${Math.min(e.clientY, window.innerHeight - 170)}px`;
+
+        const addItem = (label: string, onClick: () => void, danger = false) => {
+          const btn = document.createElement('button');
+          btn.textContent = label;
+          if (danger) btn.className = 'danger';
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            menu.remove();
+            onClick();
+          });
+          menu.appendChild(btn);
+        };
+
+        addItem('View Details (Files & Diff)', () => void openStashInspector(ref, msg, dt));
+        addItem('Apply Stash', async () => {
+          try {
+            const res = await gitClient.applyStash(ref);
+            this.cb.onNotify(res.summary);
+            this.cb.onWorkspaceMutated();
+          } catch (err) {
+            this.cb.onNotify((err as Error).message);
+          }
+        });
+        addItem('Pop Stash', async () => {
+          try {
+            const res = await gitClient.popStash(ref);
+            this.cb.onNotify(res.summary);
+            this.cb.onWorkspaceMutated();
+          } catch (err) {
+            this.cb.onNotify((err as Error).message);
+          }
+        });
+        const sep = document.createElement('div');
+        sep.className = 'context-menu-sep';
+        menu.appendChild(sep);
+        addItem(
+          'Drop Stash',
+          async () => {
+            if (!window.confirm(`Drop ${ref}?`)) return;
+            try {
+              const res = await gitClient.dropStash(ref);
+              this.cb.onNotify(res.summary);
+            } catch (err) {
+              this.cb.onNotify((err as Error).message);
+            }
+          },
+          true,
+        );
+
+        document.body.appendChild(menu);
+        const dismiss = () => {
+          menu.remove();
+          document.removeEventListener('click', dismiss);
+        };
+        window.setTimeout(() => document.addEventListener('click', dismiss), 0);
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-commit-copy]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();

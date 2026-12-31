@@ -2,6 +2,7 @@ import type { JiraConfig } from './jiraTypes.js';
 import { jiraClient } from './client/jiraClient.js';
 import { JiraModals } from './client/JiraCreateModal.js';
 import { JiraIssueView } from './client/JiraIssueView.js';
+import { JiraKanbanView } from './client/JiraKanbanView.js';
 import { renderJiraSettingsTab } from './client/JiraSettingsTab.js';
 import { JiraSidebar } from './client/JiraSidebar.js';
 import { setClientBridgeContext, type ClientPluginContext } from './client/runtimeBridge.js';
@@ -148,6 +149,24 @@ export function activate(ctx: ClientPluginContext) {
     if (viewRef) openIssueViews.set(key, { view: viewRef, handle });
   };
 
+  const openKanbanTab = () => {
+    ctx.ui.openViewTab({
+      id: 'kanban',
+      title: 'Jira Kanban',
+      icon: 'jira',
+      render: (container) => {
+        container.classList.add('jira-kanban-view-host');
+        new JiraKanbanView(container, {
+          onOpenIssue: (key, summary) => openIssueTab(key, summary),
+          onCreateTask: (projectKey) => {
+            void modals.openCreateTaskModal(projectKey);
+          },
+          onNotify: (msg) => ctx.ui.notify(msg),
+        });
+      },
+    });
+  };
+
   // Register Sidebar Tab with Ctrl+Shift+J shortcut & live badge
   const sidebarTab = ctx.ui.registerSidebarTab({
     id: 'tasks',
@@ -160,6 +179,7 @@ export function activate(ctx: ClientPluginContext) {
       mount.appendChild(inner);
       const sidebar = new JiraSidebar(inner, {
         onOpenIssue: (issue) => openIssueTab(issue.key, issue.summary),
+        onOpenKanban: () => openKanbanTab(),
         onCreateTask: () => {
           void modals.openCreateTaskModal();
         },
@@ -277,6 +297,11 @@ export function activate(ctx: ClientPluginContext) {
     title: 'Jira: Toggle Jira Tasks Sidebar',
     shortcut: 'Ctrl+Shift+J',
     run: () => sidebarTab.activate(),
+  });
+  ctx.ui.registerCommand({
+    id: 'kanban',
+    title: 'Jira: Open Kanban Board',
+    run: () => openKanbanTab(),
   });
   ctx.ui.registerCommand({
     id: 'create',

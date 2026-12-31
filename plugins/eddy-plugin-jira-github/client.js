@@ -214,6 +214,40 @@ export function activate(ctx) {
               )
               .join('');
 
+            const threadsHtml = (pr.reviewThreads || []).length
+              ? `
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+                  ${(pr.reviewThreads || [])
+                    .map(
+                      (th) => `
+                        <div style="border:1px solid var(--border);border-radius:7px;background:var(--bg-editor);overflow:hidden">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border);background:rgba(97,175,239,0.04);font-size:11.5px">
+                            <span class="jgh-mono">${esc(th.path)}${th.line ? `:${th.line}` : ''}</span>
+                            <span class="jgh-pill ${th.isResolved ? 'resolved' : 'changes'}">${esc(th.isResolved ? (currentLang === 'en' ? 'Resolved' : 'Resolvido') : currentLang === 'en' ? 'Open' : 'Aberto')}</span>
+                          </div>
+                          <div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px">
+                            ${(th.comments || [])
+                              .map(
+                                (c) => `
+                                  <div style="font-size:12px">
+                                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+                                      <strong>${esc(c.author)}</strong>
+                                      ${c.createdAt ? `<span style="font-size:11px;color:var(--fg-dim)">${esc(c.createdAt)}</span>` : ''}
+                                    </div>
+                                    <div style="color:var(--fg-muted)">${ctx.ui.renderMarkdown(c.body || '')}</div>
+                                  </div>
+                                `,
+                              )
+                              .join('')}
+                          </div>
+                        </div>
+                      `,
+                    )
+                    .join('')}
+                </div>
+              `
+              : '';
+
             const reviewsHtml = (pr.reviews || []).length
               ? (pr.reviews || [])
                   .map((rv) => {
@@ -227,17 +261,17 @@ export function activate(ctx) {
                           : '';
                     const label = formatReviewLabel(t, rv.state, rv.resolved);
                     return `
-                      <div class="jgh-row">
+                      <div class="jgh-row" style="flex-direction:column;align-items:stretch;gap:6px">
                         <div class="jgh-row-left">
                           <strong>${esc(rv.author)}</strong>
                           <span class="jgh-pill ${pillCls}">${esc(label)}</span>
-                          ${rv.body ? `<span style="color:var(--fg-muted)">${esc(rv.body)}</span>` : ''}
                         </div>
+                        ${rv.body ? `<div style="font-size:12px;color:var(--fg-muted)">${ctx.ui.renderMarkdown(rv.body)}</div>` : ''}
                       </div>
                     `;
                   })
-                  .join('')
-              : `<div style="font-size:12px;color:var(--fg-dim)">${esc(t('noReviews'))}</div>`;
+                  .join('') + threadsHtml
+              : threadsHtml || `<div style="font-size:12px;color:var(--fg-dim)">${esc(t('noReviews'))}</div>`;
 
             container.innerHTML = `
               <div class="jgh-pr-view">

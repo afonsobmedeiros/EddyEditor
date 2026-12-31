@@ -45,6 +45,7 @@ const SKIP_FILES = new Set([
 const SAFE_DOMAINS = new Set([
   'github.com',
   'api.github.com',
+  'gitlab.com',
   'raw.githubusercontent.com',
   'afonsobmedeiros.github.io',
   'microsoft.github.io',

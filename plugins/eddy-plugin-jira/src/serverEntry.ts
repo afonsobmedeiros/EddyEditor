@@ -165,8 +165,11 @@ export async function activate(ctx: PluginServerCtx) {
       jql: query.jql || undefined,
       query: query.q || undefined,
       assignedToMe: query.mine === '1' || query.mine === 'true',
+      teamScope: query.team === '1' || query.team === 'true',
       openOnly: query.open === '1' || query.open === 'true',
       activeSprint: query.sprint === '1' || query.sprint === 'true',
+      sprintId: query.sprintId ? Number(query.sprintId) : undefined,
+      statusName: query.status || undefined,
       projectKey: query.project || undefined,
       maxResults: query.maxResults ? Number(query.maxResults) : undefined,
     });
@@ -182,6 +185,45 @@ export async function activate(ctx: PluginServerCtx) {
   ctx.registerRoute('GET', '/priorities', wrap(async () => {
     const priorities = await getJira().getPriorities();
     return { priorities };
+  }));
+
+  ctx.registerRoute('GET', '/statuses', wrap(async (req) => {
+    const projectKey = req.query.get('projectKey') || undefined;
+    const statuses = await getJira().getProjectStatuses(projectKey);
+    return { statuses };
+  }));
+
+  ctx.registerRoute('GET', '/boards', wrap(async (req) => {
+    const projectKey = req.query.get('projectKey') || undefined;
+    const name = req.query.get('name') || undefined;
+    const boards = await getJira().listBoards({ projectKey, name });
+    return { boards };
+  }));
+
+  ctx.registerRoute('GET', '/board/:id/config', wrap(async ({ params }) => {
+    const boardId = Number(params.id);
+    if (!Number.isFinite(boardId) || boardId <= 0) throw new Error('Invalid board ID');
+    return getJira().getBoardConfiguration(boardId);
+  }));
+
+  ctx.registerRoute('GET', '/board/:id/sprints', wrap(async ({ params }) => {
+    const boardId = Number(params.id);
+    if (!Number.isFinite(boardId) || boardId <= 0) throw new Error('Invalid board ID');
+    const sprints = await getJira().getBoardSprints(boardId);
+    return { sprints };
+  }));
+
+  ctx.registerRoute('GET', '/board/:id/issues', wrap(async ({ params, query }) => {
+    const boardId = Number(params.id);
+    if (!Number.isFinite(boardId) || boardId <= 0) throw new Error('Invalid board ID');
+    return getJira().getBoardIssues(boardId, {
+      assignedToMe: query.mine === '1' || query.mine === 'true',
+      activeSprint: query.sprint === '1' || query.sprint === 'true',
+      sprintId: query.sprintId ? Number(query.sprintId) : undefined,
+      statusName: query.status || undefined,
+      query: query.q || undefined,
+      maxResults: query.maxResults ? Number(query.maxResults) : undefined,
+    });
   }));
 
   ctx.registerRoute('GET', '/users', wrap(async ({ query }) => {

@@ -190,6 +190,25 @@ export interface JiraSprint {
   goal?: string;
 }
 
+export interface JiraBoard {
+  id: number;
+  name: string;
+  type: 'scrum' | 'kanban' | string;
+  projectKey?: string;
+}
+
+export interface JiraBoardColumn {
+  name: string;
+  statusIds: string[];
+}
+
+export interface JiraBoardConfiguration {
+  id: number;
+  name: string;
+  type: string;
+  columns: JiraBoardColumn[];
+}
+
 export interface JiraTransition {
   id: string;
   name: string;

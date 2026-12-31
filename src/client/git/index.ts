@@ -6,6 +6,7 @@ import {
   acceptMergeSide,
   hasMergeConflicts,
 } from './GitMergeView.js';
+import { GitRepositoryView } from './GitRepositoryView.js';
 import type { PaletteCommand } from '../components/QuickOpenModal.js';
 import { iconSvg } from '../icons.js';
 import { store } from '../state.js';
@@ -58,6 +59,65 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
   const panePrimaryBody = document.querySelector('#pane-primary .editor-pane-body') as HTMLElement | null;
   const diffHosts = new Map<string, { el: HTMLElement; view: GitDiffView }>();
   const mergeHosts = new Map<string, { el: HTMLElement; view: GitMergeView }>();
+  let repoHost: { el: HTMLElement; view: GitRepositoryView } | null = null;
+
+  const renderActiveRepoTab = (activePath: string | null) => {
+    if (!repoHost) return;
+    const active = activePath === 'git-repo://overview';
+    repoHost.el.classList.toggle('hidden', !active);
+    if (active) void repoHost.view.refresh();
+  };
+
+  const openRepositoryTab = () => {
+    const tabPath = 'git-repo://overview';
+    const existing = store.get().tabs.find((t) => t.path === tabPath);
+    if (!existing) {
+      store.update((prev) => ({
+        ...prev,
+        tabs: [
+          ...prev.tabs,
+          {
+            path: tabPath,
+            name: 'Git Repository',
+            kind: 'git-repo',
+            languageId: 'git-repo',
+            languageLabel: 'Git Repository',
+            content: '',
+            savedContent: '',
+            dirty: false,
+            isPreview: false,
+            isBinary: true,
+            size: 0,
+            mtimeMs: Date.now(),
+            cursorLine: 1,
+            cursorCol: 1,
+          },
+        ],
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    } else {
+      store.update((prev) => ({
+        ...prev,
+        activeTabPath: tabPath,
+        focusedPane: 'primary',
+      }));
+    }
+    if (panePrimaryBody) {
+      if (!repoHost) {
+        const el = document.createElement('div');
+        el.className = 'git-repo-view-host hidden';
+        panePrimaryBody.appendChild(el);
+        const view = new GitRepositoryView(el, {
+          onNotify: host.notify,
+          onWorkspaceMutated: host.onWorkspaceMutated,
+        });
+        repoHost = { el, view };
+      }
+      renderActiveRepoTab(tabPath);
+    }
+    host.onDiffTabOpened?.();
+  };
   let activeDiffTabPath: string | null = null;
   let activeMergeTabPath: string | null = null;
 
@@ -96,18 +156,31 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     for (const [key, entry] of mergeHosts.entries()) {
       entry.el.classList.toggle('hidden', key !== tabPath);
     }
+    renderActiveRepoTab(tabPath);
   };
 
   const openMergeTab = async (filePath: string, initialContent?: string) => {
     const cleanPath = filePath.trim();
     if (!cleanPath) return;
+
+    const stages = await gitClient.getConflictStages(cleanPath).catch(() => undefined);
     let content = initialContent;
     if (content === undefined) {
-      const file = await api.readFile(cleanPath);
-      content = file.content;
+      if (stages?.working !== null && stages?.working !== undefined) {
+        content = stages.working;
+      } else {
+        try {
+          const file = await api.readFile(cleanPath);
+          content = file.content;
+        } catch {
+          content = '';
+        }
+      }
     }
-    if (!hasMergeConflicts(content)) {
-      host.notify(`No conflict markers found in ${cleanPath}.`);
+
+    const isGitConflicted = Boolean(stages?.conflictKind) || Boolean(stages?.isBinary);
+    if (!isGitConflicted && !hasMergeConflicts(content)) {
+      host.notify(`No conflict markers or unmerged Git state found in ${cleanPath}.`);
       host.openFile(cleanPath);
       return;
     }
@@ -160,7 +233,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
         panePrimaryBody.appendChild(el);
         const view = new GitMergeView(
           el,
-          { filePath: cleanPath, content },
+          { filePath: cleanPath, content, stages },
           {
             onAcceptMerge: async (merged) => {
               await api.writeFile(cleanPath, merged);
@@ -174,7 +247,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
                     : t,
                 ),
               }));
-              host.notify(`Merge aceito, salvo e marcado como resolvido (staged) em ${cleanPath}.`);
+              host.notify(`Merge accepted, saved, and staged for ${cleanPath}.`);
               host.onWorkspaceMutated();
               void gitClient.refreshAll();
               // Close the merge tab once resolved and switch to the file tab
@@ -186,11 +259,23 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
               el.remove();
               mergeHosts.delete(tabPath);
             },
+            onResolveStrategy: async (strategy) => {
+              const res = await gitClient.resolveConflict(cleanPath, strategy);
+              host.notify(`Git: ${res.summary}`);
+              host.onWorkspaceMutated();
+              store.update((prev) => ({
+                ...prev,
+                tabs: prev.tabs.filter((t) => t.path !== tabPath),
+              }));
+              el.remove();
+              mergeHosts.delete(tabPath);
+            },
             onOpenFile: (fp) => host.openFile(fp),
             onReloadFromDisk: async () => {
               try {
-                const fresh = await api.readFile(cleanPath);
-                return fresh.content;
+                const freshStages = await gitClient.getConflictStages(cleanPath).catch(() => undefined);
+                const fresh = await api.readFile(cleanPath).catch(() => ({ content: freshStages?.working ?? '' }));
+                return { content: fresh.content, stages: freshStages };
               } catch (err) {
                 host.notify(`Reload failed: ${(err as Error).message}`);
                 return null;
@@ -201,7 +286,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
         entry = { el, view };
         mergeHosts.set(tabPath, entry);
       } else {
-        entry.view.updateContent(content);
+        entry.view.updateContent(content, stages);
       }
       renderActiveMergeTab(tabPath);
     }
@@ -281,6 +366,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
   const sidebar = new GitSidebar(gitMount, modals, {
     onOpenFile: host.openFile,
     onOpenDiff: (repoPath, staged, wsPath) => openDiffTab(repoPath, staged, wsPath),
+    onOpenRepository: () => openRepositoryTab(),
     onOpenMerge: async (wsPath) => {
       try {
         await openMergeTab(wsPath);
@@ -290,23 +376,29 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
     },
     onQuickAcceptMerge: async (wsPath, side) => {
       try {
-        const file = await api.readFile(wsPath);
-        if (!hasMergeConflicts(file.content)) {
-          host.notify(`No conflict markers found in ${wsPath}.`);
-          return;
-        }
-        const merged = acceptMergeSide(file.content, side);
-        await api.writeFile(wsPath, merged);
-        await gitClient.runOperation('add', { mode: 'files', paths: [wsPath] }).catch(() => {});
-        host.notify(
-          side === 'x'
-            ? `Alteração da branch local aceita e marcada como resolvida em ${wsPath}.`
-            : `Alteração da branch incoming aceita e marcada como resolvida em ${wsPath}.`,
-        );
+        const res = await gitClient.resolveConflict(wsPath, side === 'x' ? 'ours' : 'theirs');
+        host.notify(`Git: ${res.summary}`);
         host.onWorkspaceMutated();
-        void gitClient.refreshAll();
       } catch (err) {
-        host.notify(`Merge accept failed: ${(err as Error).message}`);
+        try {
+          const file = await api.readFile(wsPath);
+          if (!hasMergeConflicts(file.content)) {
+            host.notify(`No conflict markers found in ${wsPath}.`);
+            return;
+          }
+          const merged = acceptMergeSide(file.content, side);
+          await api.writeFile(wsPath, merged);
+          await gitClient.runOperation('add', { mode: 'files', paths: [wsPath] }).catch(() => {});
+          host.notify(
+            side === 'x'
+              ? `Current (Ours) accepted and staged for ${wsPath}.`
+              : `Incoming (Theirs) accepted and staged for ${wsPath}.`,
+          );
+          host.onWorkspaceMutated();
+          void gitClient.refreshAll();
+        } catch (innerErr) {
+          host.notify(`Merge accept failed: ${(innerErr as Error).message}`);
+        }
       }
     },
     onNotify: host.notify,
@@ -439,7 +531,7 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
           label: 'Git: View Diff of Active File',
           run: () => {
             const tab = store.getActiveTab();
-            if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') {
+            if (!tab || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge') {
               host.notify('Open a source file first to view its Git Diff.');
               return;
             }
@@ -466,6 +558,33 @@ export function mountGitFeature(host: GitHostBridge): GitFeatureHandle {
           id: 'git-refresh',
           label: 'Git: Refresh Repository Status',
           run: () => void gitClient.refreshAll(),
+        },
+        {
+          id: 'git-stash-push',
+          label: 'Git: Stash Changes (Push)',
+          run: async () => {
+            const msg = window.prompt('Stash message (optional):', '') ?? '';
+            try {
+              const res = await gitClient.pushStash(msg, true);
+              host.notify(res.summary);
+              host.onWorkspaceMutated();
+            } catch (err) {
+              host.notify((err as Error).message);
+            }
+          },
+        },
+        {
+          id: 'git-stash-pop',
+          label: 'Git: Pop Latest Stash',
+          run: async () => {
+            try {
+              const res = await gitClient.popStash('stash@{0}');
+              host.notify(res.summary);
+              host.onWorkspaceMutated();
+            } catch (err) {
+              host.notify((err as Error).message);
+            }
+          },
         },
         ...opCmds,
       ];

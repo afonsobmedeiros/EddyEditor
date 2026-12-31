@@ -736,8 +736,13 @@ var JiraService = class {
     if (opts.openOnly) {
       clauses.push("statusCategory != Done");
     }
-    if (opts.activeSprint) {
+    if (opts.sprintId && Number.isFinite(opts.sprintId)) {
+      clauses.push(`sprint = ${Math.floor(opts.sprintId)}`);
+    } else if (opts.activeSprint) {
       clauses.push("sprint in openSprints()");
+    }
+    if (opts.statusName && opts.statusName.trim()) {
+      clauses.push(`status = "${escapeJqlString(opts.statusName.trim())}"`);
     }
     const q = (opts.query || "").trim();
     if (q) {
@@ -748,6 +753,9 @@ var JiraService = class {
       }
     }
     if (clauses.length === 0) {
+      if (opts.teamScope) {
+        return "ORDER BY updated DESC";
+      }
       return this.config.defaultJql || "assignee = currentUser() ORDER BY updated DESC";
     }
     return `${clauses.join(" AND ")} ORDER BY updated DESC`;
@@ -1015,6 +1023,163 @@ Content-Type: ${mimeType || "application/octet-stream"}\r
       name: String(t.name || ""),
       to: normalizeStatus(t.to)
     }));
+  }
+  async getProjectStatuses(projectKey) {
+    const seen = /* @__PURE__ */ new Map();
+    const addStatus = (raw) => {
+      const st = normalizeStatus(raw);
+      if (!st.name) return;
+      const key = st.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, st);
+      }
+    };
+    const cleanProject = projectKey?.trim().toUpperCase();
+    if (cleanProject) {
+      try {
+        const rawTypes = await this.requestJson(
+          `/rest/api/2/project/${encodeURIComponent(cleanProject)}/statuses`
+        );
+        if (Array.isArray(rawTypes)) {
+          for (const it of rawTypes) {
+            if (Array.isArray(it?.statuses)) {
+              for (const s of it.statuses) addStatus(s);
+            }
+          }
+        }
+      } catch {
+      }
+    }
+    if (seen.size === 0) {
+      const rawAll = await this.requestJson("/rest/api/2/status");
+      if (Array.isArray(rawAll)) {
+        for (const s of rawAll) addStatus(s);
+      }
+    }
+    const categoryRank = {
+      new: 0,
+      indeterminate: 1,
+      done: 2,
+      undefined: 3
+    };
+    return Array.from(seen.values()).sort(
+      (a, b) => (categoryRank[a.categoryKey] ?? 3) - (categoryRank[b.categoryKey] ?? 3)
+    );
+  }
+  async listBoards(opts = {}) {
+    const params = new URLSearchParams({ maxResults: "100" });
+    if (opts.projectKey?.trim()) params.set("projectKeyOrId", opts.projectKey.trim().toUpperCase());
+    if (opts.name?.trim()) params.set("name", opts.name.trim());
+    const raw = await this.requestJson(
+      `/rest/agile/1.0/board?${params.toString()}`
+    );
+    return (raw.values || []).map((b) => {
+      const loc = b.location && typeof b.location === "object" ? b.location : {};
+      return {
+        id: Number(b.id),
+        name: String(b.name || `Board #${b.id}`),
+        type: String(b.type || "kanban"),
+        projectKey: typeof loc.projectKey === "string" ? loc.projectKey : void 0
+      };
+    });
+  }
+  async getBoardConfiguration(boardId) {
+    const raw = await this.requestJson(
+      `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/configuration`
+    );
+    const colCfg = raw.columnConfig && typeof raw.columnConfig === "object" ? raw.columnConfig : {};
+    const rawCols = Array.isArray(colCfg.columns) ? colCfg.columns : [];
+    const columns = rawCols.map((c) => {
+      const rawStatuses = Array.isArray(c.statuses) ? c.statuses : [];
+      return {
+        name: String(c.name || ""),
+        statusIds: rawStatuses.map((s) => String(s.id || "")).filter(Boolean)
+      };
+    });
+    return {
+      id: Number(raw.id || boardId),
+      name: String(raw.name || `Board #${boardId}`),
+      type: String(raw.type || "kanban"),
+      columns
+    };
+  }
+  async getBoardSprints(boardId) {
+    try {
+      const raw = await this.requestJson(
+        `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/sprint?state=active,future&maxResults=50`
+      );
+      return (raw.values || []).map((s) => ({
+        id: Number(s.id),
+        name: String(s.name || `Sprint ${s.id}`),
+        state: String(s.state || "active"),
+        boardId,
+        startDate: typeof s.startDate === "string" ? s.startDate : void 0,
+        endDate: typeof s.endDate === "string" ? s.endDate : void 0,
+        goal: typeof s.goal === "string" ? s.goal : void 0
+      }));
+    } catch {
+      return [];
+    }
+  }
+  async getBoardIssues(boardId, opts = {}) {
+    const customFields = await this.getCustomFieldIds();
+    const maxResults = Math.max(1, Math.min(100, opts.maxResults ?? this.config.maxResults ?? 80));
+    const clauses = [];
+    if (opts.assignedToMe) clauses.push("assignee = currentUser()");
+    if (opts.sprintId && Number.isFinite(opts.sprintId)) {
+      clauses.push(`sprint = ${Math.floor(opts.sprintId)}`);
+    } else if (opts.activeSprint) {
+      clauses.push("sprint in openSprints()");
+    }
+    if (opts.statusName?.trim()) {
+      clauses.push(`status = "${escapeJqlString(opts.statusName.trim())}"`);
+    }
+    const q = (opts.query || "").trim();
+    if (q) {
+      if (/^[A-Z][A-Z0-9_]+-\d+$/i.test(q)) {
+        clauses.push(`key = "${escapeJqlString(q.toUpperCase())}"`);
+      } else {
+        clauses.push(`(summary ~ "${escapeJqlString(q)}" OR description ~ "${escapeJqlString(q)}")`);
+      }
+    }
+    const fieldList = [
+      "summary",
+      "status",
+      "priority",
+      "issuetype",
+      "assignee",
+      "reporter",
+      "project",
+      "timetracking",
+      "labels",
+      "components",
+      "fixVersions",
+      "created",
+      "updated"
+    ];
+    if (customFields.sprintField) fieldList.push(customFields.sprintField);
+    if (customFields.storyPointsField) fieldList.push(customFields.storyPointsField);
+    const params = new URLSearchParams({
+      maxResults: String(maxResults),
+      fields: fieldList.join(",")
+    });
+    if (clauses.length > 0) {
+      params.set("jql", clauses.join(" AND "));
+    }
+    const raw = await this.requestJson(`/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/issue?${params.toString()}`);
+    const issues = (raw.issues || []).map((it) => this.normalizeIssueSummary(it, customFields));
+    const sprintMap = /* @__PURE__ */ new Map();
+    for (const issue of issues) {
+      if (issue.sprint) sprintMap.set(issue.sprint.id, issue.sprint);
+    }
+    return {
+      total: typeof raw.total === "number" ? raw.total : issues.length,
+      startAt: typeof raw.startAt === "number" ? raw.startAt : 0,
+      maxResults: typeof raw.maxResults === "number" ? raw.maxResults : maxResults,
+      jql: clauses.join(" AND "),
+      issues,
+      activeSprints: Array.from(sprintMap.values())
+    };
   }
   async createIssue(input) {
     this.assertWriteEnabled();

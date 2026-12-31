@@ -11,4 +11,13 @@ if [ $status -ne 0 ]; then
   exit $status
 fi
 
+echo "[pre-commit] Running EddyEditor plugin isolation check..."
+node scripts/check-plugin-isolation.mjs
+status=$?
+
+if [ $status -ne 0 ]; then
+  echo "[pre-commit] Commit blocked by plugin isolation gate. See .agents/rules/plugin-isolation.md."
+  exit $status
+fi
+
 exit 0

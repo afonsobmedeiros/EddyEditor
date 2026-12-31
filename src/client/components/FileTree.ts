@@ -78,6 +78,8 @@ export class FileTree {
   private selectedPath: string | null = null;
   private filterQuery = '';
   private filterDebounceTimer: number | null = null;
+  private allWorkspaceFilesCache: string[] | null = null;
+  private allWorkspaceFilesFetchedAt = 0;
   private activeMenu: HTMLElement | null = null;
   private gitStatusByPath = new Map<string, GitChangedFile>();
   private gitDirtyDirs = new Set<string>();
@@ -101,6 +103,9 @@ export class FileTree {
       this.filterDebounceTimer = window.setTimeout(() => {
         this.filterDebounceTimer = null;
         this.filterQuery = this.filterInput.value.trim().toLowerCase();
+        if (this.filterQuery) {
+          void this.ensureAllWorkspaceFiles().then(() => this.scheduleRender());
+        }
         this.scheduleRender();
       }, 80);
     });
@@ -419,12 +424,56 @@ export class FileTree {
     }
   }
 
+  private async ensureAllWorkspaceFiles(): Promise<string[]> {
+    const now = Date.now();
+    if (this.allWorkspaceFilesCache && now - this.allWorkspaceFilesFetchedAt < 8000) {
+      return this.allWorkspaceFilesCache;
+    }
+    try {
+      const res = await api.listAllFiles();
+      this.allWorkspaceFilesCache = Array.isArray(res.files) ? res.files : [];
+      this.allWorkspaceFilesFetchedAt = Date.now();
+      return this.allWorkspaceFilesCache;
+    } catch {
+      return this.allWorkspaceFilesCache || [];
+    }
+  }
+
   private renderLevelHtml(dirPath: string, depth: number, out: string[]) {
+    const q = this.filterQuery;
+    if (q && depth === 0 && this.allWorkspaceFilesCache) {
+      const matches = this.allWorkspaceFilesCache
+        .filter((p) => p.toLowerCase().includes(q))
+        .slice(0, 200);
+      if (matches.length === 0) {
+        out.push('<div class="tree-empty" style="padding:12px;font-size:12px;color:var(--fg-muted)">No matching files found.</div>');
+        return;
+      }
+      for (const filePath of matches) {
+        const name = filePath.split('/').pop() || filePath;
+        const dirHint = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
+        const lang = detectLanguage(filePath);
+        const fi = fileTypeIcon(filePath, lang.id, lang.color, 13);
+        const gitFile = this.gitStatusByPath.get(filePath);
+        const gitPres = gitFile ? gitStatusPresentation(gitFile) : null;
+        const selectedCls = this.selectedPath === filePath ? ' selected' : '';
+        const gitCls = gitPres ? ` git-st-${gitPres.cls}` : '';
+        out.push(
+          `<div class="tree-row${selectedCls}${gitCls}" data-path="${esc(filePath)}" data-name="${esc(name)}" data-is-dir="0" style="padding-left:10px" title="${esc(filePath)}">` +
+            `<span class="tree-chevron"></span>` +
+            `<span class="tree-badge" style="color:${fi.color}">${fi.html}</span>` +
+            `<span class="tree-label">${esc(name)}${dirHint ? ` <span style="opacity:.55;font-size:11px">${esc(dirHint)}</span>` : ''}</span>` +
+            (gitPres ? `<span class="tree-git-badge git-st-${gitPres.cls}">${gitPres.code}</span>` : '') +
+            `</div>`,
+        );
+      }
+      return;
+    }
+
     const entries = this.dirCache.get(dirPath);
     if (!entries) return;
 
     const padLeft = 8 + depth * 14;
-    const q = this.filterQuery;
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];

@@ -390,6 +390,42 @@ export class AiPanel {
         return;
       }
 
+      // Click on any image inside AI chat message -> open full-size preview modal
+      const clickedImg = target.closest<HTMLImageElement>('.ai-msg-body img');
+      if (clickedImg && clickedImg.src) {
+        e.preventDefault();
+        e.stopPropagation();
+        const backdrop = document.getElementById('modal-backdrop');
+        if (backdrop) {
+          const close = () => {
+            backdrop.classList.add('hidden');
+            backdrop.innerHTML = '';
+          };
+          const alt = clickedImg.alt || 'Image Preview';
+          backdrop.innerHTML = `
+            <div class="modal-card" style="width:auto;max-width:94vw;max-height:92vh;display:flex;flex-direction:column">
+              <div class="modal-header">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(alt)}</span>
+                <button type="button" class="icon-btn" id="ai-img-m-close">✕</button>
+              </div>
+              <div class="modal-body" style="padding:10px;display:flex;align-items:center;justify-content:center;overflow:auto;background:var(--bg-app)">
+                <img src="${escapeHtml(clickedImg.src)}" alt="${escapeHtml(alt)}" style="max-width:90vw;max-height:80vh;object-fit:contain;border-radius:4px" />
+              </div>
+            </div>
+          `;
+          backdrop.classList.remove('hidden');
+          backdrop.querySelector('#ai-img-m-close')?.addEventListener('click', close);
+          backdrop.addEventListener(
+            'click',
+            (ev) => {
+              if (ev.target === backdrop) close();
+            },
+            { once: true },
+          );
+        }
+        return;
+      }
+
       // Agent Tool Card interactions: open file, approve/reject, undo
       const openFileBtn = target.closest<HTMLButtonElement>('[data-tool-open-file]');
       if (openFileBtn) {
@@ -1613,8 +1649,41 @@ export class AiPanel {
     return `<div class="ai-diff-block">${lines.join('')}</div>`;
   }
 
+  private extractActiveSkills(tools: AiToolCallRecord[]): string[] {
+    const found = new Set<string>();
+    const skillPathRe = /[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md/i;
+    for (const t of tools) {
+      if (t.filePath) {
+        const m = t.filePath.match(skillPathRe);
+        if (m?.[1]) found.add(m[1]);
+      }
+      if (t.title) {
+        const m = t.title.match(skillPathRe);
+        if (m?.[1]) found.add(m[1]);
+      }
+      if (t.argsPreview) {
+        const m = t.argsPreview.match(skillPathRe);
+        if (m?.[1]) found.add(m[1]);
+        if (/^(skill|use_skill|invoke_skill)$/i.test(t.name || '')) {
+          const nm = t.argsPreview.match(/"?(?:skill|name|skillName)"?\s*[:=]\s*"?([a-zA-Z0-9_.:-]+)"?/i);
+          if (nm?.[1]) found.add(nm[1]);
+        }
+      }
+    }
+    return Array.from(found);
+  }
+
   private renderToolsHtml(tools: AiToolCallRecord[]): string {
     if (!tools || tools.length === 0) return '';
+    const activeSkills = this.extractActiveSkills(tools);
+    const skillsBanner = activeSkills.length
+      ? `<div class="ai-skills-bar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">${activeSkills
+          .map(
+            (sk) =>
+              `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:rgba(167,139,250,0.14);color:#c4b5fd;border:1px solid rgba(167,139,250,0.35)">⚡ Skill: ${escapeHtml(sk)}</span>`,
+          )
+          .join('')}</div>`
+      : '';
     const cards = tools
       .map((t) => {
         const icon =
@@ -1698,7 +1767,7 @@ export class AiPanel {
       })
       .join('');
 
-    return `<div class="ai-tools-list">${cards}</div>`;
+    return `${skillsBanner}<div class="ai-tools-list">${cards}</div>`;
   }
 
   private async createMessageElement(msg: AiChatMessage, isStreaming: boolean): Promise<HTMLElement> {

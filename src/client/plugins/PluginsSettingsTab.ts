@@ -267,6 +267,7 @@ export function renderPluginsSettingsTab(
                           ? `<button type="button" class="btn" data-plg-configure="${escapeHtml(p.id)}">${isExpanded ? 'Hide Settings' : 'Settings'}</button>`
                           : ''
                       }
+                      <button type="button" class="btn" data-plg-update="${escapeHtml(p.id)}" title="Update plugin to latest bundled version" ${busy ? 'disabled' : ''}>Update</button>
                       <button type="button" class="btn" data-plg-reveal="${escapeHtml(p.id)}" title="Open plugin folder in file manager">Folder</button>
                       <button type="button" class="btn plg-btn-danger" data-plg-remove="${escapeHtml(p.id)}" data-plg-scope="${p.scope}" data-plg-dependents="${escapeHtml(dependents.join(', '))}" ${busy ? 'disabled' : ''}>Remove</button>
                     </div>
@@ -529,6 +530,21 @@ export function renderPluginsSettingsTab(
         const id = btn.dataset.plgConfigure!;
         expandedSettingsId = expandedSettingsId === id ? null : id;
         render();
+      });
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('[data-plg-update]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.plgUpdate!;
+        btn.disabled = true;
+        try {
+          const res = await pluginClient.updatePlugin(id);
+          tabCtx.onNotify(`Plugin "${id}" updated (${res.updatedFrom} → ${res.updatedTo}).`);
+          render();
+        } catch (err) {
+          tabCtx.onNotify((err as Error).message);
+          btn.disabled = false;
+        }
       });
     });
 

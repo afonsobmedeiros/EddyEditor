@@ -4,6 +4,16 @@ import path from 'node:path';
 import type {
   GitBlameLine,
   GitBranchInfo,
+  GitCommitDetail,
+  GitConflictKind,
+  GitConflictStagesResponse,
+  GitGraphCommit,
+  GitProviderProfile,
+  GitRemoteInfo,
+  GitRepositoryOverview,
+  GitStashDetail,
+  GitStashEntry,
+  GitStashFileDiff,
   GitChangedFile,
   GitCommitInfo,
   GitDiffHunkLine,
@@ -12,7 +22,9 @@ import type {
   GitOperationKind,
   GitOperationResult,
   GitStatusSnapshot,
+  GitTagInfo,
 } from '../../shared/gitTypes.js';
+import { parseRemoteUrl } from './hostingProvider.js';
 
 interface GitExecResult {
   code: number;
@@ -36,6 +48,19 @@ function formatCmdDisplay(args: string[]): string {
       .map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a))
       .join(' ')
   );
+}
+
+function resolveConflictKind(pair: string): GitConflictKind | undefined {
+  switch (pair) {
+    case 'UU': return 'both-modified';
+    case 'AA': return 'both-added';
+    case 'DD': return 'both-deleted';
+    case 'DU': return 'deleted-by-us';
+    case 'UD': return 'deleted-by-them';
+    case 'AU': return 'added-by-us';
+    case 'UA': return 'added-by-them';
+    default: return undefined;
+  }
 }
 
 function resolveDisplayCode(indexStatus: string, worktreeStatus: string): GitFileStatusCode {
@@ -232,6 +257,7 @@ export class GitService {
       inMerge: false,
       inRebase: false,
       inRevert: false,
+      inCherryPick: false,
       files: [],
       workspaceFilesCount: 0,
       repoFilesCount: 0,
@@ -311,7 +337,8 @@ export class GitService {
 
       const pair = `${x}${y}`;
       const untracked = x === '?' && y === '?';
-      const conflicted = ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(pair);
+      const conflictKind = resolveConflictKind(pair);
+      const conflicted = Boolean(conflictKind);
       const staged = !untracked && !conflicted && x !== ' ';
       const unstaged = !untracked && !conflicted && y !== ' ';
 
@@ -327,6 +354,7 @@ export class GitService {
         unstaged,
         untracked,
         conflicted,
+        ...(conflictKind ? { conflictKind } : {}),
         tracked: !untracked,
         displayCode: resolveDisplayCode(x, y),
       });
@@ -340,6 +368,7 @@ export class GitService {
         (fs.existsSync(path.join(gitDir, 'rebase-merge')) || fs.existsSync(path.join(gitDir, 'rebase-apply'))),
     );
     const inRevert = Boolean(gitDir && fs.existsSync(path.join(gitDir, 'REVERT_HEAD')));
+    const inCherryPick = Boolean(gitDir && fs.existsSync(path.join(gitDir, 'CHERRY_PICK_HEAD')));
 
     return {
       isRepo: true,
@@ -354,6 +383,7 @@ export class GitService {
       inMerge,
       inRebase,
       inRevert,
+      inCherryPick,
       files,
       workspaceFilesCount: files.filter((f) => f.inWorkspace).length,
       repoFilesCount: files.length,
@@ -688,6 +718,157 @@ export class GitService {
     return lines;
   }
 
+  public async listStashes(): Promise<GitStashEntry[]> {
+    const res = await this.execGit(['stash', 'list', '--format=%gd%x09%gs%x09%ci']);
+    if (res.code !== 0 || !res.stdout.trim()) return [];
+    const entries: GitStashEntry[] = [];
+    for (const raw of res.stdout.split(/\r?\n/)) {
+      if (!raw.trim()) continue;
+      const [ref = '', message = '', dateRaw = ''] = raw.split('\t');
+      const idxMatch = ref.match(/\{(\d+)\}/);
+      entries.push({
+        ref: ref.trim(),
+        index: idxMatch ? Number(idxMatch[1]) : entries.length,
+        message: message.trim() || ref.trim(),
+        date: dateRaw.trim().slice(0, 16),
+      });
+    }
+    return entries;
+  }
+
+  public async pushStash(message = '', includeUntracked = true): Promise<GitOperationResult> {
+    const args = ['stash', 'push'];
+    if (includeUntracked) args.push('--include-untracked');
+    if (message.trim()) args.push('-m', message.trim());
+    const res = await this.execGit(args);
+    return this.buildResult('commit', res, message.trim() ? `Stashed: ${message.trim()}` : 'Changes stashed');
+  }
+
+  public async applyStash(ref = 'stash@{0}'): Promise<GitOperationResult> {
+    const res = await this.execGit(['stash', 'apply', ref.trim() || 'stash@{0}']);
+    return this.buildResult('commit', res, `Applied ${ref}`);
+  }
+
+  public async popStash(ref = 'stash@{0}'): Promise<GitOperationResult> {
+    const res = await this.execGit(['stash', 'pop', ref.trim() || 'stash@{0}']);
+    return this.buildResult('commit', res, `Popped ${ref}`);
+  }
+
+  public async dropStash(ref = 'stash@{0}'): Promise<GitOperationResult> {
+    const res = await this.execGit(['stash', 'drop', ref.trim() || 'stash@{0}']);
+    return this.buildResult('commit', res, `Dropped ${ref}`);
+  }
+
+  public async getStashDetail(ref = 'stash@{0}'): Promise<GitStashDetail> {
+    const cleanRef = ref.trim() || 'stash@{0}';
+    const [statRes, diffRes] = await Promise.all([
+      this.execGit(['stash', 'show', '--name-status', '--include-untracked', cleanRef]),
+      this.execGit(['stash', 'show', '-p', '--include-untracked', cleanRef]),
+    ]);
+    const fullDiff = diffRes.code === 0 ? diffRes.stdout || '' : '';
+    const diffByFile = new Map<string, string>();
+    if (fullDiff) {
+      const chunks = fullDiff.split(/^diff --git /m);
+      for (const chunk of chunks) {
+        if (!chunk.trim()) continue;
+        const firstLine = chunk.split(/\r?\n/, 1)[0] || '';
+        const m = firstLine.match(/^a\/(.+?)\s+b\/(.+)$/);
+        if (m) {
+          diffByFile.set(m[2].trim(), `diff --git ${chunk}`);
+        }
+      }
+    }
+
+    const files: GitStashFileDiff[] = [];
+    if (statRes.code === 0 && statRes.stdout) {
+      for (const raw of statRes.stdout.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const parts = line.split('\t');
+        const status = (parts[0] || 'M').trim();
+        const filePath = (parts[parts.length - 1] || '').trim();
+        if (!filePath) continue;
+        files.push({
+          path: filePath,
+          status,
+          diff: diffByFile.get(filePath) || '',
+        });
+      }
+    }
+    return { ref: cleanRef, files, fullDiff: fullDiff.slice(0, 150_000) };
+  }
+
+  public async applyStashFile(ref = 'stash@{0}', filePath: string): Promise<GitOperationResult> {
+    const cleanRef = ref.trim() || 'stash@{0}';
+    const cleanPath = filePath.trim().replace(/^[/\\]+/, '');
+    if (!cleanPath) {
+      return this.buildResult('commit', { code: 1, stdout: '', stderr: 'File path is required', command: 'git checkout' }, '');
+    }
+    let res = await this.execGit(['checkout', cleanRef, '--', cleanPath]);
+    if (res.code !== 0) {
+      res = await this.execGit(['checkout', `${cleanRef}^3`, '--', cleanPath]);
+    }
+    return this.buildResult('commit', res, `Applied ${cleanPath} from ${cleanRef}`);
+  }
+
+  public async getCommitDetail(hash: string): Promise<GitCommitDetail> {
+    const cleanHash = hash.trim();
+    if (!cleanHash || !/^[0-9a-f]{4,40}$/i.test(cleanHash)) {
+      throw new Error('Invalid commit hash');
+    }
+    const [metaRes, statRes, diffRes] = await Promise.all([
+      this.execGit(['show', '-s', '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%ci%x1f%s%x1f%b', cleanHash]),
+      this.execGit(['show', '--name-status', '--format=', cleanHash]),
+      this.execGit(['show', '-p', '--format=', cleanHash]),
+    ]);
+    if (metaRes.code !== 0) {
+      throw new Error((metaRes.stderr || 'Commit not found').trim());
+    }
+    const [fullHash = cleanHash, shortHash = cleanHash.slice(0, 7), author = '', email = '', dateRaw = '', subject = '', body = ''] =
+      (metaRes.stdout || '').split('\x1f');
+
+    const fullDiff = diffRes.code === 0 ? diffRes.stdout || '' : '';
+    const diffByFile = new Map<string, string>();
+    if (fullDiff) {
+      const chunks = fullDiff.split(/^diff --git /m);
+      for (const chunk of chunks) {
+        if (!chunk.trim()) continue;
+        const firstLine = chunk.split(/\r?\n/, 1)[0] || '';
+        const m = firstLine.match(/^a\/(.+?)\s+b\/(.+)$/);
+        if (m) diffByFile.set(m[2].trim(), `diff --git ${chunk}`);
+      }
+    }
+
+    const files: GitStashFileDiff[] = [];
+    if (statRes.code === 0 && statRes.stdout) {
+      for (const raw of statRes.stdout.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const parts = line.split('\t');
+        const status = (parts[0] || 'M').trim();
+        const filePath = (parts[parts.length - 1] || '').trim();
+        if (!filePath) continue;
+        files.push({
+          path: filePath,
+          status,
+          diff: diffByFile.get(filePath) || '',
+        });
+      }
+    }
+
+    return {
+      hash: fullHash.trim(),
+      shortHash: shortHash.trim(),
+      author: author.trim(),
+      email: email.trim(),
+      date: dateRaw.trim().slice(0, 19),
+      subject: subject.trim(),
+      body: body.trim(),
+      files,
+      fullDiff: fullDiff.slice(0, 200_000),
+    };
+  }
+
   private async buildResult(
     operation: GitOperationResult['operation'],
     res: GitExecResult,
@@ -792,6 +973,8 @@ export class GitService {
         return this.opCommit(body);
       case 'amend':
         return this.opAmend(body);
+      case 'fetch':
+        return this.opFetch(body);
       case 'pull':
         return this.opPull(body);
       case 'push':
@@ -800,6 +983,8 @@ export class GitService {
         return this.opMerge(body);
       case 'rebase':
         return this.opRebase(body);
+      case 'cherry-pick':
+        return this.opCherryPick(body);
       case 'squash':
         return this.opSquash(body);
       case 'reset':
@@ -1084,5 +1269,436 @@ export class GitService {
       res,
       body.noCommit === true ? `Reverted ${commit.slice(0, 8)} (staged without committing)` : `Reverted commit ${commit.slice(0, 8)}`,
     );
+  }
+
+  private async opFetch(body: Record<string, unknown>): Promise<GitOperationResult> {
+    const args = ['fetch'];
+    if (body.all !== false) args.push('--all');
+    if (body.prune !== false) args.push('--prune');
+    if (body.tags === true) args.push('--tags');
+    if (typeof body.remote === 'string' && body.remote.trim() && body.all === false) {
+      args.push(body.remote.trim());
+    }
+    const res = await this.execGit(args);
+    return this.buildResult('fetch', res, 'Fetched remote updates');
+  }
+
+  private async opCherryPick(body: Record<string, unknown>): Promise<GitOperationResult> {
+    const action = typeof body.action === 'string' ? body.action : 'run';
+    if (action === 'abort') {
+      const res = await this.execGit(['cherry-pick', '--abort']);
+      return this.buildResult('cherry-pick', res, 'Cherry-pick aborted');
+    }
+    if (action === 'continue') {
+      const res = await this.execGit(['-c', 'core.editor=true', 'cherry-pick', '--continue']);
+      return this.buildResult('cherry-pick', res, 'Cherry-pick continued');
+    }
+    if (action === 'skip') {
+      const res = await this.execGit(['cherry-pick', '--skip']);
+      return this.buildResult('cherry-pick', res, 'Cherry-pick skipped');
+    }
+    const commit = typeof body.commit === 'string' ? body.commit.trim() : '';
+    if (!commit) throw new Error('Target commit hash is required for cherry-pick');
+    const args = ['cherry-pick'];
+    if (body.noCommit === true) args.push('--no-commit');
+    args.push(commit);
+    const res = await this.execGit(args);
+    return this.buildResult('cherry-pick', res, `Cherry-picked commit ${commit.slice(0, 8)}`);
+  }
+
+  public async getConflictStages(filePath: string): Promise<GitConflictStagesResponse> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const repoPath = this.resolveSafeRepoPath(repoRoot, filePath, true);
+    const status = await this.getStatus();
+    const fileEntry = status.files.find((f) => f.repoPath === repoPath);
+
+    const readStage = async (stage: 1 | 2 | 3): Promise<string | null> => {
+      const res = await this.execGit(['show', `:${stage}:${repoPath}`], repoRoot);
+      return res.code === 0 ? res.stdout : null;
+    };
+
+    const [base, ours, theirs] = await Promise.all([readStage(1), readStage(2), readStage(3)]);
+
+    let working: string | null = null;
+    let isBinary = false;
+    const absPath = path.resolve(repoRoot, repoPath);
+    if (fs.existsSync(absPath)) {
+      const buf = fs.readFileSync(absPath);
+      const sampleLen = Math.min(buf.length, 8192);
+      for (let i = 0; i < sampleLen; i++) {
+        if (buf[i] === 0) {
+          isBinary = true;
+          break;
+        }
+      }
+      if (!isBinary) {
+        working = buf.toString('utf8');
+      }
+    }
+
+    if (!isBinary) {
+      const checkBin = (s: string | null) => Boolean(s && s.includes('\0'));
+      if (checkBin(base) || checkBin(ours) || checkBin(theirs)) isBinary = true;
+    }
+
+    return {
+      path: fileEntry?.workspacePath ?? repoPath,
+      repoPath,
+      conflictKind: fileEntry?.conflictKind,
+      base: isBinary ? null : base,
+      ours: isBinary ? null : ours,
+      theirs: isBinary ? null : theirs,
+      working,
+      isBinary,
+    };
+  }
+
+  public async resolveConflict(
+    filePath: string,
+    strategy: 'ours' | 'theirs' | 'delete' | 'mark-resolved',
+  ): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const repoPath = this.resolveSafeRepoPath(repoRoot, filePath, true);
+
+    if (strategy === 'delete') {
+      const rmRes = await this.execGit(['rm', '-f', '--', repoPath], repoRoot);
+      return this.buildResult('resolve', rmRes, `Deleted conflicted file ${repoPath}`);
+    }
+
+    if (strategy === 'mark-resolved') {
+      const addRes = await this.execGit(['add', '--', repoPath], repoRoot);
+      return this.buildResult('resolve', addRes, `Marked ${repoPath} as resolved`);
+    }
+
+    const flag = strategy === 'ours' ? '--ours' : '--theirs';
+    const coRes = await this.execGit(['checkout', flag, '--', repoPath], repoRoot);
+    if (coRes.code !== 0) {
+      return this.buildResult('resolve', coRes, '');
+    }
+    const addRes = await this.execGit(['add', '--', repoPath], repoRoot);
+    return this.buildResult(
+      'resolve',
+      {
+        ...addRes,
+        command: `${coRes.command} && ${addRes.command}`,
+      },
+      `Resolved ${repoPath} using ${strategy === 'ours' ? 'Current (Ours)' : 'Incoming (Theirs)'}`,
+    );
+  }
+
+  public async getRepositoryOverview(
+    limit = 80,
+    customProfiles: GitProviderProfile[] = [],
+  ): Promise<GitRepositoryOverview> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) {
+      return { remotes: [], tags: [], submodules: [], worktrees: [], commits: [] };
+    }
+
+    const [remoteRes, tagRes, subRes, wtRes, logRes, outRes, inRes] = await Promise.all([
+      this.execGit(['remote', '-v'], repoRoot),
+      this.execGit(
+        ['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)\t%(objectname:short)\t%(creatordate:relative)\t%(contents:subject)', 'refs/tags'],
+        repoRoot,
+      ),
+      this.execGit(['submodule', 'status'], repoRoot),
+      this.execGit(['worktree', 'list', '--porcelain'], repoRoot),
+      this.execGit(
+        ['log', '--all', `-n`, String(Math.max(10, Math.min(limit, 300))), '--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%ar%x1f%aI%x1f%D%x1f%s'],
+        repoRoot,
+      ),
+      this.execGit(['rev-list', '@{u}..HEAD'], repoRoot),
+      this.execGit(['rev-list', 'HEAD..@{u}'], repoRoot),
+    ]);
+
+    const outgoingSet = new Set(outRes.code === 0 ? outRes.stdout.split(/\r?\n/).filter(Boolean) : []);
+    const incomingSet = new Set(inRes.code === 0 ? inRes.stdout.split(/\r?\n/).filter(Boolean) : []);
+
+    const remoteMap = new Map<string, GitRemoteInfo>();
+    if (remoteRes.code === 0) {
+      for (const line of remoteRes.stdout.split(/\r?\n/)) {
+        const m = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)$/);
+        if (!m) continue;
+        const [, name, url, kind] = m;
+        const parsed = parseRemoteUrl(url, customProfiles);
+        const existing = remoteMap.get(name) ?? {
+          name,
+          fetchUrl: url,
+          pushUrl: url,
+          providerKind: parsed?.providerKind ?? 'custom',
+          webUrl: parsed?.webUrl,
+        };
+        if (kind === 'fetch') existing.fetchUrl = url;
+        else existing.pushUrl = url;
+        if (!existing.webUrl && parsed?.webUrl) existing.webUrl = parsed.webUrl;
+        remoteMap.set(name, existing);
+      }
+    }
+
+    const tags: GitTagInfo[] = [];
+    if (tagRes.code === 0) {
+      for (const line of tagRes.stdout.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const [name, hash, date, message] = line.split('\t');
+        tags.push({ name, hash, date, message });
+      }
+    }
+
+    const submodules: Array<{ path: string; hash: string; status: string }> = [];
+    if (subRes.code === 0) {
+      for (const line of subRes.stdout.split(/\r?\n/)) {
+        const m = line.match(/^([ +-U])([0-9a-f]+)\s+(\S+)/);
+        if (!m) continue;
+        submodules.push({
+          status: m[1] === '-' ? 'uninitialized' : m[1] === '+' ? 'modified' : m[1] === 'U' ? 'conflict' : 'clean',
+          hash: m[2].slice(0, 8),
+          path: m[3],
+        });
+      }
+    }
+
+    const worktrees: Array<{ path: string; head: string; branch?: string }> = [];
+    if (wtRes.code === 0) {
+      let cur: { path: string; head: string; branch?: string } | null = null;
+      for (const line of wtRes.stdout.split(/\r?\n/)) {
+        if (line.startsWith('worktree ')) {
+          if (cur) worktrees.push(cur);
+          cur = { path: line.slice(9).trim(), head: '' };
+        } else if (cur && line.startsWith('HEAD ')) {
+          cur.head = line.slice(5).trim().slice(0, 8);
+        } else if (cur && line.startsWith('branch ')) {
+          cur.branch = line.slice(7).trim().replace(/^refs\/heads\//, '');
+        }
+      }
+      if (cur) worktrees.push(cur);
+    }
+
+    const commits: GitGraphCommit[] = [];
+    if (logRes.code === 0) {
+      for (const line of logRes.stdout.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const [hash, shortHash, parentsRaw, author, email, relativeDate, isoDate, refsRaw, subject] = line.split('\x1f');
+        const parents = parentsRaw ? parentsRaw.trim().split(/\s+/).filter(Boolean) : [];
+        const refs = refsRaw
+          ? refsRaw
+              .split(',')
+              .map((r) => r.trim())
+              .filter(Boolean)
+          : undefined;
+        commits.push({
+          hash,
+          shortHash,
+          parents,
+          author,
+          email,
+          relativeDate,
+          isoDate,
+          subject: subject || '',
+          ...(outgoingSet.has(hash) ? { isOutgoing: true } : {}),
+          ...(incomingSet.has(hash) ? { isIncoming: true } : {}),
+          ...(refs && refs.length > 0 ? { refs } : {}),
+        });
+      }
+    }
+
+    return {
+      remotes: Array.from(remoteMap.values()),
+      tags,
+      submodules,
+      worktrees,
+      commits,
+    };
+  }
+
+  public async manageRemote(
+    action: 'add' | 'set-url' | 'remove',
+    name: string,
+    url?: string,
+  ): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('Remote name is required');
+
+    let args: string[];
+    if (action === 'remove') {
+      args = ['remote', 'remove', cleanName];
+    } else if (action === 'set-url') {
+      if (!url?.trim()) throw new Error('Remote URL is required');
+      args = ['remote', 'set-url', cleanName, url.trim()];
+    } else {
+      if (!url?.trim()) throw new Error('Remote URL is required');
+      args = ['remote', 'add', cleanName, url.trim()];
+    }
+    const res = await this.execGit(args, repoRoot);
+    return this.buildResult('fetch', res, `Remote "${cleanName}" ${action} completed`);
+  }
+
+  public async manageTag(
+    action: 'create' | 'delete',
+    name: string,
+    target?: string,
+    message?: string,
+  ): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('Tag name is required');
+
+    let args: string[];
+    if (action === 'delete') {
+      args = ['tag', '-d', cleanName];
+    } else if (message?.trim()) {
+      args = ['tag', '-a', cleanName, '-m', message.trim()];
+      if (target?.trim()) args.push(target.trim());
+    } else {
+      args = ['tag', cleanName];
+      if (target?.trim()) args.push(target.trim());
+    }
+    const res = await this.execGit(args, repoRoot);
+    return this.buildResult('commit', res, `Tag "${cleanName}" ${action}d`);
+  }
+
+  public async cloneRepo(url: string, targetDir: string): Promise<GitOperationResult> {
+    const cleanUrl = url.trim();
+    const cleanDir = targetDir.trim();
+    if (!cleanUrl) throw new Error('Repository URL is required');
+    if (!cleanDir) throw new Error('Target directory is required');
+    const resolvedTarget = path.resolve(this.workspaceRoot, cleanDir);
+    const res = await this.execGit(['clone', cleanUrl, resolvedTarget], this.workspaceRoot, 120_000);
+    return this.buildResult('init', res, `Cloned ${cleanUrl} into ${resolvedTarget}`);
+  }
+
+  public async ignorePath(filePath: string): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const repoPath = this.resolveSafeRepoPath(repoRoot, filePath, true);
+    const gitignorePath = path.join(repoRoot, '.gitignore');
+    const existing = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
+    const lines = existing.split(/\r?\n/);
+    if (!lines.includes(repoPath)) {
+      const next = (existing && !existing.endsWith('\n') ? existing + '\n' : existing) + repoPath + '\n';
+      fs.writeFileSync(gitignorePath, next, 'utf8');
+    }
+    const status = await this.getStatus();
+    return {
+      ok: true,
+      operation: 'add',
+      command: `echo "${repoPath}" >> .gitignore`,
+      stdout: '',
+      stderr: '',
+      summary: `Added "${repoPath}" to .gitignore`,
+      status,
+    };
+  }
+
+  public async applyHunkPatch(
+    patch: string,
+    opts: { cached?: boolean; reverse?: boolean } = {},
+  ): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const args = ['apply', '--unidiff-zero', '--whitespace=nowarn'];
+    if (opts.cached) args.push('--cached');
+    if (opts.reverse) args.push('--reverse');
+
+    const safeArgs = ['-c', 'safe.directory=*', ...args];
+    const displayCmd = formatCmdDisplay(args);
+
+    const execRes = await new Promise<GitExecResult>((resolve) => {
+      const child = execFile(
+        'git',
+        safeArgs,
+        {
+          cwd: repoRoot,
+          timeout: 30_000,
+          windowsHide: true,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+        },
+        (err, stdout, stderr) => {
+          const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+          resolve({
+            code,
+            stdout: stdout || '',
+            stderr: stderr || (err && !stderr ? err.message : ''),
+            command: displayCmd,
+          });
+        },
+      );
+      child.stdin?.end(patch, 'utf8');
+    });
+
+    const label = opts.cached
+      ? opts.reverse
+        ? 'Unstaged hunk'
+        : 'Staged hunk'
+      : 'Reverted hunk';
+    return this.buildResult('add', execRes, label);
+  }
+
+  public async manageBranch(
+    action: 'rename' | 'delete' | 'set-upstream',
+    name: string,
+    arg2?: string,
+    force = false,
+  ): Promise<GitOperationResult> {
+    const repoRoot = await this.getRepoRoot();
+    if (!repoRoot) throw new Error('Not a Git repository');
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('Branch name is required');
+
+    let args: string[];
+    if (action === 'delete') {
+      args = ['branch', force ? '-D' : '-d', cleanName];
+    } else if (action === 'rename') {
+      if (!arg2?.trim()) throw new Error('New branch name is required');
+      args = ['branch', '-m', cleanName, arg2.trim()];
+    } else {
+      if (!arg2?.trim()) throw new Error('Upstream branch is required');
+      args = ['branch', `--set-upstream-to=${arg2.trim()}`, cleanName];
+    }
+    const res = await this.execGit(args, repoRoot);
+    return this.buildResult('checkout', res, `Branch "${cleanName}" ${action} completed`);
+  }
+
+  public async getGitConfig(): Promise<{
+    local: Record<string, string>;
+    global: Record<string, string>;
+  }> {
+    const repoRoot = await this.getRepoRoot();
+    const keys = ['user.name', 'user.email', 'pull.rebase', 'pull.ff', 'fetch.prune', 'init.defaultBranch'];
+    const readScope = async (scope: '--local' | '--global') => {
+      const out: Record<string, string> = {};
+      if (scope === '--local' && !repoRoot) return out;
+      const cwd = repoRoot || this.workspaceRoot;
+      for (const k of keys) {
+        const res = await this.execGit(['config', scope, '--get', k], cwd);
+        if (res.code === 0) out[k] = res.stdout.trim();
+      }
+      return out;
+    };
+    const [local, global] = await Promise.all([readScope('--local'), readScope('--global')]);
+    return { local, global };
+  }
+
+  public async setGitConfig(
+    scope: 'local' | 'global',
+    entries: Record<string, string>,
+  ): Promise<{ ok: boolean; config: { local: Record<string, string>; global: Record<string, string> } }> {
+    const repoRoot = await this.getRepoRoot();
+    const cwd = repoRoot || this.workspaceRoot;
+    const flag = scope === 'global' ? '--global' : '--local';
+    const allowed = new Set(['user.name', 'user.email', 'pull.rebase', 'pull.ff', 'fetch.prune', 'init.defaultBranch']);
+    for (const [k, v] of Object.entries(entries)) {
+      if (!allowed.has(k)) continue;
+      if (!v.trim()) {
+        await this.execGit(['config', flag, '--unset', k], cwd);
+      } else {
+        await this.execGit(['config', flag, k, v.trim()], cwd);
+      }
+    }
+    return { ok: true, config: await this.getGitConfig() };
   }
 }

@@ -7,10 +7,28 @@ Todas as mudanças notáveis do **Eddy** são documentadas neste arquivo, organi
 ## [Unreleased]
 
 ### Adicionado (Added)
+- **Revisão Completa de Git, GitHub, GitLab & Provedores Customizados (Padrão Visual Studio 2026):**
+  - **Resolução de Conflitos & Merge Editor 3-Way (`GitMergeView.ts`, `gitService.ts`):** detecção completa de `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` e classificação de conflitos (`both-modified`, `both-added`, `both-deleted`, `deleted-by-us`, `deleted-by-them`); leitura dos 3 estágios reais do índice (`:1:` Base, `:2:` Current, `:3:` Incoming); suporte a marcadores `diff2` e `diff3`/`zdiff3`, navegação `◀ / ▶`, toggle de Base, resolução de conflitos estruturais e binários, seção dedicada **`Unmerged Changes`** no topo do painel Git e banner de operação em andamento.
+  - **Git Changes & Fluxo Completo:** barra rápida (`Fetch`, `Pull`, `Push`, `Sync`), checkbox inline `Amend`, `Commit & Push`, `Stash All`, banner pós-push para criação de PR/MR, `Clone Repository`, `.gitignore` (`POST /api/git/ignore`), staging/revert parcial por hunk (`POST /api/git/hunk/apply`), gerenciamento de branches (`rename`/`delete`/`set-upstream`) e configuração Git Local/Global (`GET/POST /api/git/config`).
+  - **Janela `Git Repository` (`GitRepositoryView.ts`):** aba dedicada com **History & Graph** (badges `↑ Outgoing` / `↓ Incoming`, branches, remotes, tags, submodules, worktrees, cherry-pick, revert e diff inline), **Pull / Merge Requests** (listagem, criação, revisão inline, comentários e merge) e **Settings & Clone**.
+  - **Provedores Agnósticos de Repositório (`hostingProvider.ts`):** suporte nativo a **GitHub** (padrão, Cloud + Enterprise), **GitLab** (Cloud + Self-Hosted API v4) e **Provedores Customizados**, com tokens armazenados exclusivamente no cofre criptografado (`~/.eddy/secrets.json`).
+- **Isolamento do Core contra Contaminação de Plugins (`.agents/rules/plugin-isolation.md`, `scripts/check-plugin-isolation.mjs`):**
+  - Novo script `npm run check:plugin-isolation` integrado ao hook `.githooks/pre-commit`, garantindo zero dependências ou referências hardcoded de plugins em `src/`.
+  - Remoção de referências legadas do plugin Jira no core (`src/shared/jiraTypes.ts` removido; limpeza em `types.ts`, `state.ts`, `main.ts`, `TabBar.ts`, `git/index.ts` e `pluginHost.ts`).
+- **Plugin Jira (`eddy-plugin-jira`) — Quadro Kanban Dinâmico & Boards Oficiais (Agile REST API v1.0):**
+  - Quadro **Kanban** em aba dedicada (`JiraKanbanView.ts`) com colunas e cores 100% dinâmicas conforme configuração do Jira, cartões exibindo ID, título completo, Original Estimate e Owner, Drag & Drop fluido com atualização otimista em tempo real e clique para abrir em nova aba.
+  - Filtros de escopo **`Meus Jiras` (padrão) | `Minha Equipe`**, **Status**, **Sprint** e seletor oficial de **Quadro / Time (Board)** via `/rest/agile/1.0/board` (espelhando colunas, ordem, sprints e tickets oficiais do quadro).
 - **Eddy como Editor de Texto Padrão do Windows (`installer/eddy.iss`, `instanceRegistry.ts`):**
   - Registro oficial no instalador Inno Setup (`Capabilities`, `RegisteredApplications` e `Eddy.File` ProgID) para 23 extensões de texto e código (`.txt`, `.md`, `.json`, `.yaml`, `.xml`, `.log`, `.ts`, `.js`, `.py`, `.cs`, `.html`, `.css`, `.sql`, `.http`, etc.) com `ChangesAssociations=yes`.
   - **Instância única para abertura de arquivos avulsos (`~/.eddy/active-instance.json` + `/api/instance/open-file`):** ao dar duplo-clique em um arquivo no Explorer ou executar `eddy arquivo.txt` com o Eddy aberto, o arquivo abre instantaneamente em uma nova aba na janela existente.
   - Botão **Abrir Aplicativos Padrão / Open Default Apps** nas Configurações Gerais (`POST /api/system/open-default-apps` → `ms-settings:defaultapps`).
+
+### Corrigido (Fixed)
+- **Busca de Arquivos (`FileTree.ts` e `QuickOpenModal.ts`):** filtro do Explorer agora busca em todo o workspace (incluindo pastas fechadas) via `/api/fs/files`, e o Quick Open (`Ctrl+P`) abre instantaneamente re-filtrando com o texto digitado e exibindo erros de carregamento sem silenciá-los.
+- **Debug `.NET` (`debugManager.ts`):**
+  - Validação segura de `cwd` em `Pre-Launch Task` (fallback automático para pasta do `Module (.csproj)` ou `workspaceRoot`, evitando `spawn cmd.exe ENOENT`) e exibição explícita de `[cwd]` no Debug Console.
+  - Build interno `.NET` otimizado para `-c Debug --nologo --tl:off -v:q -clp:ErrorsOnly`.
+  - Normalização de caminhos de breakpoints no Windows (`fs.realpathSync.native` + remoção de prefixo `ext:` em projetos referenciados de Solutions), `justMyCode: false` por padrão no attach do IIS Express e log `[breakpoint unverified]` no Debug Console.
 
 ---
 

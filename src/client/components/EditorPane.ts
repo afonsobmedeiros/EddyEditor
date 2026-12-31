@@ -71,16 +71,23 @@ class BlameGutterMarker extends GutterMarker {
     const authorSpan = document.createElement('span');
     authorSpan.className = 'cm-blame-author';
     const shortAuthor =
-      this.info.author.length > 13 ? `${this.info.author.slice(0, 12)}…` : this.info.author;
+      this.info.author.length > 11 ? `${this.info.author.slice(0, 10)}…` : this.info.author;
     authorSpan.textContent = shortAuthor;
     el.appendChild(authorSpan);
+
+    if (this.info.date) {
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'cm-blame-date';
+      dateSpan.textContent = this.info.date;
+      el.appendChild(dateSpan);
+    }
 
     if (!this.info.uncommitted) {
       const link = document.createElement('button');
       link.type = 'button';
       link.className = 'cm-blame-link';
       link.textContent = this.info.shortHash;
-      link.title = `Open commit ${this.info.shortHash} in Git tab`;
+      link.title = `Open commit ${this.info.shortHash}`;
       link.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onOpenCommit?.(this.info.hash);

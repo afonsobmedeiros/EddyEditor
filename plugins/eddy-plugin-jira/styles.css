@@ -1271,3 +1271,351 @@
   color: #f87171;
   border: 1px solid rgba(239, 68, 68, 0.25);
 }
+
+
+/* === Jira Kanban Board (Refined & Fluid) === */
+.jira-kanban-view-host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-editor, var(--bg));
+}
+
+.jk-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.jk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sidebar, var(--bg));
+}
+
+.jk-toolbar-left,
+.jk-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jk-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.jk-total-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--fg-muted);
+}
+
+.jk-select,
+.jk-search {
+  background: var(--bg-input, rgba(15, 23, 42, 0.35));
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  outline: none;
+}
+
+.jk-search {
+  min-width: 210px;
+}
+
+.jk-select:focus,
+.jk-search:focus {
+  border-color: var(--accent);
+}
+
+.jk-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.jk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.jk-error-bar {
+  padding: 8px 16px;
+  background: rgba(239, 68, 68, 0.12);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.jk-board {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.jk-empty-board {
+  margin: auto;
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.jk-column {
+  flex: 0 0 300px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(148, 163, 184, 0.05);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--jk-col-accent, #64748b);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.jk-column.jk-drop-over {
+  border-color: var(--jk-col-accent, var(--accent));
+  background: var(--jk-col-soft, rgba(59, 130, 246, 0.08));
+  box-shadow: 0 0 0 2px var(--jk-col-border, rgba(59, 130, 246, 0.35));
+}
+
+.jk-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.jk-col-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.jk-col-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.jk-col-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jk-col-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--fg-muted);
+}
+
+.jk-col-est {
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.jk-col-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jk-col-empty {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  opacity: 0.7;
+}
+
+.jk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 8px;
+  background: var(--bg-panel, var(--bg));
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--jk-card-accent, #64748b);
+  cursor: grab;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.jk-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--jk-card-accent, var(--accent));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.jk-card:active {
+  cursor: grabbing;
+}
+
+.jk-card.jk-dragging {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+
+.jk-card.jk-card-syncing {
+  opacity: 0.72;
+}
+
+.jk-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jk-card-key {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+
+.jk-card-estimate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.10);
+}
+
+.jk-card-title {
+  font-size: 13px;
+  line-height: 1.42;
+  font-weight: 500;
+  color: var(--fg);
+  word-break: break-word;
+}
+
+.jk-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.10);
+}
+
+.jk-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jk-avatar-img,
+.jk-avatar-initials {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.jk-avatar-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(96, 165, 250, 0.22);
+  color: #93c5fd;
+}
+
+.jk-owner-name {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jk-sync-pill {
+  font-size: 10px;
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+.jk-scope-group {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-input, rgba(15, 23, 42, 0.35));
+}
+
+.jk-scope-btn {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.jk-scope-btn:hover {
+  color: var(--fg);
+  background: rgba(148, 163, 184, 0.10);
+}
+
+.jk-scope-btn.active {
+  background: var(--accent, #3b82f6);
+  color: #fff;
+  font-weight: 600;
+}

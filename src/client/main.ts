@@ -19,6 +19,7 @@ import { TerminalPanel } from './components/TerminalPanel.js';
 import { openCloneRepoModal, WelcomeView } from './components/WelcomeView.js';
 import { openEnvViewerModal } from './components/EnvViewerModal.js';
 import { openMoveToSecretModal } from './components/MoveToSecretModal.js';
+import { openCommitViewerModal } from './components/CommitViewerModal.js';
 import { mountDebugFeature, type DebugFeatureHandle } from './debug/index.js';
 import { createAutocompleteExtension } from './editor/autocomplete.js';
 import { detectLanguage } from './editor/languages.js';
@@ -414,7 +415,7 @@ async function bootstrapApp() {
       await settingsModal?.save();
       return;
     }
-    if (!tab || tab.isBinary || tab.kind === 'jira' || tab.kind === 'plugin') return;
+    if (!tab || tab.isBinary || tab.kind === 'plugin') return;
     if (store.get().readOnly) {
       notify('Editor is in Read-Only mode');
       return;
@@ -525,23 +526,11 @@ async function bootstrapApp() {
   };
 
   const handleOpenGitCommit = (hash: string) => {
-    const shortHash = hash.slice(0, 7);
-    store.set({ sidebarVisible: true, sidebarTab: 'git' });
-    gitFeature?.refresh();
-    window.setTimeout(() => {
-      const rows = document.querySelectorAll<HTMLElement>('.git-commit-row');
-      for (const row of rows) {
-        if (row.textContent?.includes(shortHash)) {
-          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          row.style.outline = '1px solid var(--accent)';
-          window.setTimeout(() => {
-            row.style.outline = '';
-          }, 2500);
-          break;
-        }
-      }
-    }, 350);
-    notify(`Commit ${shortHash}`);
+    void openCommitViewerModal({
+      hash,
+      isPt: store.get().config?.editor.language === 'pt-BR',
+      onNotify: notify,
+    });
   };
 
   const handleMoveSelectionToSecret = (
@@ -834,7 +823,7 @@ async function bootstrapApp() {
     if (tab?.kind === 'settings') {
       settingsModal?.close();
     }
-    if (tab && !tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff' && tab.kind !== 'merge') {
+    if (tab && !tab.isBinary && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff' && tab.kind !== 'merge') {
       lspClient.notifyClose(tab.path, tab.languageId);
     }
     store.update((prev) => {
@@ -1064,12 +1053,12 @@ async function bootstrapApp() {
     btnSplit.classList.toggle('active', state.splitOpen);
 
     const active = store.getActiveTab();
-    const isJiraActive = Boolean(active && active.kind === 'jira');
     const isPluginActive = Boolean(active && active.kind === 'plugin');
     const isSettingsActive = Boolean(active && active.kind === 'settings');
     const isGitDiffActive = Boolean(active && active.kind === 'git-diff');
     const isMergeActive = Boolean(active && active.kind === 'merge');
-    const isMdActive = Boolean(active && !isJiraActive && !isPluginActive && !isSettingsActive && !isGitDiffActive && !isMergeActive && active.languageId === 'markdown' && !active.isBinary);
+    const isGitRepoActive = Boolean(active && active.kind === 'git-repo');
+    const isMdActive = Boolean(active && !isPluginActive && !isSettingsActive && !isGitDiffActive && !isMergeActive && !isGitRepoActive && active.languageId === 'markdown' && !active.isBinary);
     const activeMdMode: MarkdownViewMode = isMdActive ? state.markdownMode : 'code';
     const showMdPreview = activeMdMode === 'preview' || activeMdMode === 'split';
     const showCodeSplit = state.splitOpen && !showMdPreview;
@@ -1133,12 +1122,12 @@ async function bootstrapApp() {
     tabBar.render(state.tabs, state.activeTabPath);
     fileTree.setSelected(active?.path ?? state.activeTabPath);
 
-    if (active && active.kind === 'jira') {
+    if (active && active.kind === 'git-repo') {
       breadcrumbsEl.classList.add('hidden');
-      statusFileEl.textContent = active.jiraKey || active.name;
-      statusLangEl.textContent = 'Jira';
+      statusFileEl.textContent = 'Git Repository';
+      statusLangEl.textContent = 'Git';
       statusCursorEl.textContent = '';
-      document.title = `${active.name} — eddy`;
+      document.title = `Git Repository — eddy`;
     } else if (active && active.kind === 'plugin') {
       breadcrumbsEl.classList.add('hidden');
       statusFileEl.textContent = active.name;
@@ -1305,7 +1294,7 @@ async function bootstrapApp() {
 
   const reloadCleanOpenTabs = async () => {
     for (const openTab of store.get().tabs) {
-      if (openTab.dirty || openTab.isBinary || openTab.kind === 'jira' || openTab.kind === 'plugin' || openTab.kind === 'settings' || openTab.kind === 'git-diff') continue;
+      if (openTab.dirty || openTab.isBinary || openTab.kind === 'plugin' || openTab.kind === 'settings' || openTab.kind === 'git-diff' || openTab.kind === 'merge' || openTab.kind === 'git-repo') continue;
       try {
         const fresh = await api.readFile(openTab.path);
         if (fresh.content !== openTab.content) {
@@ -1372,7 +1361,7 @@ async function bootstrapApp() {
   aiFeature = mountAiFeature({
     getActiveFileInfo: () => {
       const tab = store.getActiveTab();
-      if (!tab || tab.kind === 'jira' || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff') return null;
+      if (!tab || tab.kind === 'plugin' || tab.kind === 'settings' || tab.kind === 'git-diff' || tab.kind === 'merge') return null;
       return {
         path: tab.path,
         languageId: tab.languageId,
@@ -1431,7 +1420,7 @@ async function bootstrapApp() {
       // Notify newly enabled LSP servers about already open tabs
       const cfg = store.get().config;
       for (const tab of store.get().tabs) {
-        if (!tab.isBinary && tab.kind !== 'jira' && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff') {
+        if (!tab.isBinary && tab.kind !== 'plugin' && tab.kind !== 'settings' && tab.kind !== 'git-diff' && tab.kind !== 'merge') {
           lspClient.notifyOpen(tab.path, tab.languageId, tab.content, cfg);
         }
       }
@@ -2051,7 +2040,7 @@ async function bootstrapApp() {
   let sessionReady = false;
   store.subscribe((s) => {
     if (!sessionReady || !s.bootstrap || !s.bootstrap.hasWorkspace) return;
-    const fileTabs = s.tabs.filter((t) => t.kind !== 'jira' && t.kind !== 'plugin' && t.kind !== 'settings' && t.kind !== 'git-diff');
+    const fileTabs = s.tabs.filter((t) => t.kind !== 'plugin' && t.kind !== 'settings' && t.kind !== 'git-diff' && t.kind !== 'merge' && t.kind !== 'git-repo');
     const activeIsFile = fileTabs.some((t) => t.path === s.activeTabPath);
     saveWorkspaceSession(getSessionStorageKey(s.bootstrap), {
       openTabs: fileTabs.map((t) => ({ path: t.path, isPreview: t.isPreview })),
@@ -2102,7 +2091,10 @@ async function bootstrapApp() {
     }
     const welcomeRootEl = document.getElementById('welcome-root')!;
     const updateUi = new UpdateUiController({
-      getToken: () => new URLSearchParams(window.location.search).get('token') || '',
+      getToken: () =>
+        new URLSearchParams(window.location.search).get('token') ||
+        window.sessionStorage.getItem('eddy.sessionToken') ||
+        '',
       getLanguage: () => (store.get().config?.editor?.language === 'pt-BR' ? 'pt-BR' : 'en'),
       onNotify: (msg) => notify(msg),
     });

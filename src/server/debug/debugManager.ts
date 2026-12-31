@@ -65,9 +65,14 @@ function runShellCommand(
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const isWin = process.platform === 'win32';
+    const safeCwd = cwd && fs.existsSync(cwd) ? cwd : process.cwd();
     const child = isWin
-      ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', cmd], { cwd, env, windowsHide: true })
-      : spawn('/bin/sh', ['-c', cmd], { cwd, env });
+      ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', cmd], {
+          cwd: safeCwd,
+          env: { ...process.env, ...env },
+          windowsHide: true,
+        })
+      : spawn('/bin/sh', ['-c', cmd], { cwd: safeCwd, env: { ...process.env, ...env } });
 
     child.stdout.on('data', (d: Buffer) => onOutput('stdout', d.toString('utf8')));
     child.stderr.on('data', (d: Buffer) => onOutput('stderr', d.toString('utf8')));
@@ -432,8 +437,16 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     bps: DebugBreakpoint[],
   ): Promise<DebugBreakpoint[]> {
     const enabledBps = bps.filter((b) => b.enabled);
+    let normalizedPath = absPath;
+    if (process.platform === 'win32') {
+      try {
+        normalizedPath = fs.realpathSync.native(absPath);
+      } catch {
+        normalizedPath = path.resolve(absPath);
+      }
+    }
     const body = await client.sendRequest('setBreakpoints', {
-      source: { path: absPath, name: path.basename(absPath) },
+      source: { path: normalizedPath, name: path.basename(normalizedPath) },
       breakpoints: enabledBps.map((b) => ({
         line: b.line,
         ...(b.condition ? { condition: b.condition } : {}),
@@ -447,9 +460,16 @@ class DapBackedSession extends EventEmitter implements DebugSessionAdapter {
     return bps.map((bp) => {
       if (!bp.enabled) return { ...bp, verified: false };
       const info = rawRes[resIdx++];
+      const verified = Boolean(info?.verified ?? true);
+      if (!verified) {
+        this.emit('output', {
+          category: 'console',
+          text: `[breakpoint unverified] ${path.basename(normalizedPath)}:${bp.line}${info?.message ? ` — ${info.message}` : ''}\n`,
+        });
+      }
       return {
         ...bp,
-        verified: Boolean(info?.verified ?? true),
+        verified,
         line: typeof info?.line === 'number' && info.line > 0 ? info.line : bp.line,
         message: info?.message,
       };
@@ -659,7 +679,8 @@ export class DebugManager {
   }
 
   private resolveAbsPath(relOrAbs: string): string {
-    return path.isAbsolute(relOrAbs) ? path.normalize(relOrAbs) : path.resolve(this.workspaceRoot, relOrAbs);
+    const cleaned = relOrAbs.replace(/^ext:/i, '');
+    return path.isAbsolute(cleaned) ? path.normalize(cleaned) : path.resolve(this.workspaceRoot, cleaned);
   }
 
   private toRelPosix(absPath: string): string {
@@ -775,8 +796,19 @@ export class DebugManager {
     // Execute explicit preLaunchTask if configured
     if (profile.preLaunchTask?.trim()) {
       const taskCmd = expandVariables(profile.preLaunchTask, this.workspaceRoot, activeFileAbs);
-      this.emitOutput('console', `$ ${taskCmd}\n`);
-      const code = await runShellCommand(taskCmd, cwd, mergedEnv, (cat, text) => this.emitOutput(cat, text));
+      let taskCwd = cwd;
+      if (!taskCwd || !fs.existsSync(taskCwd)) {
+        const expandedMod = profile.module
+          ? this.resolveAbsPath(expandVariables(profile.module, this.workspaceRoot, activeFileAbs))
+          : '';
+        if (expandedMod && fs.existsSync(expandedMod)) {
+          taskCwd = fs.statSync(expandedMod).isDirectory() ? expandedMod : path.dirname(expandedMod);
+        } else {
+          taskCwd = this.workspaceRoot;
+        }
+      }
+      this.emitOutput('console', `[cwd] ${taskCwd}\n$ ${taskCmd}\n`);
+      const code = await runShellCommand(taskCmd, taskCwd, mergedEnv, (cat, text) => this.emitOutput(cat, text));
       if (code !== 0) {
         throw new Error(`preLaunchTask failed with exit code ${code}`);
       }
@@ -938,7 +970,7 @@ export class DebugManager {
 
           this.emitOutput('console', `[IIS Express] Building ${path.basename(csprojAbs)} (Debug)...\n`);
           const buildCode = await runShellCommand(
-            `dotnet build "${csprojAbs}" -c Debug --nologo`,
+            `dotnet build "${csprojAbs}" -c Debug --nologo --tl:off -v:q -clp:ErrorsOnly`,
             path.dirname(csprojAbs),
             dotnetBuildEnv(),
             (cat, text) => this.emitOutput(cat, text),
@@ -1056,7 +1088,7 @@ export class DebugManager {
 
         const attachArgs: Record<string, unknown> = {
           processId: attachPid,
-          justMyCode,
+          justMyCode: profile.justMyCode ?? false,
           ...(profile.extraArgs || {}),
         };
 
@@ -1120,7 +1152,7 @@ export class DebugManager {
 
           this.emitOutput('console', `Building ${path.basename(csprojAbs)} (Debug)...\n`);
           const buildCode = await runShellCommand(
-            `dotnet build "${csprojAbs}" -c Debug --nologo`,
+            `dotnet build "${csprojAbs}" -c Debug --nologo --tl:off -v:q -clp:ErrorsOnly`,
             path.dirname(csprojAbs),
             dotnetBuildEnv(),
             (cat, text) => this.emitOutput(cat, text),

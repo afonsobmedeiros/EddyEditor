@@ -101,6 +101,16 @@ export const pluginClient = {
     return req(`/api/plugins/${encodeURIComponent(id)}/reveal`, { method: 'POST' });
   },
 
+  async updatePlugin(id: string): Promise<{ updatedFrom: string; updatedTo: string }> {
+    const res = await req<{
+      ok: boolean;
+      updatedFrom: string;
+      updatedTo: string;
+      overview: PluginsOverviewResponse;
+    }>(`/api/plugins/${encodeURIComponent(id)}/update`, { method: 'POST' });
+    return { updatedFrom: res.updatedFrom, updatedTo: res.updatedTo };
+  },
+
   browse(kind: 'folder' | 'zip'): Promise<{ path: string | null }> {
     return req('/api/plugins/browse', {
       method: 'POST',

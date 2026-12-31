@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { updatePluginWithRollback } from '../updates/pluginUpdater.js';
 import type {
   BuiltinPluginInfo,
   EddyConfig,
@@ -868,6 +870,67 @@ export class PluginManager {
         // ignore cleanup error
       }
     }
+  }
+
+  public async updatePlugin(pluginId: string): Promise<{ plugin: InstalledPluginInfo; updatedFrom: string; updatedTo: string }> {
+    const info = this.getPluginInfo(pluginId);
+    if (!info) {
+      throw new Error(`Plugin "${pluginId}" is not installed.`);
+    }
+    const eddyRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const bundledPluginsRoot = path.join(eddyRoot, 'plugins');
+    let sourceDir: string | null = null;
+    if (fs.existsSync(bundledPluginsRoot)) {
+      for (const ent of fs.readdirSync(bundledPluginsRoot, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        const cand = path.join(bundledPluginsRoot, ent.name);
+        const mfPath = path.join(cand, MANIFEST_FILE);
+        if (!fs.existsSync(mfPath)) continue;
+        try {
+          const mf = JSON.parse(fs.readFileSync(mfPath, 'utf8')) as { id?: string };
+          if (mf.id === pluginId) {
+            sourceDir = cand;
+            break;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (!sourceDir) {
+      throw new Error(`No bundled update source found for plugin "${pluginId}".`);
+    }
+
+    const oldVersion = info.manifest.version;
+    const newManifest = validateManifest(
+      JSON.parse(fs.readFileSync(path.join(sourceDir, MANIFEST_FILE), 'utf8')),
+    );
+
+    await this.deactivateBackend(pluginId);
+    const res = await updatePluginWithRollback({
+      pluginId,
+      currentVersion: oldVersion,
+      pluginDir: info.installDir,
+      applyFn: async (targetDir) => {
+        copyDirRecursive(sourceDir!, targetDir);
+        writeInstallMeta(targetDir, {
+          kind: 'local',
+          origin: sourceDir!,
+          installedAt: new Date().toISOString(),
+        });
+      },
+    });
+    if (!res.ok) {
+      throw new Error(res.error || `Failed to update plugin "${pluginId}"`);
+    }
+
+    await this.reloadAll();
+    const updated = this.getPluginInfo(pluginId);
+    if (!updated) {
+      throw new Error(`Plugin "${pluginId}" failed to reload after update.`);
+    }
+    this.broadcastFn?.({ type: 'plugin:changed', reason: 'install', pluginId });
+    return { plugin: updated, updatedFrom: oldVersion, updatedTo: newManifest.version };
   }
 
   public async createPlugin(req: PluginCreateRequest): Promise<{

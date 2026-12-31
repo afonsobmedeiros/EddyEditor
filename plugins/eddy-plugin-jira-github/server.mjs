@@ -328,10 +328,11 @@ function annotateResolvedReviews(reviews, prState, resolvedAuthorsSet) {
   });
 }
 
-async function fetchResolvedReviewThreadAuthors(cwd, repoInfo, prNumber) {
+async function fetchReviewThreadsData(cwd, repoInfo, prNumber) {
   const resolvedAuthors = new Set();
+  const reviewThreads = [];
   try {
-    const query = `query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$num){reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
+    const query = `query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$num){reviewThreads(first:100){nodes{isResolved path line comments(first:20){nodes{author{login} body createdAt}}}}}}}`;
     const r = await runCmd(
       'gh',
       [
@@ -353,7 +354,20 @@ async function fetchResolvedReviewThreadAuthors(cwd, repoInfo, prNumber) {
     const threads = data?.data?.repository?.pullRequest?.reviewThreads?.nodes || [];
     const byAuthor = new Map();
     for (const th of threads) {
-      const login = String(th?.comments?.nodes?.[0]?.author?.login || '').toLowerCase();
+      const comments = (th?.comments?.nodes || []).map((c) => ({
+        author: c?.author?.login || '',
+        body: c?.body || '',
+        createdAt: c?.createdAt ? String(c.createdAt).slice(0, 16).replace('T', ' ') : '',
+      }));
+      if (comments.length > 0) {
+        reviewThreads.push({
+          path: th.path || '',
+          line: th.line || null,
+          isResolved: Boolean(th.isResolved),
+          comments,
+        });
+      }
+      const login = String(comments[0]?.author || '').toLowerCase();
       if (!login) continue;
       const prev = byAuthor.get(login) || { total: 0, resolved: 0 };
       prev.total += 1;
@@ -368,7 +382,7 @@ async function fetchResolvedReviewThreadAuthors(cwd, repoInfo, prNumber) {
   } catch {
     // optional enhancement; ignore if graphql is unavailable
   }
-  return resolvedAuthors;
+  return { resolvedAuthors, reviewThreads };
 }
 
 async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
@@ -432,10 +446,10 @@ async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
   }
 
   const fields = 'number,title,body,state,isDraft,url,headRefName,baseRefName,author,createdAt,updatedAt,mergedAt,additions,deletions,changedFiles,files,reviews,reviewDecision';
-  const [viewRes, diffRes, resolvedAuthors] = await Promise.all([
+  const [viewRes, diffRes, threadsData] = await Promise.all([
     runCmd('gh', ['pr', 'view', String(num), '--repo', repoInfo.slug, '--json', fields], cwd, 20000),
     runCmd('gh', ['pr', 'diff', String(num), '--repo', repoInfo.slug], cwd, 20000).catch(() => ({ stdout: '' })),
-    fetchResolvedReviewThreadAuthors(cwd, repoInfo, num),
+    fetchReviewThreadsData(cwd, repoInfo, num),
   ]);
   const p = JSON.parse(viewRes.stdout || '{}');
   const prState = p.mergedAt ? 'MERGED' : String(p.state || 'OPEN').toUpperCase();
@@ -469,7 +483,8 @@ async function fetchGitHubPrDetail(cwd, repoInfo, prNumber, cfg, token) {
       additions: f.additions || 0,
       deletions: f.deletions || 0,
     })),
-    reviews: annotateResolvedReviews(mappedReviews, prState, resolvedAuthors),
+    reviews: annotateResolvedReviews(mappedReviews, prState, threadsData.resolvedAuthors),
+    reviewThreads: threadsData.reviewThreads,
     diff: (diffRes.stdout || '').slice(0, 120_000),
   };
 }

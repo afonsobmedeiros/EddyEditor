@@ -21,6 +21,8 @@ export class QuickOpenModal {
   private mode: PaletteMode = 'files';
   private allFiles: string[] = [];
   private filteredFiles: string[] = [];
+  private filesLoading = false;
+  private filesError: string | null = null;
   private searchMatches: SearchMatch[] = [];
   private allSymbols: DocumentSymbol[] = [];
   private filteredSymbols: DocumentSymbol[] = [];
@@ -50,17 +52,31 @@ export class QuickOpenModal {
     this.selectedIndex = 0;
     this.searchMatches = [];
     this.currentInput = '';
+    this.filesError = null;
     this.backdrop.classList.remove('hidden');
 
     if (mode === 'files') {
+      this.filesLoading = true;
+      this.filteredFiles = this.allFiles.slice(0, 80);
+      this.renderShell();
       try {
         const res = await api.listAllFiles();
-        this.allFiles = res.files;
-        this.filteredFiles = this.allFiles.slice(0, 80);
-      } catch {
+        this.allFiles = Array.isArray(res.files) ? res.files : [];
+        this.filesLoading = false;
+        this.filterFiles(this.currentInput);
+        if (this.mode === 'files' && !this.backdrop.classList.contains('hidden')) {
+          this.renderList();
+        }
+      } catch (err) {
+        this.filesLoading = false;
+        this.filesError = (err as Error).message || 'Failed to load workspace files';
         this.allFiles = [];
         this.filteredFiles = [];
+        if (this.mode === 'files' && !this.backdrop.classList.contains('hidden')) {
+          this.renderList();
+        }
       }
+      return;
     } else if (mode === 'outline') {
       const active = store.getActiveTab();
       this.allSymbols = active && !active.isBinary ? extractSymbols(active.content, active.languageId) : [];
@@ -112,9 +128,9 @@ export class QuickOpenModal {
     const input = this.backdrop.querySelector('#palette-input') as HTMLInputElement;
     input.focus();
 
-    this.backdrop.addEventListener('click', (e) => {
+    this.backdrop.onclick = (e) => {
       if (e.target === this.backdrop) this.close();
-    });
+    };
 
     if (isSearch) {
       const btnCase = this.backdrop.querySelector('#btn-case')!;

@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   JiraAddWorklogInput,
+  JiraBoard,
+  JiraBoardColumn,
+  JiraBoardConfiguration,
   JiraComment,
   JiraConfig,
   JiraCreateIssueInput,
@@ -883,8 +886,11 @@ export class JiraService {
     jql?: string;
     query?: string;
     assignedToMe?: boolean;
+    teamScope?: boolean;
     openOnly?: boolean;
     activeSprint?: boolean;
+    sprintId?: number;
+    statusName?: string;
     projectKey?: string;
   }): string {
     if (opts.jql && opts.jql.trim()) {
@@ -906,8 +912,14 @@ export class JiraService {
       clauses.push('statusCategory != Done');
     }
 
-    if (opts.activeSprint) {
+    if (opts.sprintId && Number.isFinite(opts.sprintId)) {
+      clauses.push(`sprint = ${Math.floor(opts.sprintId)}`);
+    } else if (opts.activeSprint) {
       clauses.push('sprint in openSprints()');
+    }
+
+    if (opts.statusName && opts.statusName.trim()) {
+      clauses.push(`status = "${escapeJqlString(opts.statusName.trim())}"`);
     }
 
     const q = (opts.query || '').trim();
@@ -921,6 +933,9 @@ export class JiraService {
     }
 
     if (clauses.length === 0) {
+      if (opts.teamScope) {
+        return 'ORDER BY updated DESC';
+      }
       return this.config.defaultJql || 'assignee = currentUser() ORDER BY updated DESC';
     }
     return `${clauses.join(' AND ')} ORDER BY updated DESC`;
@@ -930,8 +945,11 @@ export class JiraService {
     jql?: string;
     query?: string;
     assignedToMe?: boolean;
+    teamScope?: boolean;
     openOnly?: boolean;
     activeSprint?: boolean;
+    sprintId?: number;
+    statusName?: string;
     projectKey?: string;
     maxResults?: number;
     startAt?: number;
@@ -1248,6 +1266,194 @@ export class JiraService {
       name: String(t.name || ''),
       to: normalizeStatus(t.to),
     }));
+  }
+
+  public async getProjectStatuses(projectKey?: string): Promise<JiraStatus[]> {
+    const seen = new Map<string, JiraStatus>();
+    const addStatus = (raw: unknown) => {
+      const st = normalizeStatus(raw);
+      if (!st.name) return;
+      const key = st.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, st);
+      }
+    };
+
+    const cleanProject = projectKey?.trim().toUpperCase();
+    if (cleanProject) {
+      try {
+        const rawTypes = await this.requestJson<Array<{ statuses?: unknown[] }>>(
+          `/rest/api/2/project/${encodeURIComponent(cleanProject)}/statuses`,
+        );
+        if (Array.isArray(rawTypes)) {
+          for (const it of rawTypes) {
+            if (Array.isArray(it?.statuses)) {
+              for (const s of it.statuses) addStatus(s);
+            }
+          }
+        }
+      } catch {
+        // Fallback to instance-wide statuses if project endpoint is restricted
+      }
+    }
+
+    if (seen.size === 0) {
+      const rawAll = await this.requestJson<unknown[]>('/rest/api/2/status');
+      if (Array.isArray(rawAll)) {
+        for (const s of rawAll) addStatus(s);
+      }
+    }
+
+    const categoryRank: Record<JiraStatus['categoryKey'], number> = {
+      new: 0,
+      indeterminate: 1,
+      done: 2,
+      undefined: 3,
+    };
+    return Array.from(seen.values()).sort(
+      (a, b) => (categoryRank[a.categoryKey] ?? 3) - (categoryRank[b.categoryKey] ?? 3),
+    );
+  }
+
+  public async listBoards(opts: { projectKey?: string; name?: string } = {}): Promise<JiraBoard[]> {
+    const params = new URLSearchParams({ maxResults: '100' });
+    if (opts.projectKey?.trim()) params.set('projectKeyOrId', opts.projectKey.trim().toUpperCase());
+    if (opts.name?.trim()) params.set('name', opts.name.trim());
+    const raw = await this.requestJson<{ values?: Array<Record<string, unknown>> }>(
+      `/rest/agile/1.0/board?${params.toString()}`,
+    );
+    return (raw.values || []).map((b) => {
+      const loc = (b.location && typeof b.location === 'object' ? b.location : {}) as Record<string, unknown>;
+      return {
+        id: Number(b.id),
+        name: String(b.name || `Board #${b.id}`),
+        type: String(b.type || 'kanban'),
+        projectKey: typeof loc.projectKey === 'string' ? loc.projectKey : undefined,
+      };
+    });
+  }
+
+  public async getBoardConfiguration(boardId: number): Promise<JiraBoardConfiguration> {
+    const raw = await this.requestJson<Record<string, unknown>>(
+      `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/configuration`,
+    );
+    const colCfg = (raw.columnConfig && typeof raw.columnConfig === 'object'
+      ? raw.columnConfig
+      : {}) as Record<string, unknown>;
+    const rawCols = Array.isArray(colCfg.columns) ? (colCfg.columns as Array<Record<string, unknown>>) : [];
+    const columns: JiraBoardColumn[] = rawCols.map((c) => {
+      const rawStatuses = Array.isArray(c.statuses) ? (c.statuses as Array<Record<string, unknown>>) : [];
+      return {
+        name: String(c.name || ''),
+        statusIds: rawStatuses.map((s) => String(s.id || '')).filter(Boolean),
+      };
+    });
+    return {
+      id: Number(raw.id || boardId),
+      name: String(raw.name || `Board #${boardId}`),
+      type: String(raw.type || 'kanban'),
+      columns,
+    };
+  }
+
+  public async getBoardSprints(boardId: number): Promise<JiraSprint[]> {
+    try {
+      const raw = await this.requestJson<{ values?: Array<Record<string, unknown>> }>(
+        `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/sprint?state=active,future&maxResults=50`,
+      );
+      return (raw.values || []).map((s) => ({
+        id: Number(s.id),
+        name: String(s.name || `Sprint ${s.id}`),
+        state: String(s.state || 'active'),
+        boardId,
+        startDate: typeof s.startDate === 'string' ? s.startDate : undefined,
+        endDate: typeof s.endDate === 'string' ? s.endDate : undefined,
+        goal: typeof s.goal === 'string' ? s.goal : undefined,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  public async getBoardIssues(
+    boardId: number,
+    opts: {
+      assignedToMe?: boolean;
+      activeSprint?: boolean;
+      sprintId?: number;
+      statusName?: string;
+      query?: string;
+      maxResults?: number;
+    } = {},
+  ): Promise<JiraSearchResult> {
+    const customFields = await this.getCustomFieldIds();
+    const maxResults = Math.max(1, Math.min(100, opts.maxResults ?? this.config.maxResults ?? 80));
+    const clauses: string[] = [];
+    if (opts.assignedToMe) clauses.push('assignee = currentUser()');
+    if (opts.sprintId && Number.isFinite(opts.sprintId)) {
+      clauses.push(`sprint = ${Math.floor(opts.sprintId)}`);
+    } else if (opts.activeSprint) {
+      clauses.push('sprint in openSprints()');
+    }
+    if (opts.statusName?.trim()) {
+      clauses.push(`status = "${escapeJqlString(opts.statusName.trim())}"`);
+    }
+    const q = (opts.query || '').trim();
+    if (q) {
+      if (/^[A-Z][A-Z0-9_]+-\d+$/i.test(q)) {
+        clauses.push(`key = "${escapeJqlString(q.toUpperCase())}"`);
+      } else {
+        clauses.push(`(summary ~ "${escapeJqlString(q)}" OR description ~ "${escapeJqlString(q)}")`);
+      }
+    }
+
+    const fieldList = [
+      'summary',
+      'status',
+      'priority',
+      'issuetype',
+      'assignee',
+      'reporter',
+      'project',
+      'timetracking',
+      'labels',
+      'components',
+      'fixVersions',
+      'created',
+      'updated',
+    ];
+    if (customFields.sprintField) fieldList.push(customFields.sprintField);
+    if (customFields.storyPointsField) fieldList.push(customFields.storyPointsField);
+
+    const params = new URLSearchParams({
+      maxResults: String(maxResults),
+      fields: fieldList.join(','),
+    });
+    if (clauses.length > 0) {
+      params.set('jql', clauses.join(' AND '));
+    }
+
+    const raw = await this.requestJson<{
+      total?: number;
+      startAt?: number;
+      maxResults?: number;
+      issues?: Array<Record<string, unknown>>;
+    }>(`/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/issue?${params.toString()}`);
+
+    const issues = (raw.issues || []).map((it) => this.normalizeIssueSummary(it, customFields));
+    const sprintMap = new Map<number, JiraSprint>();
+    for (const issue of issues) {
+      if (issue.sprint) sprintMap.set(issue.sprint.id, issue.sprint);
+    }
+
+    return {
+      total: typeof raw.total === 'number' ? raw.total : issues.length,
+      startAt: typeof raw.startAt === 'number' ? raw.startAt : 0,
+      maxResults: typeof raw.maxResults === 'number' ? raw.maxResults : maxResults,
+      jql: clauses.join(' AND '),
+      issues,
+      activeSprints: Array.from(sprintMap.values()),
+    };
   }
 
   public async createIssue(input: JiraCreateIssueInput): Promise<{ id: string; key: string; browseUrl: string }> {

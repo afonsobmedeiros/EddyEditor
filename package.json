@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "check:security": "node scripts/check-sensitive-data.mjs --all",
     "check:staged": "node scripts/check-sensitive-data.mjs --staged",
+    "check:plugin-isolation": "node scripts/check-plugin-isolation.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "demo:react": "node tests/e2e/demo-eddy-react.mjs --headed",
     "hooks:install": "git config core.hooksPath .githooks",

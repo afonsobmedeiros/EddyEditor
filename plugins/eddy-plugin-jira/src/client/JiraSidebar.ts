@@ -4,6 +4,7 @@ import { jiraClient, type JiraStoreState } from './jiraClient.js';
 
 export interface JiraSidebarCallbacks {
   onOpenIssue: (issue: JiraIssueSummary) => void;
+  onOpenKanban?: () => void;
   onCreateTask: () => void;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
@@ -259,6 +260,9 @@ export class JiraSidebar {
         <div class="jira-sb-header">
           <span class="jira-sb-title">MY TASKS</span>
           <div class="jira-sb-actions">
+            <button type="button" class="jira-sb-icon-btn" id="jira-sb-kanban" title="Open Jira Kanban Board">
+              ${iconSvg('layers', 13)}
+            </button>
             <button type="button" class="jira-sb-create-btn" id="jira-sb-create" ${canCreate ? '' : 'disabled'} title="${canCreate ? 'Create a new Jira task' : 'Create Task (requires CREATE_ISSUES permission & write actions enabled)'}">
               ${iconSvg('plus', 11)}<span>Create Task</span>
             </button>
@@ -313,6 +317,7 @@ export class JiraSidebar {
     }
 
     // Bind events
+    this.container.querySelector('#jira-sb-kanban')?.addEventListener('click', () => this.callbacks.onOpenKanban?.());
     this.container.querySelector('#jira-sb-create')?.addEventListener('click', () => this.callbacks.onCreateTask());
     this.container.querySelector('#jira-sb-settings')?.addEventListener('click', () => this.callbacks.onOpenSettings());
     this.container.querySelector('#jira-sb-open-settings')?.addEventListener('click', () => this.callbacks.onOpenSettings());
